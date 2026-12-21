@@ -275,7 +275,10 @@ export const createSource = (config, context) => {
          * @returns {Promise<Object>} The opening Turn
          */
         async start() {
-            await ensurePolicy(config);
+            // Reading the policy can take a while: hold the viewer's 45 s clock meanwhile (context.hold, mod_vrroom
+            // 2026122100+ main f1c33cd2); a viewer without it gets the bare promise. A decline rejects: scripted.
+            const policy = ensurePolicy(config);
+            await (typeof context.hold === 'function' ? context.hold(policy) : policy);
             const result = await call('vrroomcharacter_ai_start', {
                 cmid: context.cmid,
                 attemptid: context.attemptid || 0,
