@@ -30,7 +30,9 @@ course, or with this plugin disabled or uninstalled, the character runs its scri
 3. Set up an AI provider with *Generate text*, if the site has none.
 4. Optionally enter a speech server in the settings below.
 
-When you update mod_vrroom with `rsync --delete`, exclude `character/` or the update deletes this plugin.
+When you update mod_vrroom with `rsync --delete`, add `--exclude='/character/*/'` or the update deletes this
+plugin. Do not exclude `character` itself: mod_vrroom's `character/README.txt` must stay, or the `vrroomcharacter`
+sub-plugin type disappears and every VR room backup fails with `incorrect_subplugin_type`.
 
 ## Settings
 
