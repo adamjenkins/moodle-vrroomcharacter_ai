@@ -31,6 +31,11 @@ use core_ai\aiactions\generate_text;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class ai_client {
+    /** @var int Seconds an AI call may take when the site sets none: under the viewer's 45 s. */
+    const DEFAULT_TIMEOUT = 40;
+    /** @var int The longest an admin may allow: a turn still has to reach the viewer within its 45 s. */
+    const MAX_TIMEOUT = 44;
+
     /**
      * Whether the site and course can give an AI character its words here (the user's policy aside).
      *
@@ -68,6 +73,16 @@ class ai_client {
     }
 
     /**
+     * How long one AI call may take, in seconds (setting aitimeout).
+     *
+     * @return int
+     */
+    public static function timeout(): int {
+        $seconds = (int)get_config('vrroomcharacter_ai', 'aitimeout');
+        return $seconds > 0 ? min($seconds, self::MAX_TIMEOUT) : self::DEFAULT_TIMEOUT;
+    }
+
+    /**
      * Asks the AI for text.
      *
      * @param string $prompt
@@ -80,6 +95,14 @@ class ai_client {
         if (self::behat_stub()) {
             return self::stub_reply($prompt);
         }
+        // Core's providers take their HTTP client from the DI container when they send (Ollama:
+        // ai/provider/ollama/classes/abstract_processor.php query_ai_api()), and core_ai has no time limit of its own:
+        // for this call only, they get a client that gives up before the viewer does, with the site client's handlers.
+        $site = \core\di::get(\core\http_client::class);
+        \core\di::set(
+            \core\http_client::class,
+            new \core\http_client(['timeout' => self::timeout(), 'handler' => $site->getConfig('handler')])
+        );
         try {
             $manager = \core\di::get(\core_ai\manager::class);
             $response = $manager->process_action(new generate_text(
@@ -91,6 +114,8 @@ class ai_client {
             // A blocked request can throw \InvalidArgumentException from core's error factory (lessons-moodle.md).
             debugging('vrroomcharacter_ai: AI call failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
             throw new \moodle_exception('error:aifailed', 'vrroomcharacter_ai');
+        } finally {
+            \core\di::set(\core\http_client::class, $site);
         }
         if (!$response->get_success()) {
             throw new \moodle_exception('error:aifailed', 'vrroomcharacter_ai');

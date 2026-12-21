@@ -56,6 +56,14 @@ if ($hassiteconfig && $settings) {
         4
     ));
     $settings->add(new admin_setting_configtext(
+        "$c/aitimeout",
+        get_string('aitimeout', $c),
+        get_string('aitimeout_desc', $c),
+        40,
+        PARAM_INT,
+        4
+    ));
+    $settings->add(new admin_setting_configtext(
         "$c/ratetalk",
         get_string('ratetalk', $c),
         get_string('ratetalk_desc', $c),

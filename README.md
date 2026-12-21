@@ -44,6 +44,7 @@ characters off site-wide on the VR room's sub-plugin page; their characters then
 | Default progress to reach the goal | `defaultsteps` | 3 |
 | Default "that's enough" turns | `defaulteffort` | 0 (off) |
 | Most turns in a conversation | `maxturns` | 40 |
+| AI time limit, seconds (at most 44) | `aitimeout` | 40 |
 | AI turns per user per minute | `ratetalk` | 20 |
 | Speech server URL | `speechurl` | empty (no server) |
 | API key | `speechapikey` | empty |
@@ -52,6 +53,16 @@ characters off site-wide on the VR room's sub-plugin page; their characters then
 | Browser speech as fallback | `browserspeech` | on |
 | Speech calls per user per minute | `ratespeech` | 60 |
 | Consent notice for speech recognition | `consent` | a short notice |
+
+### Choosing the AI model
+
+A VR room waits 45 seconds for each reply, then the character falls back to its script. The plugin stops an AI call
+at the AI time limit, and a turn the student sends while the previous one is still waiting gets a short "still
+thinking" answer instead of queueing behind it (Ollama answers one request at a time).
+
+Use a fast instruction model for live conversation. Thinking models, such as qwen3 or deepseek-r1 (including tunes
+built on them), think before every reply and often take longer than the VR room waits. On the MAVR test server,
+gemma3:12b on Ollama answered a warm turn in 2.7 s with clean JSON (2026-12-22).
 
 ## A character's AI card
 

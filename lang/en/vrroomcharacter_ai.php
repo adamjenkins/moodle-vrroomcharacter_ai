@@ -24,6 +24,8 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+$string['aitimeout'] = 'AI time limit';
+$string['aitimeout_desc'] = 'How many seconds one AI reply may take before the character gives up on it (at most 44: the VR room stops waiting at 45 seconds and uses the scripted dialogue). A turn sent while the previous one is still waiting gets a "still thinking" answer instead of queueing behind it. Thinking models (for example qwen3 or deepseek-r1) are often too slow for live conversation; prefer a fast instruction model such as gemma3:12b.';
 $string['browserspeech'] = 'Browser speech as fallback';
 $string['browserspeech_desc'] = 'When no speech server is set, or it fails, use the browser\'s own speech: its voices to read the characters\' lines aloud, and its speech recognition for the microphone. Some browsers send recordings to their maker\'s cloud for recognition (see the consent notice below).';
 $string['cachedef_rate'] = 'Recent calls per user, for the AI characters\' rate limits';
@@ -123,6 +125,7 @@ $string['status_closed'] = 'Closed';
 $string['status_effort'] = 'Good effort';
 $string['status_goal'] = 'Goal reached';
 $string['status_open'] = 'Open';
+$string['stillthinking'] = 'Sorry, I am still thinking about what you said before. Give me a moment, then say it again.';
 $string['sttmodel'] = 'Speech recognition model';
 $string['sttmodel_desc'] = 'The model for /audio/transcriptions, e.g. whisper-1 or Systran/faster-whisper-small. Empty: the server does not listen.';
 $string['transcriptof'] = '{$a->user} with {$a->character}';

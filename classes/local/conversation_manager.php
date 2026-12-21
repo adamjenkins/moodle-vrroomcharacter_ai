@@ -55,6 +55,8 @@ class conversation_manager {
     const CONVS = 'vrroomcharacter_ai_conv';
     /** Most preview conversations kept in a session. */
     const MAX_PREVIEWS = 10;
+    /** @var int Seconds past the AI call's time limit after which a pending turn's lock lapses by itself. */
+    const PENDING_GRACE = 20;
 
     /**
      * Whether AI characters are switched on for the site (the plugin not disabled on the VR room's sub-plugin page).
@@ -289,7 +291,23 @@ class conversation_manager {
         }
         $prompturns[] = (object)['speaker' => 'student', 'text' => $text];
 
-        $result = self::ask($card, $prompturns, $conv, $context, (int)$conv->userid);
+        $preview = self::is_preview($conv);
+        $lock = $preview ? null : self::pending_lock($conv);
+        if ($lock === false) {
+            // The student's previous turn is still waiting on the AI (a thinking model, or Ollama serving one request
+            // at a time): answer at once instead of queueing a second call behind it. Nothing is stored.
+            return self::turn($conv, get_string('stillthinking', 'vrroomcharacter_ai'), 'thinking', '');
+        }
+        try {
+            if (!$preview) {
+                // A turn the viewer gave up on must not hold the student's session lock either, or the next turn
+                // would wait for it before reaching the check above. A preview keeps its session: it is stored there.
+                \core\session\manager::write_close();
+            }
+            $result = self::ask($card, $prompturns, $conv, $context, (int)$conv->userid);
+        } finally {
+            $lock?->release();
+        }
 
         $conv->progress = max(0, (int)$conv->progress + $result['progress']);
         $conv->turns = (int)$conv->turns + 1;
@@ -326,6 +344,20 @@ class conversation_manager {
             }
         }
         return self::turn($conv, $result['reply'], $result['mood'], $result['gesture']);
+    }
+
+    /**
+     * Takes the conversation's "turn pending" lock, or returns false when another request holds it. It is a lock row
+     * (core's db_record_lock_factory, not the site's lock factory: MariaDB's GET_LOCK is re-entrant within a
+     * connection and ignores the lifetime) that expires on its own a little after the AI call's own time limit, so a
+     * request that died cannot block the conversation.
+     *
+     * @param \stdClass $conv
+     * @return \core\lock\lock|false
+     */
+    public static function pending_lock(\stdClass $conv): \core\lock\lock|false {
+        $factory = new \core\lock\db_record_lock_factory('vrroomcharacter_ai');
+        return $factory->get_lock('conv_' . $conv->id, 0, ai_client::timeout() + self::PENDING_GRACE);
     }
 
     /**

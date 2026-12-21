@@ -350,4 +350,84 @@ final class conversation_test extends \advanced_testcase {
         $this->assertSame('closed', $DB->get_field('vrroomcharacter_ai_conv', 'status', ['id' => $first['conversationid']]));
         $this->assertSame('open', $DB->get_field('vrroomcharacter_ai_conv', 'status', ['id' => $second['conversationid']]));
     }
+
+    /**
+     * A turn while the student's previous AI call is still running is not queued behind it: the answer is "still
+     * thinking" at once, with no AI call and nothing stored (ornith on Ollama serves one request at a time; a turn the
+     * viewer gave up on kept the next one waiting, VR Assign's live run 2026-12-22).
+     *
+     * @return void
+     */
+    public function test_turn_while_one_is_pending_is_not_queued(): void {
+        global $DB;
+        $fx = $this->setup_room();
+        $this->fake_ai([self::reply(1)]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $started = $this->start($fx, (int)$attempt->id);
+
+        // The student's earlier turn is still waiting on the AI: that request holds the conversation's pending lock.
+        $lock = (new \core\lock\db_record_lock_factory('vrroomcharacter_ai'))
+            ->get_lock('conv_' . $started['conversationid'], 0, 60);
+        $this->assertNotFalse($lock);
+        try {
+            $turn = $this->say($started['conversationid'], 'Hello again?');
+        } finally {
+            $lock->release();
+        }
+        $this->assertSame([], $this->prompts);
+        $this->assertSame(get_string('stillthinking', 'vrroomcharacter_ai'), $turn['text']);
+        $this->assertSame('', $turn['done']);
+        $this->assertTrue($turn['listen']);
+        $this->assertEquals(1, $DB->count_records('vrroomcharacter_ai_turn', ['convid' => $started['conversationid']]));
+
+        // Once it is free, turns go through again.
+        $turn = $this->say($started['conversationid'], 'Hello again?');
+        $this->assertSame('Thank you.', $turn['text']);
+    }
+
+    /**
+     * The AI call is bounded below the viewer's 45 s: while it runs, the HTTP client that core's providers take from
+     * the DI container has the plugin's timeout, and the site's own client is back afterwards.
+     *
+     * @return void
+     */
+    public function test_ai_call_is_time_bounded(): void {
+        $fx = $this->setup_room();
+        set_config('aitimeout', 38, 'vrroomcharacter_ai');
+        $before = \core\di::get(\core\http_client::class);
+        $seen = null;
+        \core\di::set(\core_ai\manager::class, new class ($seen) extends \core_ai\manager {
+            /** @var mixed */
+            private $seen;
+
+            /**
+             * Constructor.
+             *
+             * @param mixed $seen Receives the client's timeout, by reference
+             */
+            public function __construct(&$seen) {
+                $this->seen = &$seen;
+            }
+
+            #[\Override]
+            public function is_action_available(string $actionclass): bool {
+                return true;
+            }
+
+            #[\Override]
+            public function process_action(\core_ai\aiactions\base $action): \core_ai\aiactions\responses\response_base {
+                $this->seen = \core\di::get(\core\http_client::class)->getConfig('timeout');
+                $response = new \core_ai\aiactions\responses\response_generate_text(success: true);
+                $response->set_response_data(['generatedcontent' => json_encode(['reply' => 'Hi.', 'progress' => 0])]);
+                return $response;
+            }
+        });
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $started = $this->start($fx, (int)$attempt->id);
+        $this->say($started['conversationid'], 'Hello');
+        $this->assertEquals(38, $seen);
+        $this->assertSame($before, \core\di::get(\core\http_client::class));
+    }
 }

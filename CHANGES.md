@@ -17,3 +17,6 @@ First version. Needs Moodle 5.3 and VR room (`mod_vrroom`) 2026122100 or later.
 - **Teachers**: a sortable list of AI conversations with each transcript; previews talk to the characters without
   recording anything.
 - Backup and restore with user data, privacy export and deletion through mod_vrroom, per-user rate limits.
+- **Slow AI models**: each AI call stops at a time limit under the VR room's 45 s wait, and a turn sent while the
+  previous one is still waiting gets a "still thinking" answer instead of queueing behind it. The first conversation
+  after accepting the AI policy waits until the acceptance is stored, instead of falling back to the script.

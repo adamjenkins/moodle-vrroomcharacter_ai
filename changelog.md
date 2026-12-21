@@ -25,3 +25,8 @@ Requires Moodle 5.3 and `mod_vrroom` 2026122100 or later (the `vrroomcharacter` 
 - AMD module `source-lazy`: `createSource(config, context)` with `start`, `say`, `close`, and `speak`, `listen` when
   speech is available; core's AI policy dialogue when the student has not accepted it yet.
 - Admin settings for defaults, limits and the speech server; `pix/icon.svg`.
+- Setting `aitimeout` (default 40 s, at most 44): the AI call's HTTP client gets that timeout, through the DI
+  container core's providers read it from. A turn on a conversation whose previous turn is still waiting on the AI
+  (a `db_record_lock_factory` lock that lapses after the time limit plus 20 s) is answered with the string
+  `stillthinking` at once; the student's session is released before the AI call so that turn is not held behind it.
+- The AI policy dialogue resolves only once `core_ai_get_policy_status` reports the acceptance stored.
