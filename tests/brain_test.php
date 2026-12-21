@@ -128,4 +128,30 @@ final class brain_test extends \advanced_testcase {
         $this->assertCount(1, $errors);
         $this->assertStringStartsWith('characters[0]: ', $errors[0]);
     }
+
+    /**
+     * The "AI conversations" link is offered to those who see the reports, never to students, and not while AI
+     * characters are off for the site.
+     *
+     * @return void
+     */
+    public function test_navigation_nodes(): void {
+        $fx = $this->setup_room();
+        $brain = new brain();
+
+        $this->setUser($fx->teacher);
+        $nodes = $brain->navigation_nodes($fx->cm);
+        $this->assertCount(1, $nodes);
+        $this->assertSame('vrroomcharacter_ai_conversations', $nodes[0]['key']);
+        $this->assertSame(get_string('conversations', 'vrroomcharacter_ai'), $nodes[0]['text']);
+        $this->assertStringEndsWith('/mod/vrroom/character/ai/transcripts.php', $nodes[0]['url']->get_path(false));
+        $this->assertEquals($fx->cm->id, $nodes[0]['url']->get_param('id'));
+
+        $this->setUser($fx->student);
+        $this->assertSame([], $brain->navigation_nodes($fx->cm));
+
+        $this->setUser($fx->teacher);
+        set_config('disabled', 1, 'vrroomcharacter_ai');
+        $this->assertSame([], $brain->navigation_nodes($fx->cm));
+    }
 }

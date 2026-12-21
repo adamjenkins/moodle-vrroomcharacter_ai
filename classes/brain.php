@@ -114,4 +114,25 @@ class brain extends \mod_vrroom\local\character\brain {
                 'help' => $str('field_opening_help'), 'default' => '', 'maxlength' => character_settings::MAX_TEXT],
         ];
     }
+
+    /**
+     * Links mod_vrroom adds under the activity's navigation (contract "Navigation nodes", DESIGN.md): the "AI
+     * conversations" page, for those who see the activity's reports, while AI characters are on for the site.
+     * Core never dispatches secondary_extend on module pages, so mod_vrroom asks each enabled brain for these in
+     * vrroom_extend_settings_navigation().
+     *
+     * @param \cm_info $cm The VR room
+     * @return array[] Each ['key' => string, 'text' => string, 'url' => \moodle_url, 'icon' => ?\pix_icon]
+     */
+    public function navigation_nodes(\cm_info $cm): array {
+        if (!conversation_manager::site_enabled() || !has_capability('mod/vrroom:viewreports', $cm->context)) {
+            return [];
+        }
+        return [[
+            'key' => 'vrroomcharacter_ai_conversations',
+            'text' => get_string('conversations', 'vrroomcharacter_ai'),
+            'url' => new \moodle_url('/mod/vrroom/character/ai/transcripts.php', ['id' => $cm->id]),
+            'icon' => new \pix_icon('i/report', ''),
+        ]];
+    }
 }

@@ -21,7 +21,8 @@ Requires Moodle 5.3 and `mod_vrroom` 2026122100 or later (the `vrroomcharacter` 
 - Tables `vrroomcharacter_ai_conv` and `vrroomcharacter_ai_turn`; backup and restore under each attempt; privacy
   provider implementing `\mod_vrroom\privacy\vrroomcharacter_provider`.
 - `transcripts.php`: the sortable list of conversations (`table_sql`) and each transcript, linked from the activity's
-  secondary navigation for `mod/vrroom:viewreports`.
+  navigation for `mod/vrroom:viewreports` through `brain::navigation_nodes()`, which mod_vrroom
+  asks each enabled brain for (core never dispatches `secondary_extend` on module pages).
 - AMD module `source-lazy`: `createSource(config, context)` with `start`, `say`, `close`, and `speak`, `listen` when
   speech is available; core's AI policy dialogue when the student has not accepted it yet.
 - Admin settings for defaults, limits and the speech server; `pix/icon.svg`.
