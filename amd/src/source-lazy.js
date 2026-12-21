@@ -31,6 +31,7 @@ import ModalEvents from 'core/modal_events';
 import ModalSaveCancel from 'core/modal_save_cancel';
 import Policy from 'core_ai/policy';
 import PolicyModal from 'core_ai/policymodal';
+import {getPolicyStatus as serverPolicyStatus} from 'core_ai/repository';
 import {getString} from 'core/str';
 
 /** Longest recording, in ms. */
@@ -39,6 +40,9 @@ const MAX_RECORDING = 15000;
 const SILENCE_END = 1500;
 /** Loudness (RMS, 0..1) taken as speech. */
 const SPEECH_LEVEL = 0.03;
+/** How often, and how many times, to ask the server whether it has stored the policy acceptance. */
+const POLICY_POLL_MS = 250;
+const POLICY_POLLS = 40;
 /** sessionStorage key: the student agreed to the microphone notice. */
 const CONSENT_KEY = 'vrroomcharacter_ai_micconsent';
 
@@ -96,6 +100,15 @@ const ensurePolicy = async(config) => {
             }
         });
     });
+    // Core's modal stores the acceptance with its own web service call, sent on Save and not awaited: wait until the
+    // server has it, or the start call would arrive first and be refused (VR Assign's live run, 2026-12-22).
+    for (let i = 0; i < POLICY_POLLS; i++) {
+        const result = await serverPolicyStatus(config.userid);
+        if (result?.status) {
+            break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, POLICY_POLL_MS));
+    }
     config.policy = true;
 };
 
