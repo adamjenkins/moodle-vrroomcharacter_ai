@@ -34,7 +34,6 @@ use vrroomcharacter_ai\local\conversation_manager;
 class provider implements
     \core_privacy\local\metadata\provider,
     \mod_vrroom\privacy\vrroomcharacter_provider {
-
     /**
      * What is stored and sent.
      *
@@ -79,8 +78,11 @@ class provider implements
      */
     public static function export_attempt_data(\context_module $context, \stdClass $attempt, array $subcontext): void {
         global $DB;
-        $convs = $DB->get_records(conversation_manager::CONVS, ['attemptid' => $attempt->id, 'userid' => $attempt->userid],
-            'id ASC');
+        $convs = $DB->get_records(
+            conversation_manager::CONVS,
+            ['attemptid' => $attempt->id, 'userid' => $attempt->userid],
+            'id ASC'
+        );
         foreach ($convs as $conv) {
             $lines = [];
             foreach (conversation_manager::turns($conv) as $turn) {

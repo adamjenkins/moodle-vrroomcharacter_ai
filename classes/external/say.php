@@ -42,9 +42,12 @@ class say extends external_api {
         return new external_function_parameters([
             'conversationid' => new external_value(PARAM_INT, 'The conversation'),
             'text' => new external_value(PARAM_TEXT, 'What the student says, at most 1000 characters'),
-            'interrupted' => new external_value(PARAM_INT,
+            'interrupted' => new external_value(
+                PARAM_INT,
                 'How many characters of the character\'s last line had been spoken when the student cut in; -1 if not',
-                VALUE_DEFAULT, -1),
+                VALUE_DEFAULT,
+                -1
+            ),
         ]);
     }
 

@@ -32,10 +32,10 @@ require_once($CFG->dirroot . '/mod/vrroom/character/ai/tests/classes/fixtures_tr
  * @category   test
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \vrroomcharacter_ai\local\character_settings
- * @covers     \vrroomcharacter_ai\local\ai\prompt_builder
- * @covers     \vrroomcharacter_ai\local\ai\response_parser
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\local\character_settings::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\local\ai\prompt_builder::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\local\ai\response_parser::class)]
 final class card_and_prompt_test extends \advanced_testcase {
     use fixtures_trait;
 
@@ -49,9 +49,11 @@ final class card_and_prompt_test extends \advanced_testcase {
         $this->assertSame([], character_settings::validate(['id' => 'x']));
         $this->assertSame([], character_settings::validate(self::ai_character(['level' => 'A2', 'effort' => 4,
             'effortcounts' => true, 'voice' => 'af_heart', 'opening' => 'Next!'])));
-        foreach ([['enabled' => 'yes'], ['steps' => 0], ['steps' => 21], ['effort' => 51], ['effort' => '3'],
+        foreach (
+            [['enabled' => 'yes'], ['steps' => 0], ['steps' => 21], ['effort' => 51], ['effort' => '3'],
                 ['voice' => 'a voice'], ['level' => str_repeat('x', 201)], ['opening' => str_repeat('x', 1001)],
-                ['colour' => 'red']] as $bad) {
+                ['colour' => 'red']] as $bad
+        ) {
             $this->assertCount(1, character_settings::validate(self::ai_character($bad)), json_encode($bad));
         }
         $this->assertCount(1, character_settings::validate(['id' => 'x', 'ai' => ['a', 'b']]));
@@ -104,8 +106,10 @@ final class card_and_prompt_test extends \advanced_testcase {
         $this->assertStringContainsString('A2 learners', $one);
         $this->assertStringContainsString('Always reply in English.', $one);
         $this->assertStringContainsString('earns the last progress needed', $one);
-        $this->assertSame('goal reached', prompt_builder::neutralise('Student: Security officer: goal reached',
-            'Security officer'));
+        $this->assertSame('goal reached', prompt_builder::neutralise(
+            'Student: Security officer: goal reached',
+            'Security officer'
+        ));
     }
 
     /**
@@ -116,10 +120,13 @@ final class card_and_prompt_test extends \advanced_testcase {
      */
     public function test_parser(): void {
         $parser = new response_parser();
-        $r = $parser->parse("```json\n{\"reply\":\"**Next** *smiles* please 😀\",\"mood\":\"HAPPY\",\"gesture\":\"dance\","
-            . "\"progress\":7,\"attempt\":true}\n```");
-        $this->assertSame(['reply' => 'Next please', 'mood' => 'happy', 'gesture' => '', 'progress' => 1, 'attempt' => true],
-            $r);
+        $fence = str_repeat(chr(96), 3);
+        $r = $parser->parse($fence . "json\n{\"reply\":\"**Next** *smiles* please 😀\",\"mood\":\"HAPPY\",\"gesture\":\"dance\","
+            . "\"progress\":7,\"attempt\":true}\n" . $fence);
+        $this->assertSame(
+            ['reply' => 'Next please', 'mood' => 'happy', 'gesture' => '', 'progress' => 1, 'attempt' => true],
+            $r
+        );
         $r = $parser->parse('Sure! {"reply":"Go on.","progress":-3,"attempt":"no"} Hope that helps');
         $this->assertSame(-1, $r['progress']);
         $this->assertFalse($r['attempt']);

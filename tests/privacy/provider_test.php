@@ -32,13 +32,13 @@ require_once($CFG->dirroot . '/mod/vrroom/character/ai/tests/classes/fixtures_tr
  * @category   test
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \vrroomcharacter_ai\privacy\provider
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\privacy\provider::class)]
 final class provider_test extends \core_privacy\tests\provider_testcase {
     use \vrroomcharacter_ai\fixtures_trait;
 
     #[\Override]
-    protected function tearDown(): void {
+    public function tearDown(): void {
         \mod_vrroom\local\character\host::set_brains_for_testing(null);
         parent::tearDown();
     }
@@ -59,7 +59,8 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         say::execute($started['conversationid'], 'Here is my laptop.', -1);
 
         $names = array_map(fn($i) => $i->get_name(), provider::get_metadata(
-            new \core_privacy\local\metadata\collection('vrroomcharacter_ai'))->get_collection());
+            new \core_privacy\local\metadata\collection('vrroomcharacter_ai')
+        )->get_collection());
         $this->assertContains('vrroomcharacter_ai_conv', $names);
         $this->assertContains('vrroomcharacter_ai_turn', $names);
 
@@ -74,7 +75,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertSame(0, $DB->count_records('vrroomcharacter_ai_conv'));
         $this->assertSame(0, $DB->count_records('vrroomcharacter_ai_turn'));
 
-        // mod_vrroom deleting an attempt takes its conversations.
+        // Deleting an attempt in mod_vrroom takes its conversations.
         $started = start::execute((int)$fx->cm->id, (int)$attempt->id, 'c-officer');
         $this->setAdminUser();
         \mod_vrroom\local\attempt\attempt_manager::delete_attempt($attempt);

@@ -31,10 +31,10 @@ require_once($CFG->dirroot . '/mod/vrroom/character/ai/tests/classes/fixtures_tr
  * @category   test
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \vrroomcharacter_ai\external\start
- * @covers     \vrroomcharacter_ai\external\say
- * @covers     \vrroomcharacter_ai\local\conversation_manager
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\external\start::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\external\say::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\local\conversation_manager::class)]
 final class conversation_test extends \advanced_testcase {
     use \vrroomcharacter_ai\fixtures_trait;
 
@@ -53,8 +53,10 @@ final class conversation_test extends \advanced_testcase {
      * @return array
      */
     private function start(\stdClass $fx, int $attemptid, string $characterid = 'c-officer'): array {
-        return external_api::clean_returnvalue(start::execute_returns(),
-            start::execute((int)$fx->cm->id, $attemptid, $characterid));
+        return external_api::clean_returnvalue(
+            start::execute_returns(),
+            start::execute((int)$fx->cm->id, $attemptid, $characterid)
+        );
     }
 
     /**
@@ -270,6 +272,8 @@ final class conversation_test extends \advanced_testcase {
         } catch (\moodle_exception $e) {
             $this->assertSame('error:aifailed', $e->errorcode);
         }
+        // The provider's refusal is passed on to developers, and the student gets error:aifailed.
+        $this->assertDebuggingCalled('vrroomcharacter_ai: AI call failed: blocked');
         $this->assertEquals(1, $DB->count_records('vrroomcharacter_ai_turn', ['convid' => $started['conversationid']]));
 
         $student3 = $this->getDataGenerator()->create_and_enrol($fx->course, 'student');

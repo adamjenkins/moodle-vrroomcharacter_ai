@@ -120,8 +120,11 @@ trait fixtures_trait {
      * @return \stdClass
      */
     protected function attempt(\stdClass $fx, ?\stdClass $user = null): \stdClass {
-        [$attempt] = \mod_vrroom\local\attempt\attempt_manager::start_or_resume($fx->cm, $fx->vrroom,
-            (int)($user ?? $fx->student)->id);
+        [$attempt] = \mod_vrroom\local\attempt\attempt_manager::start_or_resume(
+            $fx->cm,
+            $fx->vrroom,
+            (int)($user ?? $fx->student)->id
+        );
         return $attempt;
     }
 

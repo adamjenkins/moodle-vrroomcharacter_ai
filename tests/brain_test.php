@@ -30,8 +30,8 @@ require_once($CFG->dirroot . '/mod/vrroom/character/ai/tests/classes/fixtures_tr
  * @category   test
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \vrroomcharacter_ai\brain
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\brain::class)]
 final class brain_test extends \advanced_testcase {
     use fixtures_trait;
 
@@ -115,8 +115,10 @@ final class brain_test extends \advanced_testcase {
         $this->resetAfterTest();
         host::set_brains_for_testing(['ai' => new brain()]);
         $fields = (new brain())->editor_fields();
-        $this->assertSame(['enabled', 'level', 'steps', 'effort', 'effortcounts', 'voice', 'opening'],
-            array_column($fields, 'name'));
+        $this->assertSame(
+            ['enabled', 'level', 'steps', 'effort', 'effortcounts', 'voice', 'opening'],
+            array_column($fields, 'name')
+        );
         foreach ($fields as $field) {
             $this->assertNotSame('', $field['label']);
             $this->assertStringNotContainsString('[[', $field['label'] . $field['help']);

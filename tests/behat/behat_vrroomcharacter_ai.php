@@ -67,7 +67,7 @@ class behat_vrroomcharacter_ai extends behat_base {
     /**
      * Puts an AI character in a VR room's first scene.
      *
-     * @Given /^the VR room "(?P<name>(?:[^"]|\\")*)" has an AI character "(?P<character>(?:[^"]|\\")*)" with id "(?P<id>[A-Za-z0-9_-]+)" needing "(?P<steps>\d+)" steps$/
+     * @Given /^the VR room "([^"]*)" has an AI character "([^"]*)" with id "([\w-]+)" needing "(\d+)" steps$/
      * @param string $name The activity's name
      * @param string $character The character's name
      * @param string $id Its id

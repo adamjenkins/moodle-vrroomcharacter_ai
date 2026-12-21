@@ -58,8 +58,11 @@ if ($groupmode == SEPARATEGROUPS && !has_capability('moodle/site:accessallgroups
 $names = [];
 foreach (\mod_vrroom\local\instance_manager::get_scenes((int)$cm->instance) as $scene) {
     foreach (\mod_vrroom\local\scene\room_characters::of(is_array($scene) ? $scene : []) as $character) {
-        $names[(string)($character['id'] ?? '')] = format_string((string)($character['name'] ?? ''), true,
-            ['context' => $context]);
+        $names[(string)($character['id'] ?? '')] = format_string(
+            (string)($character['name'] ?? ''),
+            true,
+            ['context' => $context]
+        );
     }
 }
 
@@ -95,8 +98,10 @@ if ($convid) {
         $isstudent = $turn->speaker === 'student';
         $text = s($turn->text);
         if (!$isstudent && $turn->spokenchars !== null) {
-            $text .= ' ' . html_writer::span(get_string('interrupted', 'vrroomcharacter_ai', (int)$turn->spokenchars),
-                'badge bg-secondary');
+            $text .= ' ' . html_writer::span(
+                get_string('interrupted', 'vrroomcharacter_ai', (int)$turn->spokenchars),
+                'badge bg-secondary'
+            );
         }
         $table->data[] = [
             userdate($turn->timecreated, get_string('strftimetime', 'langconfig')),

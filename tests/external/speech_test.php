@@ -34,10 +34,10 @@ require_once($CFG->dirroot . '/mod/vrroom/character/ai/tests/classes/fixtures_tr
  * @category   test
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \vrroomcharacter_ai\external\speak
- * @covers     \vrroomcharacter_ai\external\transcribe
- * @covers     \vrroomcharacter_ai\local\speech\server
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\external\speak::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\external\transcribe::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\local\speech\server::class)]
 final class speech_test extends \advanced_testcase {
     use \vrroomcharacter_ai\fixtures_trait;
 
@@ -93,11 +93,15 @@ final class speech_test extends \advanced_testcase {
         $this->assertSame(['model' => 'kokoro', 'input' => 'Laptops out, please.', 'voice' => 'bm_george',
             'response_format' => 'mp3'], $sent);
 
-        $text = external_api::clean_returnvalue(transcribe::execute_returns(),
-            transcribe::execute($started['conversationid'], 'audio/webm;codecs=opus', base64_encode('WEBM')));
+        $text = external_api::clean_returnvalue(
+            transcribe::execute_returns(),
+            transcribe::execute($started['conversationid'], 'audio/webm;codecs=opus', base64_encode('WEBM'))
+        );
         $this->assertSame('Here is my laptop.', $text['text']);
-        $this->assertSame('http://speech.example.org/v1/audio/transcriptions',
-            (string)$this->requests[1]['request']->getUri());
+        $this->assertSame(
+            'http://speech.example.org/v1/audio/transcriptions',
+            (string)$this->requests[1]['request']->getUri()
+        );
 
         $other = $this->getDataGenerator()->create_and_enrol($fx->course, 'student');
         $this->setUser($other);

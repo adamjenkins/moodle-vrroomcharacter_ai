@@ -67,9 +67,13 @@ class conversations_table extends \table_sql {
             $where .= ' AND c.userid IN (SELECT gm.userid FROM {groups_members} gm WHERE gm.groupid = :groupid)';
             $params['groupid'] = $groupid;
         }
-        $this->set_sql("c.id, c.userid, c.characterid, c.status, c.progress, c.steps, c.turns, c.attempts,
+        $this->set_sql(
+            "c.id, c.userid, c.characterid, c.status, c.progress, c.steps, c.turns, c.attempts,
                 c.timecreated, c.timemodified, $userfields",
-            '{vrroomcharacter_ai_conv} c JOIN {user} u ON u.id = c.userid', $where, $params);
+            '{vrroomcharacter_ai_conv} c JOIN {user} u ON u.id = c.userid',
+            $where,
+            $params
+        );
         $this->set_count_sql("SELECT COUNT(1) FROM {vrroomcharacter_ai_conv} c WHERE $where", $params);
     }
 

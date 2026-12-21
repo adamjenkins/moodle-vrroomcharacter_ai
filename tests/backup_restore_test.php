@@ -29,6 +29,8 @@ require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
 require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
 require_once($CFG->dirroot . '/backup/moodle2/backup_plan_builder.class.php');
 require_once($CFG->dirroot . '/backup/moodle2/restore_plan_builder.class.php');
+require_once($CFG->dirroot . '/mod/vrroom/character/ai/backup/moodle2/backup_vrroomcharacter_ai_subplugin.class.php');
+require_once($CFG->dirroot . '/mod/vrroom/character/ai/backup/moodle2/restore_vrroomcharacter_ai_subplugin.class.php');
 require_once($CFG->dirroot . '/mod/vrroom/character/ai/tests/classes/fixtures_trait.php');
 
 /**
@@ -39,9 +41,9 @@ require_once($CFG->dirroot . '/mod/vrroom/character/ai/tests/classes/fixtures_tr
  * @category   test
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \backup_vrroomcharacter_ai_subplugin
- * @covers     \restore_vrroomcharacter_ai_subplugin
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\backup_vrroomcharacter_ai_subplugin::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\restore_vrroomcharacter_ai_subplugin::class)]
 final class backup_restore_test extends \advanced_testcase {
     use fixtures_trait;
 
@@ -61,8 +63,14 @@ final class backup_restore_test extends \advanced_testcase {
      */
     private function backup_and_restore(\stdClass $course, \cm_info $cm, bool $users): int {
         global $USER;
-        $bc = new backup_controller(backup::TYPE_1COURSE, $course->id, backup::FORMAT_MOODLE, backup::INTERACTIVE_NO,
-            backup::MODE_IMPORT, $USER->id);
+        $bc = new backup_controller(
+            backup::TYPE_1COURSE,
+            $course->id,
+            backup::FORMAT_MOODLE,
+            backup::INTERACTIVE_NO,
+            backup::MODE_IMPORT,
+            $USER->id
+        );
         $bc->get_plan()->get_setting('users')->set_status(\backup_setting::NOT_LOCKED);
         $bc->get_plan()->get_setting('users')->set_value($users);
         $activitysetting = $bc->get_plan()->get_setting('vrroom_' . $cm->id . '_userinfo');
@@ -73,8 +81,14 @@ final class backup_restore_test extends \advanced_testcase {
         $bc->destroy();
 
         $newcourseid = \restore_dbops::create_new_course('Restored course', 'restored_' . $course->id, $course->category);
-        $rc = new restore_controller($backupid, $newcourseid, backup::INTERACTIVE_NO, backup::MODE_GENERAL, $USER->id,
-            backup::TARGET_NEW_COURSE);
+        $rc = new restore_controller(
+            $backupid,
+            $newcourseid,
+            backup::INTERACTIVE_NO,
+            backup::MODE_GENERAL,
+            $USER->id,
+            backup::TARGET_NEW_COURSE
+        );
         $rc->get_plan()->get_setting('users')->set_status(\backup_setting::NOT_LOCKED);
         $rc->get_plan()->get_setting('users')->set_value($users);
         $this->assertTrue($rc->execute_precheck());
@@ -108,8 +122,10 @@ final class backup_restore_test extends \advanced_testcase {
         $this->assertSame('c-officer', $conv->characterid);
         $this->assertEquals(1, $conv->progress);
         $lines = $DB->get_records('vrroomcharacter_ai_turn', ['convid' => $conv->id], 'id ASC');
-        $this->assertSame(['Laptops out, please.', 'Here is my laptop.', 'Thank you.'],
-            array_values(array_column($lines, 'text')));
+        $this->assertSame(
+            ['Laptops out, please.', 'Here is my laptop.', 'Thank you.'],
+            array_values(array_column($lines, 'text'))
+        );
 
         $newcourseid = $this->backup_and_restore($fx->course, $fx->cm, false);
         $instances = get_fast_modinfo($newcourseid)->get_instances_of('vrroom');

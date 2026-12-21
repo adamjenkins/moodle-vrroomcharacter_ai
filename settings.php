@@ -26,36 +26,110 @@ defined('MOODLE_INTERNAL') || die();
 
 if ($hassiteconfig && $settings) {
     $c = 'vrroomcharacter_ai';
-    $settings->add(new admin_setting_heading("$c/aiheading", get_string('settings_ai', $c),
-        get_string('settings_ai_desc', $c)));
-    $settings->add(new admin_setting_configtext("$c/defaultsteps", get_string('defaultsteps', $c),
-        get_string('defaultsteps_desc', $c), 3, PARAM_INT, 4));
-    $settings->add(new admin_setting_configtext("$c/defaulteffort", get_string('defaulteffort', $c),
-        get_string('defaulteffort_desc', $c), 0, PARAM_INT, 4));
-    $settings->add(new admin_setting_configtext("$c/maxturns", get_string('maxturns', $c),
-        get_string('maxturns_desc', $c), 40, PARAM_INT, 4));
-    $settings->add(new admin_setting_configtext("$c/ratetalk", get_string('ratetalk', $c),
-        get_string('ratetalk_desc', $c), 20, PARAM_INT, 4));
+    $settings->add(new admin_setting_heading(
+        "$c/aiheading",
+        get_string('settings_ai', $c),
+        get_string('settings_ai_desc', $c)
+    ));
+    $settings->add(new admin_setting_configtext(
+        "$c/defaultsteps",
+        get_string('defaultsteps', $c),
+        get_string('defaultsteps_desc', $c),
+        3,
+        PARAM_INT,
+        4
+    ));
+    $settings->add(new admin_setting_configtext(
+        "$c/defaulteffort",
+        get_string('defaulteffort', $c),
+        get_string('defaulteffort_desc', $c),
+        0,
+        PARAM_INT,
+        4
+    ));
+    $settings->add(new admin_setting_configtext(
+        "$c/maxturns",
+        get_string('maxturns', $c),
+        get_string('maxturns_desc', $c),
+        40,
+        PARAM_INT,
+        4
+    ));
+    $settings->add(new admin_setting_configtext(
+        "$c/ratetalk",
+        get_string('ratetalk', $c),
+        get_string('ratetalk_desc', $c),
+        20,
+        PARAM_INT,
+        4
+    ));
 
-    $settings->add(new admin_setting_heading("$c/speechheading", get_string('settings_speech', $c),
-        get_string('settings_speech_desc', $c)));
-    $settings->add(new admin_setting_configtext("$c/speechurl", get_string('speechurl', $c),
-        get_string('speechurl_desc', $c), '', PARAM_URL, 60));
-    $settings->add(new admin_setting_configpasswordunmask("$c/speechapikey", get_string('speechapikey', $c),
-        get_string('speechapikey_desc', $c), ''));
-    $settings->add(new admin_setting_configtext("$c/ttsmodel", get_string('ttsmodel', $c),
-        get_string('ttsmodel_desc', $c), '', PARAM_TEXT));
-    $settings->add(new admin_setting_configtext("$c/voice", get_string('voice', $c),
-        get_string('voice_desc', $c), '', PARAM_TEXT));
+    $settings->add(new admin_setting_heading(
+        "$c/speechheading",
+        get_string('settings_speech', $c),
+        get_string('settings_speech_desc', $c)
+    ));
+    $settings->add(new admin_setting_configtext(
+        "$c/speechurl",
+        get_string('speechurl', $c),
+        get_string('speechurl_desc', $c),
+        '',
+        PARAM_URL,
+        60
+    ));
+    $settings->add(new admin_setting_configpasswordunmask(
+        "$c/speechapikey",
+        get_string('speechapikey', $c),
+        get_string('speechapikey_desc', $c),
+        ''
+    ));
+    $settings->add(new admin_setting_configtext(
+        "$c/ttsmodel",
+        get_string('ttsmodel', $c),
+        get_string('ttsmodel_desc', $c),
+        '',
+        PARAM_TEXT
+    ));
+    $settings->add(new admin_setting_configtext(
+        "$c/voice",
+        get_string('voice', $c),
+        get_string('voice_desc', $c),
+        '',
+        PARAM_TEXT
+    ));
     $formats = array_keys(\vrroomcharacter_ai\local\speech\server::OUTPUT_FORMATS);
-    $settings->add(new admin_setting_configselect("$c/speechformat", get_string('speechformat', $c),
-        get_string('speechformat_desc', $c), 'mp3', array_combine($formats, $formats)));
-    $settings->add(new admin_setting_configtext("$c/sttmodel", get_string('sttmodel', $c),
-        get_string('sttmodel_desc', $c), '', PARAM_TEXT));
-    $settings->add(new admin_setting_configcheckbox("$c/browserspeech", get_string('browserspeech', $c),
-        get_string('browserspeech_desc', $c), 1));
-    $settings->add(new admin_setting_configtext("$c/ratespeech", get_string('ratespeech', $c),
-        get_string('ratespeech_desc', $c), 60, PARAM_INT, 4));
-    $settings->add(new admin_setting_confightmleditor("$c/consent", get_string('consent', $c),
-        get_string('consent_desc', $c), get_string('consent_default', $c)));
+    $settings->add(new admin_setting_configselect(
+        "$c/speechformat",
+        get_string('speechformat', $c),
+        get_string('speechformat_desc', $c),
+        'mp3',
+        array_combine($formats, $formats)
+    ));
+    $settings->add(new admin_setting_configtext(
+        "$c/sttmodel",
+        get_string('sttmodel', $c),
+        get_string('sttmodel_desc', $c),
+        '',
+        PARAM_TEXT
+    ));
+    $settings->add(new admin_setting_configcheckbox(
+        "$c/browserspeech",
+        get_string('browserspeech', $c),
+        get_string('browserspeech_desc', $c),
+        1
+    ));
+    $settings->add(new admin_setting_configtext(
+        "$c/ratespeech",
+        get_string('ratespeech', $c),
+        get_string('ratespeech_desc', $c),
+        60,
+        PARAM_INT,
+        4
+    ));
+    $settings->add(new admin_setting_confightmleditor(
+        "$c/consent",
+        get_string('consent', $c),
+        get_string('consent_desc', $c),
+        get_string('consent_default', $c)
+    ));
 }

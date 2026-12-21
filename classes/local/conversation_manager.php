@@ -219,8 +219,13 @@ class conversation_manager {
             return [$conv, self::turn($conv, $opening, $mood, $gesture)];
         }
         $transaction = $DB->start_delegated_transaction();
-        $DB->set_field_select(self::CONVS, 'status', self::CLOSED, 'attemptid = ? AND characterid = ? AND status = ?',
-            [$conv->attemptid, $conv->characterid, self::OPEN]);
+        $DB->set_field_select(
+            self::CONVS,
+            'status',
+            self::CLOSED,
+            'attemptid = ? AND characterid = ? AND status = ?',
+            [$conv->attemptid, $conv->characterid, self::OPEN]
+        );
         $conv->id = $DB->insert_record(self::CONVS, $conv);
         $DB->insert_record(self::TURNS, self::line('character', $opening, null, null, $mood) + ['convid' => $conv->id]);
         $transaction->allow_commit();
@@ -261,14 +266,21 @@ class conversation_manager {
             throw new \moodle_exception('error:turnlimit', 'vrroomcharacter_ai');
         }
         rate_limiter::check('talk', (int)$conv->userid);
-        $context = \context_module::instance(get_coursemodule_from_instance('vrroom', $conv->vrroomid, 0, false,
-            MUST_EXIST)->id);
+        $context = \context_module::instance(get_coursemodule_from_instance(
+            'vrroom',
+            $conv->vrroomid,
+            0,
+            false,
+            MUST_EXIST
+        )->id);
 
         $turns = self::turns($conv);
         $last = end($turns) ?: null;
         $cut = null;
-        if ($interrupted >= 0 && $last && $last->speaker === 'character' && $last->spokenchars === null
-                && $interrupted < \core_text::strlen((string)$last->text)) {
+        if (
+            $interrupted >= 0 && $last && $last->speaker === 'character' && $last->spokenchars === null
+                && $interrupted < \core_text::strlen((string)$last->text)
+        ) {
             $cut = $interrupted;
         }
         $prompturns = $turns;
@@ -330,8 +342,10 @@ class conversation_manager {
             return self::GOAL;
         }
         $effort = (int)$card['effort'];
-        if ($effort > 0 && (int)$conv->turns >= $effort && (int)$conv->progress > 0
-                && 2 * (int)$conv->attempts >= (int)$conv->turns) {
+        if (
+            $effort > 0 && (int)$conv->turns >= $effort && (int)$conv->progress > 0
+                && 2 * (int)$conv->attempts >= (int)$conv->turns
+        ) {
             return self::EFFORT;
         }
         return '';
