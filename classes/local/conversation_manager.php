@@ -1,0 +1,575 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace vrroomcharacter_ai\local;
+
+use mod_vrroom\local\attempt\attempt_manager;
+use vrroomcharacter_ai\local\ai\ai_client;
+use vrroomcharacter_ai\local\ai\prompt_builder;
+use vrroomcharacter_ai\local\ai\response_parser;
+
+/**
+ * Conversations with AI characters: who may hold one, starting one, one student turn, and the ending.
+ *
+ * The server keeps the count (adapted from mod_talkwithai's attempt_manager and send_message): the AI only judges
+ * each turn −1/0/+1 and whether it was a real attempt; the server clamps that, adds it up and decides the ending
+ * itself, then records it in the student's VR room attempt through mod_vrroom's host::record_ending(), so objectives,
+ * grades and completion work as they do for a scripted ending.
+ *
+ * A teacher's preview (no attempt, attempt id 0) holds a conversation too, but records nothing: it lives in the
+ * teacher's session only, under a negative id, and its ending is never recorded.
+ *
+ * @package    vrroomcharacter_ai
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class conversation_manager {
+    /** A conversation still going. */
+    const OPEN = 'open';
+    /** Ended at the goal. */
+    const GOAL = 'goal';
+    /** Ended kindly after enough real attempts with some progress. */
+    const EFFORT = 'effort';
+    /** Ended without an ending: replaced by a new conversation, or at the turn limit. */
+    const CLOSED = 'closed';
+
+    /** Longest student turn, in characters. */
+    const MAX_TEXT = 1000;
+
+    /** Turn table. */
+    const TURNS = 'vrroomcharacter_ai_turn';
+    /** Conversation table. */
+    const CONVS = 'vrroomcharacter_ai_conv';
+    /** Most preview conversations kept in a session. */
+    const MAX_PREVIEWS = 10;
+
+    /**
+     * Whether AI characters are switched on for the site (the plugin not disabled on the VR room's sub-plugin page).
+     *
+     * @return bool
+     */
+    public static function site_enabled(): bool {
+        if (!empty(get_config('vrroomcharacter_ai', 'disabled'))) {
+            return false;
+        }
+        if (class_exists(\mod_vrroom\local\character\host::class)) {
+            return array_key_exists('ai', \mod_vrroom\local\character\host::enabled());
+        }
+        return true;
+    }
+
+    /**
+     * A character of an activity as stored in its scenes (persona and goal included), or null.
+     *
+     * @param int $vrroomid
+     * @param string $characterid
+     * @return array|null
+     */
+    public static function find_character(int $vrroomid, string $characterid): ?array {
+        if ($characterid === '') {
+            return null;
+        }
+        foreach (\mod_vrroom\local\instance_manager::get_scenes($vrroomid) as $scene) {
+            foreach (\mod_vrroom\local\scene\room_characters::of(is_array($scene) ? $scene : []) as $character) {
+                if ((string)($character['id'] ?? '') === $characterid) {
+                    return $character;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Checks that the current user may start a conversation with a character, every id bound to the activity whose
+     * context the caller validated: the attempt is the user's own, in progress and in this activity (attempt id 0: a
+     * preview, for a user who may manage the activity); the character is in this activity's scenes and is an AI
+     * character; the site, course and AI policy allow it.
+     *
+     * @param \cm_info $cm The VR room activity (its context already validated)
+     * @param int $attemptid 0 for a teacher's preview
+     * @param string $characterid
+     * @return array{0: ?\stdClass, 1: array, 2: array} [attempt (null in a preview), character, card]
+     * @throws \moodle_exception
+     */
+    public static function require_can_start(\cm_info $cm, int $attemptid, string $characterid): array {
+        global $USER;
+        $context = \context_module::instance($cm->id);
+        require_capability('mod/vrroom:view', $context);
+        if (!self::site_enabled()) {
+            throw new \moodle_exception('error:disabled', 'vrroomcharacter_ai');
+        }
+        $attempt = null;
+        if ($attemptid === 0) {
+            require_capability('mod/vrroom:manage', $context);
+        } else {
+            [$attempt, , $attemptcm] = attempt_manager::require_own_open_attempt($attemptid, (int)$USER->id);
+            if ((int)$attemptcm->id !== (int)$cm->id) {
+                throw new \moodle_exception('errornotyourattempt', 'mod_vrroom');
+            }
+        }
+        [$character, $card] = self::require_ai_character((int)$cm->instance, $characterid);
+        self::require_ai($context);
+        return [$attempt, $character, $card];
+    }
+
+    /**
+     * The current user's conversation and its activity, for a web service to validate the context of. Only the
+     * user's own conversations are found (a preview's in their session).
+     *
+     * @param int $convid
+     * @return array{0: \stdClass, 1: \cm_info, 2: \context_module} [conversation, cm, context]
+     * @throws \moodle_exception error:noconversation
+     */
+    public static function own_conversation(int $convid): array {
+        global $DB, $USER;
+        $conv = $convid < 0 ? self::preview_conv($convid) : $DB->get_record(self::CONVS, ['id' => $convid, 'userid' => $USER->id]);
+        if (!$conv) {
+            throw new \moodle_exception('error:noconversation', 'vrroomcharacter_ai');
+        }
+        $vrroom = $DB->get_record('vrroom', ['id' => $conv->vrroomid], 'id, course', MUST_EXIST);
+        [, $cm] = get_course_and_cm_from_instance($vrroom->id, 'vrroom', $vrroom->course);
+        return [$conv, $cm, \context_module::instance($cm->id)];
+    }
+
+    /**
+     * Checks that the current user may go on with their conversation (after own_conversation() and the context
+     * check): the attempt is still theirs, in progress and in this activity, and the character is still an AI
+     * character there.
+     *
+     * @param \stdClass $conv
+     * @param \cm_info $cm
+     * @return array{0: ?\stdClass, 1: array, 2: array} [attempt (null in a preview), character, card]
+     * @throws \moodle_exception
+     */
+    public static function require_can_continue(\stdClass $conv, \cm_info $cm): array {
+        global $USER;
+        $context = \context_module::instance($cm->id);
+        require_capability('mod/vrroom:view', $context);
+        if (!self::site_enabled()) {
+            throw new \moodle_exception('error:disabled', 'vrroomcharacter_ai');
+        }
+        $attempt = null;
+        if (self::is_preview($conv)) {
+            require_capability('mod/vrroom:manage', $context);
+        } else {
+            [$attempt, , $attemptcm] = attempt_manager::require_own_open_attempt((int)$conv->attemptid, (int)$USER->id);
+            if ((int)$attemptcm->id !== (int)$cm->id || (int)$attempt->vrroomid !== (int)$conv->vrroomid) {
+                throw new \moodle_exception('error:noconversation', 'vrroomcharacter_ai');
+            }
+        }
+        [$character, $card] = self::require_ai_character((int)$cm->instance, (string)$conv->characterid);
+        return [$attempt, $character, $card];
+    }
+
+    /**
+     * Starts a fresh conversation (an earlier open one with the same character in the attempt is closed) and gives
+     * its opening line: the card's opening, else the scripted dialogue's first line, else a greeting by the AI.
+     *
+     * @param \cm_info $cm
+     * @param \stdClass|null $attempt The attempt; null in a teacher's preview
+     * @param array $character
+     * @param array $card
+     * @return array{0: \stdClass, 1: array} [conversation, turn]
+     */
+    public static function start(\cm_info $cm, ?\stdClass $attempt, array $character, array $card): array {
+        global $DB, $USER;
+        $context = \context_module::instance($cm->id);
+        $now = time();
+
+        $opening = $card['opening'] !== '' ? $card['opening'] : character_settings::scripted_opening($character);
+        $opening = $opening === '' ? '' : self::plain($opening, $context);
+        $mood = 'neutral';
+        $gesture = 'wave';
+        $conv = (object)[
+            'vrroomid' => (int)$cm->instance,
+            'attemptid' => $attempt ? (int)$attempt->id : 0,
+            'userid' => (int)$USER->id,
+            'characterid' => (string)$card['id'],
+            'status' => self::OPEN,
+            'progress' => 0,
+            'steps' => (int)$card['steps'],
+            'turns' => 0,
+            'attempts' => 0,
+            'timecreated' => $now,
+            'timemodified' => $now,
+        ];
+        if ($opening === '') {
+            rate_limiter::check('talk', (int)$USER->id);
+            $result = self::ask($card, [], $conv, $context, (int)$USER->id);
+            $opening = $result['reply'];
+            $mood = $result['mood'];
+            $gesture = $result['gesture'] ?: 'wave';
+        }
+
+        if (!$attempt) {
+            $conv->id = self::preview_store($conv, [self::line('character', $opening, null, null, $mood)]);
+            return [$conv, self::turn($conv, $opening, $mood, $gesture)];
+        }
+        $transaction = $DB->start_delegated_transaction();
+        $DB->set_field_select(self::CONVS, 'status', self::CLOSED, 'attemptid = ? AND characterid = ? AND status = ?',
+            [$conv->attemptid, $conv->characterid, self::OPEN]);
+        $conv->id = $DB->insert_record(self::CONVS, $conv);
+        $DB->insert_record(self::TURNS, self::line('character', $opening, null, null, $mood) + ['convid' => $conv->id]);
+        $transaction->allow_commit();
+
+        return [$conv, self::turn($conv, $opening, $mood, $gesture)];
+    }
+
+    /**
+     * One student turn: the AI's answer in role and its judgement; the server's count and ending.
+     *
+     * Nothing is stored when the AI call fails, so the student can say it again.
+     *
+     * @param \stdClass $conv The open conversation (updated in place)
+     * @param \stdClass|null $attempt The VR room attempt; null in a teacher's preview
+     * @param array $card
+     * @param string $text What the student said
+     * @param int $interrupted How many characters of the character's last line had been spoken when the student cut
+     *     in; -1 when they did not
+     * @return array The turn
+     * @throws \moodle_exception error:ended, error:turnlimit, error:emptytext, error:aifailed, error:ratelimit
+     */
+    public static function say(\stdClass $conv, ?\stdClass $attempt, array $card, string $text, int $interrupted = -1): array {
+        global $DB;
+        if ($conv->status !== self::OPEN) {
+            throw new \moodle_exception('error:ended', 'vrroomcharacter_ai');
+        }
+        $text = trim(\core_text::substr(trim($text), 0, self::MAX_TEXT));
+        if ($text === '') {
+            throw new \moodle_exception('error:emptytext', 'vrroomcharacter_ai');
+        }
+        $maxturns = (int)(get_config('vrroomcharacter_ai', 'maxturns') ?: 40);
+        if ((int)$conv->turns >= $maxturns) {
+            $conv->status = self::CLOSED;
+            $conv->timemodified = time();
+            if (!self::is_preview($conv)) {
+                $DB->update_record(self::CONVS, $conv);
+            }
+            throw new \moodle_exception('error:turnlimit', 'vrroomcharacter_ai');
+        }
+        rate_limiter::check('talk', (int)$conv->userid);
+        $context = \context_module::instance(get_coursemodule_from_instance('vrroom', $conv->vrroomid, 0, false,
+            MUST_EXIST)->id);
+
+        $turns = self::turns($conv);
+        $last = end($turns) ?: null;
+        $cut = null;
+        if ($interrupted >= 0 && $last && $last->speaker === 'character' && $last->spokenchars === null
+                && $interrupted < \core_text::strlen((string)$last->text)) {
+            $cut = $interrupted;
+        }
+        $prompturns = $turns;
+        if ($cut !== null) {
+            $prompturns[count($prompturns) - 1] = (object)(['spokenchars' => $cut] + (array)$last);
+        }
+        $prompturns[] = (object)['speaker' => 'student', 'text' => $text];
+
+        $result = self::ask($card, $prompturns, $conv, $context, (int)$conv->userid);
+
+        $conv->progress = max(0, (int)$conv->progress + $result['progress']);
+        $conv->turns = (int)$conv->turns + 1;
+        $conv->attempts = (int)$conv->attempts + ($result['attempt'] ? 1 : 0);
+        $ending = self::ending($conv, $card);
+        if ($ending !== '') {
+            $conv->status = $ending;
+        }
+        $conv->timemodified = time();
+
+        $student = self::line('student', $text, $result['progress'], $result['attempt'], null);
+        $reply = self::line('character', $result['reply'], null, null, $result['mood']);
+        if (self::is_preview($conv)) {
+            if ($cut !== null) {
+                $last->spokenchars = $cut;
+            }
+            self::preview_store($conv, array_merge($turns, [(object)$student, (object)$reply]));
+            return self::turn($conv, $result['reply'], $result['mood'], $result['gesture']);
+        }
+
+        $transaction = $DB->start_delegated_transaction();
+        if ($cut !== null) {
+            $DB->set_field(self::TURNS, 'spokenchars', $cut, ['id' => $last->id]);
+        }
+        $DB->insert_record(self::TURNS, $student + ['convid' => $conv->id]);
+        $DB->insert_record(self::TURNS, $reply + ['convid' => $conv->id]);
+        $DB->update_record(self::CONVS, $conv);
+        $transaction->allow_commit();
+
+        if ($ending !== '' && $attempt) {
+            self::record_ending($attempt, (string)$conv->characterid, $ending);
+            if ($ending === self::EFFORT && $card['effortcounts']) {
+                self::record_ending($attempt, (string)$conv->characterid, self::GOAL);
+            }
+        }
+        return self::turn($conv, $result['reply'], $result['mood'], $result['gesture']);
+    }
+
+    /**
+     * The ending a conversation has reached, decided by the server from its own count: 'goal' when the progress
+     * reaches the goal's steps; 'effort' when the card's effort is on, that many turns are taken, the net progress is
+     * above 0 and at least half the student's turns were real attempts; '' while it goes on.
+     *
+     * @param \stdClass $conv {progress, turns, attempts, steps}
+     * @param array $card
+     * @return string
+     */
+    public static function ending(\stdClass $conv, array $card): string {
+        if ((int)$conv->progress >= max(1, (int)$conv->steps)) {
+            return self::GOAL;
+        }
+        $effort = (int)$card['effort'];
+        if ($effort > 0 && (int)$conv->turns >= $effort && (int)$conv->progress > 0
+                && 2 * (int)$conv->attempts >= (int)$conv->turns) {
+            return self::EFFORT;
+        }
+        return '';
+    }
+
+    /**
+     * The character's latest line in a conversation.
+     *
+     * @param \stdClass $conv
+     * @return \stdClass|null
+     */
+    public static function latest_line(\stdClass $conv): ?\stdClass {
+        $lines = array_filter(self::turns($conv), fn($t) => $t->speaker === 'character');
+        return $lines ? end($lines) : null;
+    }
+
+    /**
+     * A conversation's lines, oldest first.
+     *
+     * @param \stdClass $conv
+     * @return \stdClass[]
+     */
+    public static function turns(\stdClass $conv): array {
+        global $DB, $SESSION;
+        if (self::is_preview($conv)) {
+            return array_map(fn($t) => (object)$t, $SESSION->vrroomcharacter_ai_previews[(int)$conv->id]['turns'] ?? []);
+        }
+        return array_values($DB->get_records(self::TURNS, ['convid' => $conv->id], 'id ASC'));
+    }
+
+    /**
+     * Whether a conversation is a teacher's preview (kept in the session, never recorded).
+     *
+     * @param \stdClass $conv
+     * @return bool
+     */
+    public static function is_preview(\stdClass $conv): bool {
+        return (int)$conv->id < 0 || (int)$conv->attemptid === 0;
+    }
+
+    /**
+     * The conversation's language as a BCP 47 tag ("en-GB") and its English name ("English"), from the user's
+     * Moodle language.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function language(): array {
+        $parts = explode('_', current_language());
+        $tag = $parts[0] . (isset($parts[1]) && strlen($parts[1]) === 2 ? '-' . strtoupper($parts[1]) : '');
+        $name = $tag;
+        if (class_exists('\\Locale')) {
+            $display = \Locale::getDisplayLanguage($tag, 'en');
+            if ($display !== '' && strcasecmp($display, $tag) !== 0) {
+                $name = $display;
+            }
+        }
+        return [$tag, $name];
+    }
+
+    /**
+     * Deletes conversations and their turns.
+     *
+     * @param string $select SQL WHERE on the conversation table
+     * @param array $params
+     * @return void
+     */
+    public static function delete_where(string $select, array $params): void {
+        global $DB;
+        $ids = $DB->get_fieldset_select(self::CONVS, 'id', $select, $params);
+        foreach (array_chunk($ids, 500) as $chunk) {
+            [$in, $inparams] = $DB->get_in_or_equal($chunk);
+            $DB->delete_records_select(self::TURNS, "convid $in", $inparams);
+            $DB->delete_records_select(self::CONVS, "id $in", $inparams);
+        }
+    }
+
+    /**
+     * The character with an AI card, in an activity's scenes.
+     *
+     * @param int $vrroomid
+     * @param string $characterid
+     * @return array{0: array, 1: array} [character, card]
+     * @throws \moodle_exception error:notaicharacter
+     */
+    private static function require_ai_character(int $vrroomid, string $characterid): array {
+        $character = self::find_character($vrroomid, $characterid);
+        $card = $character ? character_settings::of($character) : null;
+        if (!$card) {
+            throw new \moodle_exception('error:notaicharacter', 'vrroomcharacter_ai');
+        }
+        return [$character, $card];
+    }
+
+    /**
+     * Checks the AI can be used here by the current user.
+     *
+     * @param \context $context
+     * @return void
+     * @throws \moodle_exception error:aiunavailable, error:policy
+     */
+    private static function require_ai(\context $context): void {
+        global $USER;
+        if (!ai_client::available($context)) {
+            throw new \moodle_exception('error:aiunavailable', 'vrroomcharacter_ai');
+        }
+        if (!ai_client::policy_accepted((int)$USER->id, $context)) {
+            throw new \moodle_exception('error:policy', 'vrroomcharacter_ai');
+        }
+    }
+
+    /**
+     * One AI call: the prompt built, the reply read.
+     *
+     * @param array $card
+     * @param array $turns
+     * @param \stdClass $conv
+     * @param \context $context
+     * @param int $userid
+     * @return array {reply, mood, gesture, progress, attempt}
+     */
+    private static function ask(array $card, array $turns, \stdClass $conv, \context $context, int $userid): array {
+        [, $language] = self::language();
+        $prompt = (new prompt_builder())->build($card, $turns, $conv, $language);
+        return (new response_parser())->parse(ai_client::generate($prompt, $context, $userid));
+    }
+
+    /**
+     * Records an ending in the VR room attempt through mod_vrroom.
+     *
+     * @param \stdClass $attempt
+     * @param string $characterid
+     * @param string $ending
+     * @return void
+     */
+    private static function record_ending(\stdClass $attempt, string $characterid, string $ending): void {
+        $host = \mod_vrroom\local\character\host::class;
+        if (!method_exists($host, 'record_ending')) {
+            debugging('vrroomcharacter_ai: mod_vrroom has no host::record_ending(); ending not recorded', DEBUG_DEVELOPER);
+            return;
+        }
+        $host::record_ending($attempt, $characterid, $ending);
+    }
+
+    /**
+     * A line of a conversation, as a turn row without its conversation id.
+     *
+     * @param string $speaker 'student' or 'character'
+     * @param string $text
+     * @param int|null $progress
+     * @param bool|null $attempt
+     * @param string|null $mood
+     * @return array
+     */
+    private static function line(string $speaker, string $text, ?int $progress, ?bool $attempt, ?string $mood): array {
+        return [
+            'speaker' => $speaker,
+            'text' => $text,
+            'progress' => $progress,
+            'attempt' => $attempt === null ? null : (int)$attempt,
+            'mood' => $mood,
+            'spokenchars' => null,
+            'timecreated' => time(),
+        ];
+    }
+
+    /**
+     * Keeps a preview conversation in the session (the oldest dropped past MAX_PREVIEWS).
+     *
+     * @param \stdClass $conv Its id is kept when negative, else a new negative id is given
+     * @param array $turns The lines, oldest first (arrays or objects)
+     * @return int The conversation's id
+     */
+    private static function preview_store(\stdClass $conv, array $turns): int {
+        global $SESSION;
+        $previews = is_array($SESSION->vrroomcharacter_ai_previews ?? null) ? $SESSION->vrroomcharacter_ai_previews : [];
+        $id = (int)($conv->id ?? 0);
+        if ($id >= 0) {
+            do {
+                $id = -random_int(1, PHP_INT_MAX >> 1);
+            } while (isset($previews[$id]));
+        }
+        $conv->id = $id;
+        unset($previews[$id]);
+        $previews[$id] = ['conv' => (array)$conv, 'turns' => array_map(fn($t) => (array)$t, $turns)];
+        $SESSION->vrroomcharacter_ai_previews = array_slice($previews, -self::MAX_PREVIEWS, null, true);
+        return $id;
+    }
+
+    /**
+     * A preview conversation of the session, or null.
+     *
+     * @param int $id
+     * @return \stdClass|null
+     */
+    private static function preview_conv(int $id): ?\stdClass {
+        global $SESSION, $USER;
+        $entry = $SESSION->vrroomcharacter_ai_previews[$id] ?? null;
+        if (!is_array($entry) || (int)($entry['conv']['userid'] ?? 0) !== (int)$USER->id) {
+            return null;
+        }
+        return (object)$entry['conv'];
+    }
+
+    /**
+     * A turn for the viewer (DESIGN.md "Viewer": {text, gesture?, mood?, progress 0..1, done, listen}). `done` is ''
+     * while the conversation goes on (the AMD source turns it into false).
+     *
+     * @param \stdClass $conv
+     * @param string $text
+     * @param string $mood
+     * @param string $gesture
+     * @return array
+     */
+    private static function turn(\stdClass $conv, string $text, string $mood, string $gesture): array {
+        $done = in_array($conv->status, [self::GOAL, self::EFFORT], true) ? $conv->status : '';
+        return [
+            'text' => $text,
+            'mood' => $mood,
+            'gesture' => $gesture,
+            'progress' => round(min(1, max(0, (int)$conv->progress / max(1, (int)$conv->steps))), 3),
+            'done' => $done,
+            'listen' => $conv->status === self::OPEN,
+        ];
+    }
+
+    /**
+     * Teacher-written text as plain text (filters and multi-language content applied), as mod_vrroom shows a
+     * character's lines.
+     *
+     * @param string $text
+     * @param \context $context
+     * @return string
+     */
+    private static function plain(string $text, \context $context): string {
+        return trim(html_entity_decode(
+            strip_tags(format_string($text, true, ['context' => $context, 'escape' => false])),
+            ENT_QUOTES | ENT_HTML5,
+            'UTF-8'
+        ));
+    }
+}

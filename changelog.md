@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes to this plugin are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [0.1.0] - unreleased
+
+Requires Moodle 5.3 and `mod_vrroom` 2026122100 or later (the `vrroomcharacter` sub-plugin type).
+
+### Added
+
+- `\vrroomcharacter_ai\brain` (extends `\mod_vrroom\local\character\brain`): `validate()` checks the `ai` card,
+  `launch_config()` gives the viewer ids, limits, the speech setup and the AI policy state (never the persona, goal or
+  opening), `amd_module()` is `vrroomcharacter_ai/source-lazy`, `editor_fields()` describes the card.
+- Web services `vrroomcharacter_ai_start`, `_say`, `_speak` and `_transcribe`. Each id is bound to the activity whose
+  context is checked: the attempt is the caller's own, in progress and in that activity (0: a preview, for
+  `mod/vrroom:manage`, kept in the session); the character is an AI character of its scenes.
+- The prompt (adapted from mod_talkwithai): persona and goal in the activity's instructions, the student's words
+  fenced by a random code and neutralised. The JSON reply `{reply, mood, gesture, progress, attempt}` is clamped; the
+  server decides `goal` or `effort` and calls `\mod_vrroom\local\character\host::record_ending()`.
+- Tables `vrroomcharacter_ai_conv` and `vrroomcharacter_ai_turn`; backup and restore under each attempt; privacy
+  provider implementing `\mod_vrroom\privacy\vrroomcharacter_provider`.
+- `transcripts.php`: the sortable list of conversations (`table_sql`) and each transcript, linked from the activity's
+  secondary navigation for `mod/vrroom:viewreports`.
+- AMD module `source-lazy`: `createSource(config, context)` with `start`, `say`, `close`, and `speak`, `listen` when
+  speech is available; core's AI policy dialogue when the student has not accepted it yet.
+- Admin settings for defaults, limits and the speech server; `pix/icon.svg`.

@@ -1,0 +1,440 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * The free-talk dialogue source of an AI character (DESIGN.md "The Turn and the free-talk source"): the room's
+ * viewer loads it for a character whose launch data carries this brain's config, and calls createSource().
+ *
+ * Each turn goes to the server (vrroomcharacter_ai_start / _say), which asks the site's AI, keeps the count and decides
+ * the ending; the browser never claims one. Speech is optional: the site's speech server through
+ * vrroomcharacter_ai_speak / _transcribe, or the browser's own speech when the site allows it.
+ *
+ * @module     vrroomcharacter_ai/source-lazy
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import Ajax from 'core/ajax';
+import ModalEvents from 'core/modal_events';
+import ModalSaveCancel from 'core/modal_save_cancel';
+import Policy from 'core_ai/policy';
+import PolicyModal from 'core_ai/policymodal';
+import {getString} from 'core/str';
+
+/** Longest recording, in ms. */
+const MAX_RECORDING = 15000;
+/** Silence after speech that ends a recording, in ms. */
+const SILENCE_END = 1500;
+/** Loudness (RMS, 0..1) taken as speech. */
+const SPEECH_LEVEL = 0.03;
+/** sessionStorage key: the student agreed to the microphone notice. */
+const CONSENT_KEY = 'vrroomcharacter_ai_micconsent';
+
+/**
+ * Calls a web service; a native Promise (never chain .finally() onto core/ajax's jQuery promise).
+ *
+ * @param {string} methodname
+ * @param {Object} args
+ * @returns {Promise<Object>}
+ */
+const call = (methodname, args) => new Promise((resolve, reject) => {
+    Ajax.call([{methodname, args}])[0].then(resolve).catch(reject);
+});
+
+/**
+ * The server's turn as the viewer's Turn.
+ *
+ * @param {Object} turn {text, mood, gesture, progress, done ('' | 'goal' | 'effort'), listen}
+ * @returns {Object} Turn
+ */
+const toTurn = (turn) => ({
+    text: String(turn.text || ''),
+    mood: turn.mood || undefined,
+    gesture: turn.gesture || undefined,
+    progress: Math.max(0, Math.min(1, Number(turn.progress) || 0)),
+    done: (turn.done === 'goal' || turn.done === 'effort') ? turn.done : false,
+    listen: !!turn.listen,
+});
+
+/**
+ * Asks the student to accept the site's AI policy, when they have not yet (core's own dialogue).
+ *
+ * @param {Object} config The launch config
+ * @returns {Promise<void>} Resolves once accepted; rejects when declined
+ */
+const ensurePolicy = async(config) => {
+    if (config.policy) {
+        return;
+    }
+    Policy.preconfigurePolicyState(config.userid, false);
+    if (await Policy.getPolicyStatus(config.userid)) {
+        config.policy = true;
+        return;
+    }
+    const modal = await PolicyModal.create();
+    await new Promise((resolve, reject) => {
+        let accepted = false;
+        modal.getRoot().on(ModalEvents.save, () => {
+            accepted = true;
+            resolve();
+        });
+        modal.getRoot().on(ModalEvents.hidden, () => {
+            if (!accepted) {
+                reject(new Error('AI policy not accepted'));
+            }
+        });
+    });
+    config.policy = true;
+};
+
+/**
+ * Asks once per browser session before the microphone is used, when the site has a consent notice.
+ *
+ * @param {string} notice The notice, HTML from the site's settings
+ * @returns {Promise<void>} Resolves when agreed; rejects when not
+ */
+const ensureConsent = async(notice) => {
+    if (!notice || window.sessionStorage?.getItem(CONSENT_KEY)) {
+        return;
+    }
+    const modal = await ModalSaveCancel.create({
+        title: getString('consenttitle', 'vrroomcharacter_ai'),
+        body: notice,
+        buttons: {save: getString('consentaccept', 'vrroomcharacter_ai')},
+        show: true,
+        removeOnClose: true,
+    });
+    await new Promise((resolve, reject) => {
+        let agreed = false;
+        modal.getRoot().on(ModalEvents.save, () => {
+            agreed = true;
+            resolve();
+        });
+        modal.getRoot().on(ModalEvents.hidden, () => {
+            if (!agreed) {
+                reject(new Error('Microphone notice declined'));
+            }
+        });
+    });
+    window.sessionStorage?.setItem(CONSENT_KEY, '1');
+};
+
+/**
+ * Reads a Blob as base64 (no data: prefix).
+ *
+ * @param {Blob} blob
+ * @returns {Promise<string>}
+ */
+const toBase64 = (blob) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+});
+
+/**
+ * Records the student until they stop, fall silent after speaking, or MAX_RECORDING passes.
+ *
+ * @param {Object} control {stop: function|null}; stop is set while recording
+ * @returns {Promise<Blob>}
+ */
+const record = async(control) => {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    const recorder = new MediaRecorder(stream);
+    const chunks = [];
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    const audio = AudioContextClass ? new AudioContextClass() : null;
+    let timer = null;
+    let frame = null;
+    const done = new Promise((resolve) => {
+        recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+        recorder.onstop = () => {
+            clearTimeout(timer);
+            if (frame) {
+                cancelAnimationFrame(frame);
+            }
+            stream.getTracks().forEach((t) => t.stop());
+            audio?.close();
+            resolve(new Blob(chunks, {type: recorder.mimeType || 'audio/webm'}));
+        };
+    });
+    const stop = () => recorder.state === 'recording' && recorder.stop();
+    control.stop = stop;
+    recorder.start();
+    timer = setTimeout(stop, MAX_RECORDING);
+
+    if (audio) {
+        // End on silence after speech.
+        const analyser = audio.createAnalyser();
+        audio.createMediaStreamSource(stream).connect(analyser);
+        const data = new Float32Array(analyser.fftSize);
+        let heard = false;
+        let quietsince = 0;
+        const watch = () => {
+            analyser.getFloatTimeDomainData(data);
+            const rms = Math.sqrt(data.reduce((sum, v) => sum + v * v, 0) / data.length);
+            const now = Date.now();
+            if (rms > SPEECH_LEVEL) {
+                heard = true;
+                quietsince = 0;
+            } else if (heard) {
+                quietsince = quietsince || now;
+                if (now - quietsince > SILENCE_END) {
+                    stop();
+                    return;
+                }
+            }
+            frame = requestAnimationFrame(watch);
+        };
+        watch();
+    }
+    const blob = await done;
+    control.stop = null;
+    return blob;
+};
+
+/**
+ * The browser's speech recognition, one utterance.
+ *
+ * @param {string} lang BCP 47 tag
+ * @param {Object} control {stop: function|null}
+ * @returns {Promise<string>}
+ */
+const recogniseInBrowser = (lang, control) => new Promise((resolve, reject) => {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) {
+        reject(new Error('No speech recognition in this browser'));
+        return;
+    }
+    const recognition = new Recognition();
+    recognition.lang = lang;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    let text = '';
+    recognition.onresult = (e) => {
+        text = Array.from(e.results).map((r) => r[0].transcript).join(' ');
+    };
+    recognition.onerror = (e) => reject(new Error(e.error || 'Speech recognition failed'));
+    recognition.onend = () => {
+        control.stop = null;
+        resolve(text.trim());
+    };
+    control.stop = () => recognition.stop();
+    recognition.start();
+});
+
+/**
+ * Makes the free-talk source for one AI character.
+ *
+ * @param {Object} config The brain's launch config (brain::launch_config())
+ * @param {Object} context {cmid, attemptid (0 in a teacher's preview), characterid, sceneid, name, preview}
+ * @returns {Object} {start, say, close, listen?, speak?}
+ */
+export const createSource = (config, context) => {
+    const speech = config.speech || {};
+    let conversationid = 0;
+    let closed = false;
+    // Speaking: the line being spoken, how much of it has been heard, and how to stop it.
+    let speaking = null;
+    const recording = {stop: null};
+
+    const stopSpeaking = () => {
+        if (speaking) {
+            speaking.cancel();
+        }
+    };
+
+    /**
+     * How many characters of the last line had been spoken when the student cut in; -1 when it was not being spoken.
+     *
+     * @returns {number}
+     */
+    const interruptedAt = () => {
+        if (!speaking || speaking.finished) {
+            return -1;
+        }
+        return speaking.heard;
+    };
+
+    const source = {
+        /**
+         * Opens a fresh conversation: the AI policy first, when needed.
+         *
+         * @returns {Promise<Object>} The opening Turn
+         */
+        async start() {
+            await ensurePolicy(config);
+            const result = await call('vrroomcharacter_ai_start', {
+                cmid: context.cmid,
+                attemptid: context.attemptid || 0,
+                characterid: context.characterid,
+            });
+            conversationid = result.conversationid;
+            return toTurn(result.turn);
+        },
+
+        /**
+         * The student's line; the character's answer.
+         *
+         * @param {string} text
+         * @returns {Promise<Object>} Turn
+         */
+        async say(text) {
+            if (closed || !conversationid) {
+                throw new Error('The conversation is not open');
+            }
+            const interrupted = interruptedAt();
+            stopSpeaking();
+            const turn = await call('vrroomcharacter_ai_say', {
+                conversationid,
+                text: String(text).slice(0, config.maxlength || 1000),
+                interrupted,
+            });
+            return toTurn(turn);
+        },
+
+        /**
+         * The bubble closed: stop speaking and listening. Never throws.
+         */
+        close() {
+            closed = true;
+            try {
+                stopSpeaking();
+                recording.stop?.();
+            } catch (e) {
+                window.console.warn('vrroomcharacter_ai: close', e);
+            }
+        },
+    };
+
+    if (speech.speak === 'server' || speech.speak === 'browser') {
+        const speakOnServer = async(state) => {
+            let count = 1;
+            for (let chunk = 0; chunk < count && !state.cancelled; chunk++) {
+                const part = await call('vrroomcharacter_ai_speak', {conversationid, chunk});
+                count = part.count;
+                if (state.cancelled) {
+                    return;
+                }
+                const audio = new Audio(`data:${part.mimetype};base64,${part.audio}`);
+                state.audio = audio;
+                await new Promise((resolve, reject) => {
+                    audio.onended = resolve;
+                    audio.onpause = resolve;
+                    audio.onerror = () => reject(new Error('Audio failed'));
+                    audio.play().catch(reject);
+                });
+                if (!state.cancelled) {
+                    state.heard += part.text.length + 1;
+                }
+            }
+        };
+
+        const speakInBrowser = (state, text) => new Promise((resolve, reject) => {
+            if (!window.speechSynthesis) {
+                reject(new Error('No speech synthesis in this browser'));
+                return;
+            }
+            state.browser = true;
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = speech.lang || document.documentElement.lang || 'en';
+            utterance.onboundary = (e) => {
+                state.heard = e.charIndex;
+            };
+            utterance.onend = resolve;
+            utterance.onerror = resolve;
+            window.speechSynthesis.cancel();
+            window.speechSynthesis.speak(utterance);
+        });
+
+        /**
+         * Speaks a turn's text: the speech server chunk by chunk, else (or when it fails) the browser's voices.
+         *
+         * @param {Object} turn
+         * @returns {Promise<void>}
+         */
+        source.speak = async(turn) => {
+            stopSpeaking();
+            if (closed || !turn?.text) {
+                return;
+            }
+            const state = {heard: 0, finished: false, cancelled: false, cancel: () => {
+                state.cancelled = true;
+                state.audio?.pause();
+                if (state.browser) {
+                    window.speechSynthesis?.cancel();
+                }
+            }};
+            speaking = state;
+            try {
+                if (speech.speak === 'server') {
+                    try {
+                        await speakOnServer(state);
+                    } catch (e) {
+                        if (!speech.browserfallback || state.cancelled) {
+                            throw e;
+                        }
+                        await speakInBrowser(state, turn.text);
+                    }
+                } else {
+                    await speakInBrowser(state, turn.text);
+                }
+            } finally {
+                state.finished = true;
+            }
+        };
+    }
+
+    const canRecord = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+    const canRecognise = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+    const serverListen = speech.listen === 'server' && canRecord;
+    const browserListen = (speech.listen === 'browser' || (speech.listen === 'server' && speech.browserfallback))
+        && canRecognise;
+    if (serverListen || browserListen) {
+        /**
+         * Records the student's voice and gives the text (the consent notice first, once a session).
+         *
+         * @returns {Promise<string>}
+         */
+        const listen = async() => {
+            await ensureConsent(speech.consent);
+            stopSpeaking();
+            if (serverListen) {
+                try {
+                    const blob = await record(recording);
+                    if (closed || !blob.size) {
+                        return '';
+                    }
+                    const result = await call('vrroomcharacter_ai_transcribe', {
+                        conversationid,
+                        mimetype: blob.type,
+                        audio: await toBase64(blob),
+                    });
+                    return result.text;
+                } catch (e) {
+                    if (!browserListen) {
+                        throw e;
+                    }
+                    window.console.warn('vrroomcharacter_ai: server speech recognition failed, using the browser', e);
+                }
+            }
+            return recogniseInBrowser(speech.lang || 'en', recording);
+        };
+        listen.stop = () => recording.stop?.();
+        source.listen = listen;
+    }
+
+    return source;
+};

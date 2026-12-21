@@ -1,0 +1,117 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace vrroomcharacter_ai;
+
+use vrroomcharacter_ai\local\ai\ai_client;
+use vrroomcharacter_ai\local\character_settings;
+use vrroomcharacter_ai\local\conversation_manager;
+use vrroomcharacter_ai\local\speech\server;
+
+/**
+ * The AI character brain: a room character whose `ai` card is switched on talks freely in role through Moodle's core
+ * AI, steering to its goal (dev-docs/mavr/moodle-vrroomcharacter_ai/DESIGN.md).
+ *
+ * @package    vrroomcharacter_ai
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class brain extends \mod_vrroom\local\character\brain {
+    /**
+     * Problems with a character's AI card.
+     *
+     * @param array $character
+     * @return string[]
+     */
+    public function validate(array $character): array {
+        return character_settings::validate($character);
+    }
+
+    /**
+     * The viewer's config for an AI character, or null when it stays scripted here: its card is off or incomplete, AI
+     * characters are switched off, or no AI can answer in this course. Only what the student may see: ids, limits,
+     * how speech works and whether the AI policy must still be accepted. Never the persona, goal, opening or a key.
+     *
+     * @param \cm_info $cm
+     * @param array $character
+     * @param \stdClass|null $attempt
+     * @return array|null
+     */
+    public function launch_config(\cm_info $cm, array $character, ?\stdClass $attempt): ?array {
+        global $USER;
+        if (!character_settings::of($character) || !conversation_manager::site_enabled()) {
+            return null;
+        }
+        $context = \context_module::instance($cm->id);
+        if (!ai_client::available($context)) {
+            return null;
+        }
+        $browser = !empty(get_config('vrroomcharacter_ai', 'browserspeech'));
+        [$lang] = conversation_manager::language();
+        $consent = trim((string)get_config('vrroomcharacter_ai', 'consent'));
+        return [
+            'version' => 1,
+            'contextid' => (int)$context->id,
+            'userid' => (int)$USER->id,
+            'policy' => ai_client::policy_accepted((int)$USER->id, $context),
+            'maxlength' => conversation_manager::MAX_TEXT,
+            'speech' => [
+                'speak' => server::can_speak() ? 'server' : ($browser ? 'browser' : ''),
+                'listen' => server::can_listen() ? 'server' : ($browser ? 'browser' : ''),
+                'browserfallback' => $browser,
+                'lang' => $lang,
+                'consent' => $consent === '' ? '' : format_text($consent, FORMAT_MOODLE, ['context' => $context]),
+            ],
+        ];
+    }
+
+    /**
+     * The free-talk source module (lazy: loaded only in a room with an AI character).
+     *
+     * @return string
+     */
+    public function amd_module(): string {
+        return 'vrroomcharacter_ai/source-lazy';
+    }
+
+    /**
+     * The AI card's fields in the room editor's character panel (mod_vrroom draws them; persona and goal are its own).
+     *
+     * @return array[]
+     */
+    public function editor_fields(): array {
+        $str = fn(string $id) => get_string($id, 'vrroomcharacter_ai');
+        $config = get_config('vrroomcharacter_ai');
+        return [
+            ['name' => 'enabled', 'type' => 'checkbox', 'label' => $str('field_enabled'), 'help' => $str('field_enabled_help'),
+                'default' => false],
+            ['name' => 'level', 'type' => 'text', 'label' => $str('field_level'), 'help' => $str('field_level_help'),
+                'default' => '', 'maxlength' => character_settings::MAX_LEVEL],
+            ['name' => 'steps', 'type' => 'number', 'label' => $str('field_steps'), 'help' => $str('field_steps_help'),
+                'default' => max(1, min(character_settings::MAX_STEPS, (int)($config->defaultsteps ?? 3))),
+                'min' => 1, 'max' => character_settings::MAX_STEPS],
+            ['name' => 'effort', 'type' => 'number', 'label' => $str('field_effort'), 'help' => $str('field_effort_help'),
+                'default' => max(0, min(character_settings::MAX_EFFORT, (int)($config->defaulteffort ?? 0))),
+                'min' => 0, 'max' => character_settings::MAX_EFFORT],
+            ['name' => 'effortcounts', 'type' => 'checkbox', 'label' => $str('field_effortcounts'),
+                'help' => $str('field_effortcounts_help'), 'default' => false],
+            ['name' => 'voice', 'type' => 'text', 'label' => $str('field_voice'), 'help' => $str('field_voice_help'),
+                'default' => '', 'maxlength' => 60],
+            ['name' => 'opening', 'type' => 'textarea', 'label' => $str('field_opening'),
+                'help' => $str('field_opening_help'), 'default' => '', 'maxlength' => character_settings::MAX_TEXT],
+        ];
+    }
+}

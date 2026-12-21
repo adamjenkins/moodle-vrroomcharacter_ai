@@ -1,0 +1,126 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace vrroomcharacter_ai\privacy;
+
+use core_privacy\local\metadata\collection;
+use core_privacy\local\request\transform;
+use core_privacy\local\request\writer;
+use vrroomcharacter_ai\local\conversation_manager;
+
+/**
+ * Privacy provider: students' conversations with AI characters, kept per VR room attempt. mod_vrroom finds the users
+ * and contexts through its attempts and asks this sub-plugin to export and delete its rows of them
+ * (\mod_vrroom\privacy\vrroomcharacter_provider, as mod_assign's sub-plugins). What a student says also goes to the
+ * site's AI provider (core_ai keeps its own records) and, when speech is on, their voice to the speech server.
+ *
+ * @package    vrroomcharacter_ai
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class provider implements
+    \core_privacy\local\metadata\provider,
+    \mod_vrroom\privacy\vrroomcharacter_provider {
+
+    /**
+     * What is stored and sent.
+     *
+     * @param collection $collection
+     * @return collection
+     */
+    public static function get_metadata(collection $collection): collection {
+        $collection->add_database_table('vrroomcharacter_ai_conv', [
+            'vrroomid' => 'privacy:metadata:conv:vrroomid',
+            'attemptid' => 'privacy:metadata:conv:attemptid',
+            'userid' => 'privacy:metadata:conv:userid',
+            'characterid' => 'privacy:metadata:conv:characterid',
+            'status' => 'privacy:metadata:conv:status',
+            'progress' => 'privacy:metadata:conv:progress',
+            'turns' => 'privacy:metadata:conv:turns',
+            'attempts' => 'privacy:metadata:conv:attempts',
+            'timecreated' => 'privacy:metadata:conv:timecreated',
+            'timemodified' => 'privacy:metadata:conv:timemodified',
+        ], 'privacy:metadata:conv');
+        $collection->add_database_table('vrroomcharacter_ai_turn', [
+            'speaker' => 'privacy:metadata:turn:speaker',
+            'text' => 'privacy:metadata:turn:text',
+            'progress' => 'privacy:metadata:turn:progress',
+            'attempt' => 'privacy:metadata:turn:attempt',
+            'timecreated' => 'privacy:metadata:turn:timecreated',
+        ], 'privacy:metadata:turn');
+        $collection->add_subsystem_link('core_ai', [], 'privacy:metadata:core_ai');
+        $collection->add_external_location_link('speechserver', [
+            'text' => 'privacy:metadata:speechserver:text',
+            'audio' => 'privacy:metadata:speechserver:audio',
+        ], 'privacy:metadata:speechserver');
+        return $collection;
+    }
+
+    /**
+     * Exports an attempt's conversations, one folder each below the attempt's subcontext.
+     *
+     * @param \context_module $context
+     * @param \stdClass $attempt
+     * @param array $subcontext
+     * @return void
+     */
+    public static function export_attempt_data(\context_module $context, \stdClass $attempt, array $subcontext): void {
+        global $DB;
+        $convs = $DB->get_records(conversation_manager::CONVS, ['attemptid' => $attempt->id, 'userid' => $attempt->userid],
+            'id ASC');
+        foreach ($convs as $conv) {
+            $lines = [];
+            foreach (conversation_manager::turns($conv) as $turn) {
+                $lines[] = [
+                    'speaker' => $turn->speaker,
+                    'text' => $turn->text,
+                    'progress' => $turn->progress,
+                    'attempt' => $turn->attempt === null ? null : transform::yesno($turn->attempt),
+                    'time' => transform::datetime($turn->timecreated),
+                ];
+            }
+            writer::with_context($context)->export_data(
+                array_merge($subcontext, [get_string('privacy:conversations', 'vrroomcharacter_ai'), $conv->id]),
+                (object)[
+                    'character' => $conv->characterid,
+                    'status' => $conv->status,
+                    'progress' => $conv->progress,
+                    'steps' => $conv->steps,
+                    'turns' => $conv->turns,
+                    'attempts' => $conv->attempts,
+                    'timecreated' => transform::datetime($conv->timecreated),
+                    'timemodified' => transform::datetime($conv->timemodified),
+                    'lines' => $lines,
+                ]
+            );
+        }
+    }
+
+    /**
+     * Deletes the conversations of these attempts (also called whenever mod_vrroom deletes attempts).
+     *
+     * @param int[] $attemptids
+     * @return void
+     */
+    public static function delete_attempts_data(array $attemptids): void {
+        global $DB;
+        $attemptids = array_values(array_filter(array_map('intval', $attemptids)));
+        foreach (array_chunk($attemptids, 500) as $chunk) {
+            [$in, $params] = $DB->get_in_or_equal($chunk);
+            conversation_manager::delete_where("attemptid $in", $params);
+        }
+    }
+}

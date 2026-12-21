@@ -1,0 +1,19 @@
+# Changes
+
+## 0.1.0 (unreleased) — ALPHA
+
+First version. Needs Moodle 5.3 and VR room (`mod_vrroom`) 2026122100 or later.
+
+- **AI characters.** A room character with its AI card switched on talks freely in role through the site's AI
+  (Moodle's AI subsystem, *Generate text*), steering towards its goal. Its persona and goal stay on the server.
+- **Progress, not pass or fail.** Each turn the AI judges −1, 0 or +1 and whether it was a real attempt; the server
+  keeps the count and decides the ending itself: the goal, or a kind "that's enough" after a number of turns with
+  progress and real attempts. The ending is recorded in the student's VR room attempt, so objectives, grades and
+  completion work unchanged.
+- **The scripted dialogue stays the fallback**: no AI provider, AI tools off in the course, the plugin disabled, or
+  a failed call.
+- **Speech**: an OpenAI-style speech server for voices and speech recognition, or the browser's own speech; a consent
+  notice before the microphone is first used.
+- **Teachers**: a sortable list of AI conversations with each transcript; previews talk to the characters without
+  recording anything.
+- Backup and restore with user data, privacy export and deletion through mod_vrroom, per-user rate limits.

@@ -1,0 +1,183 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace vrroomcharacter_ai\local;
+
+/**
+ * A room character's AI card: the `ai` object on a scene character, checked and read with its defaults.
+ *
+ * The character's own `persona` and `goal` (mod_vrroom's fields) say who it is and where to take the conversation;
+ * the `ai` object switches it to AI and holds the rest: `enabled`, `level`, `steps`, `effort`, `effortcounts`,
+ * `voice` and `opening` (dev-docs/mavr/moodle-vrroomcharacter_ai/DESIGN.md, "What it does").
+ *
+ * @package    vrroomcharacter_ai
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class character_settings {
+    /** The key this plugin owns on a scene character. */
+    const KEY = 'ai';
+    /** Longest opening line, persona or goal, in characters (mod_vrroom's MAX_LINE_TEXT). */
+    const MAX_TEXT = 1000;
+    /** Longest language level or audience note. */
+    const MAX_LEVEL = 200;
+    /** Most progress a goal may need. */
+    const MAX_STEPS = 20;
+    /** Most turns the "that's enough" close may wait for. */
+    const MAX_EFFORT = 50;
+    /** What a voice name may look like. */
+    const VOICE_PATTERN = '/^[A-Za-z0-9_.:-]{1,60}$/';
+    /** The keys of the ai object. */
+    const KEYS = ['enabled', 'level', 'steps', 'effort', 'effortcounts', 'voice', 'opening'];
+
+    /**
+     * Problems with a character's AI card, for the scene validator and the room editor.
+     *
+     * A character without an `ai` object has none. A card that is switched on needs the character's persona and goal.
+     *
+     * @param array $character The scene character
+     * @return string[] Error messages
+     */
+    public static function validate(array $character): array {
+        if (!array_key_exists(self::KEY, $character)) {
+            return [];
+        }
+        $ai = $character[self::KEY];
+        if (!is_array($ai) || ($ai && array_is_list($ai))) {
+            return [get_string('error:cardobject', 'vrroomcharacter_ai')];
+        }
+        $errors = [];
+        $bad = function (string $key) use (&$errors): void {
+            $errors[] = get_string('error:cardkey', 'vrroomcharacter_ai', s($key));
+        };
+        foreach (array_diff(array_keys($ai), self::KEYS) as $unknown) {
+            $bad((string)$unknown);
+        }
+        foreach (['enabled', 'effortcounts'] as $key) {
+            if (array_key_exists($key, $ai) && !is_bool($ai[$key])) {
+                $bad($key);
+            }
+        }
+        if (array_key_exists('level', $ai) && !self::text_up_to($ai['level'], self::MAX_LEVEL)) {
+            $bad('level');
+        }
+        if (array_key_exists('opening', $ai) && !self::text_up_to($ai['opening'], self::MAX_TEXT)) {
+            $bad('opening');
+        }
+        if (array_key_exists('steps', $ai) && !self::int_between($ai['steps'], 1, self::MAX_STEPS)) {
+            $bad('steps');
+        }
+        if (array_key_exists('effort', $ai) && !self::int_between($ai['effort'], 0, self::MAX_EFFORT)) {
+            $bad('effort');
+        }
+        if (array_key_exists('voice', $ai) && $ai['voice'] !== '' && !preg_match(self::VOICE_PATTERN, (string)$ai['voice'])) {
+            $bad('voice');
+        }
+        if (!empty($ai['enabled'])) {
+            foreach (['persona', 'goal'] as $key) {
+                if (!is_string($character[$key] ?? null) || trim($character[$key]) === '') {
+                    $errors[] = get_string('error:needs' . $key, 'vrroomcharacter_ai');
+                }
+            }
+        }
+        return $errors;
+    }
+
+    /**
+     * A character's AI card with every default filled in, or null when the character is not an AI character.
+     *
+     * @param array $character The scene character
+     * @return array|null {enabled: true, persona, goal, name, level, steps, effort, effortcounts, voice, opening}
+     */
+    public static function of(array $character): ?array {
+        $ai = $character[self::KEY] ?? null;
+        if (!is_array($ai) || empty($ai['enabled']) || self::validate($character)) {
+            return null;
+        }
+        $config = get_config('vrroomcharacter_ai');
+        $steps = self::int_between($ai['steps'] ?? null, 1, self::MAX_STEPS)
+            ? (int)$ai['steps'] : max(1, min(self::MAX_STEPS, (int)($config->defaultsteps ?? 3)));
+        $effort = self::int_between($ai['effort'] ?? null, 0, self::MAX_EFFORT)
+            ? (int)$ai['effort'] : max(0, min(self::MAX_EFFORT, (int)($config->defaulteffort ?? 0)));
+        return [
+            'enabled' => true,
+            'id' => (string)($character['id'] ?? ''),
+            'name' => (string)($character['name'] ?? ''),
+            'persona' => trim((string)$character['persona']),
+            'goal' => trim((string)$character['goal']),
+            'level' => trim((string)($ai['level'] ?? '')),
+            'steps' => $steps,
+            'effort' => $effort,
+            'effortcounts' => !empty($ai['effortcounts']),
+            'voice' => trim((string)($ai['voice'] ?? '')),
+            'opening' => trim((string)($ai['opening'] ?? '')),
+        ];
+    }
+
+    /**
+     * The scripted dialogue's opening line text: the start line, or for a start by condition the entry without a
+     * condition (else the first entry). Empty when there is none.
+     *
+     * @param array $character The scene character
+     * @return string
+     */
+    public static function scripted_opening(array $character): string {
+        $dialogue = $character['dialogue'] ?? null;
+        $lines = is_array($dialogue) ? ($dialogue['lines'] ?? null) : null;
+        if (!is_array($lines)) {
+            return '';
+        }
+        $start = $dialogue['start'] ?? null;
+        if (is_array($start)) {
+            $pick = null;
+            foreach ($start as $entry) {
+                if (is_array($entry) && !isset($entry['when']) && is_string($entry['line'] ?? null)) {
+                    $pick = $entry['line'];
+                    break;
+                }
+            }
+            $first = reset($start);
+            $start = $pick ?? (is_array($first) ? ($first['line'] ?? null) : null);
+        }
+        if (!is_string($start) || !is_array($lines[$start] ?? null)) {
+            return '';
+        }
+        return trim((string)($lines[$start]['text'] ?? ''));
+    }
+
+    /**
+     * Whether a value is a string of at most $max characters.
+     *
+     * @param mixed $value
+     * @param int $max
+     * @return bool
+     */
+    private static function text_up_to($value, int $max): bool {
+        return is_string($value) && \core_text::strlen($value) <= $max;
+    }
+
+    /**
+     * Whether a value is a whole number from $min to $max.
+     *
+     * @param mixed $value
+     * @param int $min
+     * @param int $max
+     * @return bool
+     */
+    private static function int_between($value, int $min, int $max): bool {
+        return is_int($value) && $value >= $min && $value <= $max;
+    }
+}

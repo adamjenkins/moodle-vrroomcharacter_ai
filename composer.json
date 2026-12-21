@@ -1,0 +1,11 @@
+{
+    "name": "adamjenkins/moodle-vrroomcharacter_ai",
+    "description": "AI characters for VR rooms: room characters talk freely in role through Moodle's AI, steering students to a goal",
+    "type": "moodle-vrroomcharacter",
+    "require": {
+        "moodle/moodle": ">=5.3 <5.4",
+        "moodle/composer-installer": "^1.0",
+        "adamjenkins/moodle-mod_vrroom": ">=0.2.8"
+    },
+    "license": "GPL-3.0-or-later"
+}

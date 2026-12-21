@@ -1,0 +1,83 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace vrroomcharacter_ai\privacy;
+
+use core_privacy\local\request\writer;
+use vrroomcharacter_ai\external\say;
+use vrroomcharacter_ai\external\start;
+
+defined('MOODLE_INTERNAL') || die();
+
+global $CFG;
+require_once($CFG->dirroot . '/mod/vrroom/character/ai/tests/classes/fixtures_trait.php');
+
+/**
+ * Tests of the privacy provider (called by mod_vrroom's provider for each attempt).
+ *
+ * @package    vrroomcharacter_ai
+ * @category   test
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ * @covers     \vrroomcharacter_ai\privacy\provider
+ */
+final class provider_test extends \core_privacy\tests\provider_testcase {
+    use \vrroomcharacter_ai\fixtures_trait;
+
+    #[\Override]
+    protected function tearDown(): void {
+        \mod_vrroom\local\character\host::set_brains_for_testing(null);
+        parent::tearDown();
+    }
+
+    /**
+     * Every table in the metadata; export and delete of an attempt's conversations; deleting attempts in mod_vrroom
+     * deletes them.
+     *
+     * @return void
+     */
+    public function test_export_and_delete(): void {
+        global $DB;
+        $fx = $this->setup_room();
+        $this->fake_ai([self::reply(1)]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $started = start::execute((int)$fx->cm->id, (int)$attempt->id, 'c-officer');
+        say::execute($started['conversationid'], 'Here is my laptop.', -1);
+
+        $names = array_map(fn($i) => $i->get_name(), provider::get_metadata(
+            new \core_privacy\local\metadata\collection('vrroomcharacter_ai'))->get_collection());
+        $this->assertContains('vrroomcharacter_ai_conv', $names);
+        $this->assertContains('vrroomcharacter_ai_turn', $names);
+
+        provider::export_attempt_data($fx->context, $attempt, ['attempt 1']);
+        $data = writer::with_context($fx->context)->get_data(['attempt 1',
+            get_string('privacy:conversations', 'vrroomcharacter_ai'), $started['conversationid']]);
+        $this->assertSame('c-officer', $data->character);
+        $this->assertCount(3, $data->lines);
+        $this->assertSame('Here is my laptop.', $data->lines[1]['text']);
+
+        provider::delete_attempts_data([(int)$attempt->id]);
+        $this->assertSame(0, $DB->count_records('vrroomcharacter_ai_conv'));
+        $this->assertSame(0, $DB->count_records('vrroomcharacter_ai_turn'));
+
+        // mod_vrroom deleting an attempt takes its conversations.
+        $started = start::execute((int)$fx->cm->id, (int)$attempt->id, 'c-officer');
+        $this->setAdminUser();
+        \mod_vrroom\local\attempt\attempt_manager::delete_attempt($attempt);
+        $this->assertSame(0, $DB->count_records('vrroomcharacter_ai_conv'));
+    }
+}

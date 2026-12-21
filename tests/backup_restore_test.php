@@ -1,0 +1,118 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace vrroomcharacter_ai;
+
+use backup;
+use backup_controller;
+use restore_controller;
+use vrroomcharacter_ai\external\say;
+use vrroomcharacter_ai\external\start;
+
+defined('MOODLE_INTERNAL') || die();
+
+global $CFG;
+require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
+require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
+require_once($CFG->dirroot . '/backup/moodle2/backup_plan_builder.class.php');
+require_once($CFG->dirroot . '/backup/moodle2/restore_plan_builder.class.php');
+require_once($CFG->dirroot . '/mod/vrroom/character/ai/tests/classes/fixtures_trait.php');
+
+/**
+ * Backup and restore: conversations go with their attempts, with user data only (mod_vrroom's attempt element calls
+ * this sub-plugin). Restore helper adapted from mod_vrroom's backup_restore_test.
+ *
+ * @package    vrroomcharacter_ai
+ * @category   test
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ * @covers     \backup_vrroomcharacter_ai_subplugin
+ * @covers     \restore_vrroomcharacter_ai_subplugin
+ */
+final class backup_restore_test extends \advanced_testcase {
+    use fixtures_trait;
+
+    #[\Override]
+    protected function tearDown(): void {
+        \mod_vrroom\local\character\host::set_brains_for_testing(null);
+        parent::tearDown();
+    }
+
+    /**
+     * Backs a course up and restores it as a new course.
+     *
+     * @param \stdClass $course
+     * @param \cm_info $cm
+     * @param bool $users
+     * @return int The new course id
+     */
+    private function backup_and_restore(\stdClass $course, \cm_info $cm, bool $users): int {
+        global $USER;
+        $bc = new backup_controller(backup::TYPE_1COURSE, $course->id, backup::FORMAT_MOODLE, backup::INTERACTIVE_NO,
+            backup::MODE_IMPORT, $USER->id);
+        $bc->get_plan()->get_setting('users')->set_status(\backup_setting::NOT_LOCKED);
+        $bc->get_plan()->get_setting('users')->set_value($users);
+        $activitysetting = $bc->get_plan()->get_setting('vrroom_' . $cm->id . '_userinfo');
+        $activitysetting->set_status(\backup_setting::NOT_LOCKED);
+        $activitysetting->set_value($users);
+        $backupid = $bc->get_backupid();
+        $bc->execute_plan();
+        $bc->destroy();
+
+        $newcourseid = \restore_dbops::create_new_course('Restored course', 'restored_' . $course->id, $course->category);
+        $rc = new restore_controller($backupid, $newcourseid, backup::INTERACTIVE_NO, backup::MODE_GENERAL, $USER->id,
+            backup::TARGET_NEW_COURSE);
+        $rc->get_plan()->get_setting('users')->set_status(\backup_setting::NOT_LOCKED);
+        $rc->get_plan()->get_setting('users')->set_value($users);
+        $this->assertTrue($rc->execute_precheck());
+        $rc->execute_plan();
+        $rc->destroy();
+        return (int)$newcourseid;
+    }
+
+    /**
+     * With user data the conversation and its lines come back on the restored attempt; without, nothing.
+     *
+     * @return void
+     */
+    public function test_conversations_follow_attempts(): void {
+        global $DB;
+        $fx = $this->setup_room();
+        $this->fake_ai([self::reply(1)]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $started = start::execute((int)$fx->cm->id, (int)$attempt->id, 'c-officer');
+        say::execute($started['conversationid'], 'Here is my laptop.', -1);
+        $this->setAdminUser();
+
+        $newcourseid = $this->backup_and_restore($fx->course, $fx->cm, true);
+        $instances = get_fast_modinfo($newcourseid)->get_instances_of('vrroom');
+        $newvrroomid = (int)reset($instances)->instance;
+        $conv = $DB->get_record('vrroomcharacter_ai_conv', ['vrroomid' => $newvrroomid], '*', MUST_EXIST);
+        $newattempt = $DB->get_record('vrroom_attempts', ['id' => $conv->attemptid], '*', MUST_EXIST);
+        $this->assertEquals($newvrroomid, $newattempt->vrroomid);
+        $this->assertEquals($fx->student->id, $conv->userid);
+        $this->assertSame('c-officer', $conv->characterid);
+        $this->assertEquals(1, $conv->progress);
+        $lines = $DB->get_records('vrroomcharacter_ai_turn', ['convid' => $conv->id], 'id ASC');
+        $this->assertSame(['Laptops out, please.', 'Here is my laptop.', 'Thank you.'],
+            array_values(array_column($lines, 'text')));
+
+        $newcourseid = $this->backup_and_restore($fx->course, $fx->cm, false);
+        $instances = get_fast_modinfo($newcourseid)->get_instances_of('vrroom');
+        $this->assertSame(0, $DB->count_records('vrroomcharacter_ai_conv', ['vrroomid' => reset($instances)->instance]));
+    }
+}
