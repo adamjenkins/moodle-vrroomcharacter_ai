@@ -424,6 +424,30 @@ final class conversation_test extends \advanced_testcase {
     }
 
     /**
+     * In a room whose teacher keeps the characters scripted, nobody can start or go on with a conversation.
+     *
+     * @return void
+     */
+    public function test_room_kept_scripted(): void {
+        global $DB;
+        $fx = $this->setup_room();
+        $this->fake_ai([self::reply(1)]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $started = $this->start($fx, (int)$attempt->id);
+        $DB->set_field('vrroom', 'characterai', 0, ['id' => $fx->vrroom->id]);
+        foreach ([fn() => $this->start($fx, (int)$attempt->id), fn() => $this->say($started['conversationid'], 'Hi')] as $call) {
+            try {
+                $call();
+                $this->fail('Expected error:notaicharacter');
+            } catch (\moodle_exception $e) {
+                $this->assertSame('error:notaicharacter', $e->errorcode);
+            }
+        }
+        $this->assertSame([], $this->prompts);
+    }
+
+    /**
      * The per-conversation turn limit and the per-user rate limit.
      *
      * @return void

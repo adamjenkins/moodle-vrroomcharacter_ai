@@ -116,7 +116,7 @@ final class brain_test extends \advanced_testcase {
         host::set_brains_for_testing(['ai' => new brain()]);
         $fields = (new brain())->editor_fields();
         $this->assertSame(
-            ['enabled', 'level', 'steps', 'effort', 'effortcounts', 'voice', 'opening'],
+            ['enabled', 'level', 'language', 'steps', 'effort', 'effortcounts', 'voice', 'opening'],
             array_column($fields, 'name')
         );
         foreach ($fields as $field) {

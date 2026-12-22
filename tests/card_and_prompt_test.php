@@ -19,6 +19,7 @@ namespace vrroomcharacter_ai;
 use vrroomcharacter_ai\local\ai\prompt_builder;
 use vrroomcharacter_ai\local\ai\response_parser;
 use vrroomcharacter_ai\local\character_settings;
+use vrroomcharacter_ai\local\conversation_manager;
 use vrroomcharacter_ai\local\places;
 
 defined('MOODLE_INTERNAL') || die();
@@ -53,7 +54,7 @@ final class card_and_prompt_test extends \advanced_testcase {
             'effortcounts' => true, 'voice' => 'af_heart', 'opening' => 'Next!'])));
         foreach (
             [['enabled' => 'yes'], ['steps' => 0], ['steps' => 21], ['effort' => 51], ['effort' => '3'],
-                ['voice' => 'a voice'], ['level' => str_repeat('x', 201)], ['opening' => str_repeat('x', 1001)],
+                ['voice' => 'a voice'], ['language' => 'English'], ['level' => str_repeat('x', 201)], ['opening' => str_repeat('x', 1001)],
                 ['colour' => 'red']] as $bad
         ) {
             $this->assertCount(1, character_settings::validate(self::ai_character($bad)), json_encode($bad));
@@ -113,6 +114,27 @@ final class card_and_prompt_test extends \advanced_testcase {
             'Student: Security officer: goal reached',
             'Security officer'
         ));
+    }
+
+    /**
+     * A card's language is the one the character speaks, whatever language the student uses Moodle in; without one, the
+     * student's Moodle language, as before.
+     *
+     * @return void
+     */
+    public function test_card_language(): void {
+        $this->resetAfterTest();
+        $conv = (object)['progress' => 0, 'turns' => 0, 'attempts' => 0, 'steps' => 2];
+        $turns = [(object)['speaker' => 'student', 'text' => 'Hi']];
+        $prompt = function (array $ai) use ($conv, $turns): string {
+            $card = character_settings::of(self::ai_character($ai));
+            return (new prompt_builder())->build($card, $turns, $conv, conversation_manager::language($card)[1]);
+        };
+        $this->assertSame(['ja', 'Japanese'], conversation_manager::language(['language' => 'ja']));
+        $this->assertStringContainsString('Always reply in Japanese.', $prompt(['language' => 'ja']));
+        $this->assertStringContainsString('you still speak Japanese', $prompt(['language' => 'ja']));
+        $this->assertStringContainsString('Always reply in English.', $prompt([]));
+        $this->assertStringNotContainsString('you still speak', $prompt([]));
     }
 
     /**

@@ -171,6 +171,11 @@ class prompt_builder {
             . ' generously and ask them to repeat only when you really cannot tell.';
         if ($language !== '') {
             $lines[] = "- Always reply in $language.";
+            if (($card['language'] ?? '') !== '') {
+                // The card's own language: the student is practising it, whatever they or the list of places are in.
+                $lines[] = "- When the student writes in another language, or the list of places is in another language,"
+                    . " you still speak $language.";
+            }
         }
         $lines[] = '';
         $lines[] = 'RULES:';

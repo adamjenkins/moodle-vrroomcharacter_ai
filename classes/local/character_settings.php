@@ -40,8 +40,10 @@ class character_settings {
     const MAX_EFFORT = 50;
     /** What a voice name may look like. */
     const VOICE_PATTERN = '/^[A-Za-z0-9_.:-]{1,60}$/';
+    /** What a language code may look like (ISO 639, as core lists them). */
+    const LANGUAGE_PATTERN = '/^[a-z]{2,3}$/';
     /** The keys of the ai object. */
-    const KEYS = ['enabled', 'level', 'steps', 'effort', 'effortcounts', 'voice', 'opening'];
+    const KEYS = ['enabled', 'level', 'language', 'steps', 'effort', 'effortcounts', 'voice', 'opening'];
 
     /**
      * Problems with a character's AI card, for the scene validator and the room editor.
@@ -74,6 +76,10 @@ class character_settings {
         if (array_key_exists('level', $ai) && !self::text_up_to($ai['level'], self::MAX_LEVEL)) {
             $bad('level');
         }
+        $language = $ai['language'] ?? '';
+        if ($language !== '' && (!is_string($language) || !preg_match(self::LANGUAGE_PATTERN, $language))) {
+            $bad('language');
+        }
         if (array_key_exists('opening', $ai) && !self::text_up_to($ai['opening'], self::MAX_TEXT)) {
             $bad('opening');
         }
@@ -100,7 +106,7 @@ class character_settings {
      * A character's AI card with every default filled in, or null when the character is not an AI character.
      *
      * @param array $character The scene character
-     * @return array|null {enabled: true, persona, goal, name, level, steps, effort, effortcounts, voice, opening}
+     * @return array|null {enabled: true, persona, goal, name, level, language, steps, effort, effortcounts, voice, opening}
      */
     public static function of(array $character): ?array {
         $ai = $character[self::KEY] ?? null;
@@ -119,6 +125,7 @@ class character_settings {
             'persona' => trim((string)$character['persona']),
             'goal' => trim((string)$character['goal']),
             'level' => trim((string)($ai['level'] ?? '')),
+            'language' => (string)($ai['language'] ?? ''),
             'steps' => $steps,
             'effort' => $effort,
             'effortcounts' => !empty($ai['effortcounts']),

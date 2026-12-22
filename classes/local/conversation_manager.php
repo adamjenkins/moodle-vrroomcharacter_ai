@@ -209,7 +209,7 @@ class conversation_manager {
             'timemodified' => $now,
         ];
         if ($opening === '' && !rate_limiter::allows('talk', (int)$USER->id)) {
-            $opening = get_string('onemoment', 'vrroomcharacter_ai');
+            $opening = self::own_words('onemoment', $card);
         } else if ($opening === '') {
             try {
                 $result = self::ask($card, [], $conv, $context, (int)$USER->id);
@@ -291,7 +291,7 @@ class conversation_manager {
             throw new \moodle_exception('error:turnlimit', 'vrroomcharacter_ai');
         }
         if (!rate_limiter::allows('talk', (int)$conv->userid)) {
-            return self::turn($conv, get_string('onemoment', 'vrroomcharacter_ai'), 'thinking', '');
+            return self::turn($conv, self::own_words('onemoment', $card), 'thinking', '');
         }
         $vrroom = $DB->get_record('vrroom', ['id' => $conv->vrroomid], 'id, course', MUST_EXIST);
         [, $cm] = get_course_and_cm_from_instance($vrroom->id, 'vrroom', $vrroom->course);
@@ -320,7 +320,7 @@ class conversation_manager {
         if ($lock === false) {
             // The student's previous turn is still waiting on the AI (a thinking model, or Ollama serving one request
             // at a time): answer at once instead of queueing a second call behind it. Nothing is stored.
-            return self::turn($conv, get_string('stillthinking', 'vrroomcharacter_ai'), 'thinking', '');
+            return self::turn($conv, self::own_words('stillthinking', $card), 'thinking', '');
         }
         try {
             if (!$preview) {
@@ -489,13 +489,14 @@ class conversation_manager {
     }
 
     /**
-     * The conversation's language as a BCP 47 tag ("en-GB") and its English name ("English"), from the user's
-     * Moodle language.
+     * The conversation's language as a BCP 47 tag ("en-GB") and its English name ("English"): the character's own when its
+     * card names one, else the user's Moodle language.
      *
+     * @param array $card
      * @return array{0: string, 1: string}
      */
-    public static function language(): array {
-        $parts = explode('_', current_language());
+    public static function language(array $card): array {
+        $parts = explode('_', ($card['language'] ?? '') !== '' ? $card['language'] : current_language());
         $tag = $parts[0] . (isset($parts[1]) && strlen($parts[1]) === 2 ? '-' . strtoupper($parts[1]) : '');
         $name = $tag;
         if (class_exists('\\Locale')) {
@@ -505,6 +506,20 @@ class conversation_manager {
             }
         }
         return [$tag, $name];
+    }
+
+    /**
+     * One of the plugin's own lines for a character to say, in the character's language when this site has it.
+     *
+     * @param string $identifier
+     * @param array $card
+     * @return string
+     */
+    private static function own_words(string $identifier, array $card): string {
+        $language = $card['language'] ?? '';
+        return $language !== '' && get_string_manager()->translation_exists($language, false)
+            ? (new \lang_string($identifier, 'vrroomcharacter_ai'))->out($language)
+            : get_string($identifier, 'vrroomcharacter_ai');
     }
 
     /**
@@ -530,9 +545,13 @@ class conversation_manager {
      * @param int $vrroomid
      * @param string $characterid
      * @return array{0: array, 1: array} [character, card]
-     * @throws \moodle_exception error:notaicharacter
+     * @throws \moodle_exception error:notaicharacter, also when the teacher keeps the room's characters scripted
      */
     private static function require_ai_character(int $vrroomid, string $characterid): array {
+        $host = \mod_vrroom\local\character\host::class;
+        if (method_exists($host, 'room_allows') && !$host::room_allows($vrroomid)) {
+            throw new \moodle_exception('error:notaicharacter', 'vrroomcharacter_ai');
+        }
         $character = self::find_character($vrroomid, $characterid);
         $card = $character ? character_settings::of($character) : null;
         if (!$card) {
@@ -577,7 +596,7 @@ class conversation_manager {
         int $userid,
         array $places = []
     ): array {
-        [, $language] = self::language();
+        [, $language] = self::language($card);
         $prompt = (new prompt_builder())->build($card, $turns, $conv, $language, $places);
         $reply = ai_client::generate($prompt, $context, $userid);
         return (new response_parser())->parse($reply, array_column($places, 'id'));

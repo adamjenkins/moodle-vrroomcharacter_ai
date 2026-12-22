@@ -65,7 +65,7 @@ class transcribe extends external_api {
         );
         [$conv, $cm, $context] = conversation_manager::own_conversation($conversationid);
         self::validate_context($context);
-        conversation_manager::require_can_continue($conv, $cm);
+        [, , $card] = conversation_manager::require_can_continue($conv, $cm);
         if ($conv->status !== conversation_manager::OPEN) {
             throw new \moodle_exception('error:ended', 'vrroomcharacter_ai');
         }
@@ -79,7 +79,7 @@ class transcribe extends external_api {
             throw new \invalid_parameter_exception('audio');
         }
         rate_limiter::check('transcribe', (int)$USER->id);
-        [$lang] = conversation_manager::language();
+        [$lang] = conversation_manager::language($card);
         return ['text' => server::transcribe($bytes, $mimetype, $lang)];
     }
 

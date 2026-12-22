@@ -52,7 +52,8 @@ class brain extends \mod_vrroom\local\character\brain {
      */
     public function launch_config(\cm_info $cm, array $character, ?\stdClass $attempt): ?array {
         global $USER;
-        if (!character_settings::of($character) || !conversation_manager::site_enabled()) {
+        $card = character_settings::of($character);
+        if (!$card || !conversation_manager::site_enabled()) {
             return null;
         }
         $context = \context_module::instance($cm->id);
@@ -60,7 +61,7 @@ class brain extends \mod_vrroom\local\character\brain {
             return null;
         }
         $browser = !empty(get_config('vrroomcharacter_ai', 'browserspeech'));
-        [$lang] = conversation_manager::language();
+        [$lang] = conversation_manager::language($card);
         $consent = trim((string)get_config('vrroomcharacter_ai', 'consent'));
         return [
             'version' => 1,
@@ -115,6 +116,9 @@ class brain extends \mod_vrroom\local\character\brain {
                 'default' => false],
             ['name' => 'level', 'type' => 'text', 'label' => $str('field_level'), 'help' => $str('field_level_help'),
                 'default' => '', 'maxlength' => character_settings::MAX_LEVEL],
+            ['name' => 'language', 'type' => 'select', 'label' => $str('field_language'),
+                'help' => $str('field_language_help'), 'default' => '',
+                'options' => ['' => $str('field_language_student')] + get_string_manager()->get_list_of_languages()],
             ['name' => 'steps', 'type' => 'number', 'label' => $str('field_steps'), 'help' => $str('field_steps_help'),
                 'default' => max(1, min(character_settings::MAX_STEPS, (int)($config->defaultsteps ?? 3))),
                 'min' => 1, 'max' => character_settings::MAX_STEPS],
