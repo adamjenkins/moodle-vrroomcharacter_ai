@@ -97,6 +97,28 @@ class places {
     }
 
     /**
+     * Whether a turn is about a place: the student named it, or the character's reply does or says where it is with the
+     * place's own words. The model sometimes pairs the right words with another place's code (the cash machine of its role,
+     * pointed out at a customer: 5 of 8 times on gemma3:12b), and a wrong point is worse than none.
+     *
+     * @param array $place {name, words}
+     * @param string $said What the student said
+     * @param string $reply What the character answers
+     * @return bool
+     */
+    public static function is_about(array $place, string $said, string $reply): bool {
+        if (self::named_in($said, $place['name']) || self::named_in($reply, $place['name'])) {
+            return true;
+        }
+        foreach (preg_split('/[,、，]/u', $place['words']) ?: [] as $part) {
+            if (self::named_in($reply, $part)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Whether what the student said names a place: its whole name, or one of the name's longer words.
      *
      * @param string $said

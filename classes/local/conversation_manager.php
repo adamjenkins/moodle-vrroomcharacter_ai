@@ -318,14 +318,18 @@ class conversation_manager {
             $lock?->release();
         }
 
+        $pointed = array_values(array_filter($places, fn($p) => $p['id'] === $result['point']))[0] ?? null;
+        if ($pointed && !places::is_about($pointed, $text, $result['reply'])) {
+            $result['point'] = '';
+            $result['gesture'] = '';
+        }
         if ($result['askedway']) {
             // Asking the way never takes progress away.
             $result['progress'] = max(0, $result['progress']);
         }
         if ($result['toldway']) {
             // And being told it gives none, whatever the model says (gemma3:12b gave progress for it: the café's goal was
-            // reached by asking for the terrace), unless the goal names what the student asked for. Not for one the
-            // character did not know: there the model may mean a question such as "What time is breakfast?".
+            // reached by asking for the terrace), unless the goal names what the student asked for.
             $name = array_column($places, 'name', 'id')[$result['point']] ?? $result['wayto'];
             $result['progress'] = places::named_in((string)$card['goal'], $name) ? $result['progress'] : 0;
         }

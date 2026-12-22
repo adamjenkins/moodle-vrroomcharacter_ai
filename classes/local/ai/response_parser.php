@@ -37,7 +37,7 @@ class response_parser {
      * @return array {reply: string, mood: string, gesture: string, point: string, wayto: string, askedway: bool,
      *     toldway: bool, progress: int, attempt: bool}. The gesture is "point" when there is a point, and only then.
      *     wayto: what the student's turn asked where to find, else ''; askedway: whether it asked that; toldway: whether
-     *     the character knew.
+     *     the character told it, from the list or from its role (an empty or odd "found" says nothing).
      */
     public function parse(string $text, array $placeids = []): array {
         $text = trim($text);
@@ -73,7 +73,7 @@ class response_parser {
             'point' => $point,
             'wayto' => $wayto,
             'askedway' => $asked,
-            'toldway' => $asked && $found !== 'unknown',
+            'toldway' => $point !== '' || $found === 'role',
             'progress' => max(-1, min(1, $progress)),
             'attempt' => $attempt === true || $attempt === 1 || $attempt === 'true',
         ];

@@ -163,7 +163,7 @@ final class card_and_prompt_test extends \advanced_testcase {
         $this->assertSame('', $parser->parse('Not JSON at all', ['door-cafe'])['point']);
         // Whether the student asked the way, and whether the character knew it: [wayto, found] => [asked, told].
         $cases = [['the toilet', 'unknown', true, false], ['', 'unknown', true, false], ['the museum', 'role', true, true],
-            ['', 'Role', true, true], ['the café', 'Corner Café', true, true], ['', '', false, false], ['', 'latte', false, false]];
+            ['', 'Role', true, true], ['a latte', '', true, false], ['a latte', 'latte', true, false], ['', '', false, false]];
         foreach ($cases as [$wayto, $found, $asked, $told]) {
             $r = $parser->parse(json_encode(['wayto' => $wayto, 'found' => $found, 'reply' => 'Hm.']));
             $this->assertSame([$asked, $told], [$r['askedway'], $r['toldway']], "$wayto/$found");
@@ -245,5 +245,12 @@ final class card_and_prompt_test extends \advanced_testcase {
         $this->assertTrue(places::named_in('The visitor asks the way to the lookout tower.', 'The lookout tower'));
         $this->assertFalse(places::named_in('The customer orders a drink and pays.', 'The café terrace'));
         $this->assertFalse(places::named_in('Anything', ' - '));
+
+        // A point belongs to a turn that speaks of its place: named by the student or in the reply, or told in its words.
+        $queue = ['name' => 'Customer in the queue', 'words' => 'just behind you, next to the door'];
+        $this->assertFalse(places::is_about($queue, 'Where is the cash machine?', 'In the wall, at the far left.'));
+        $this->assertTrue(places::is_about($queue, 'Who is that?', 'She is just behind you!'));
+        $this->assertTrue(places::is_about($queue, 'Who is that?', 'The customer in the queue.'));
+        $this->assertTrue(places::is_about($queue, 'Where is the customer in the queue?', 'Over there.'));
     }
 }

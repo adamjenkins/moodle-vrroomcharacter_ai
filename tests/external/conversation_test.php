@@ -563,4 +563,28 @@ final class conversation_test extends \advanced_testcase {
         $this->assertSame('z-lookout', $turn['point']);
         $this->assertEqualsWithDelta(0.5, $turn['progress'], 0.001);
     }
+
+    /**
+     * A reply that speaks of something else than the place it points at does not point; and an order that the model takes
+     * for something to find, without saying it told the way, keeps its progress.
+     *
+     * @return void
+     */
+    public function test_point_must_fit_the_reply(): void {
+        $fx = $this->setup_room([self::ai_character(['steps' => 5])]);
+        $this->fake_ai([
+            ['wayto' => 'cash machine', 'found' => 'p1', 'reply' => 'In the wall at the far left.', 'point' => 'p1',
+                'progress' => 0, 'attempt' => true],
+            ['wayto' => 'latte', 'found' => '', 'reply' => 'Of course!', 'point' => '', 'progress' => 1, 'attempt' => true],
+        ]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $this->allow_places(['c-cook']);
+        $places = [['id' => 'c-cook', 'name' => 'Cook', 'words' => 'just behind you']];
+        $id = $this->start($fx, (int)$attempt->id)['conversationid'];
+        $turn = $this->say($id, 'Where is the cash machine?', -1, $places);
+        $this->assertSame(['', ''], [$turn['point'], $turn['gesture']]);
+        $turn = $this->say($id, 'Can I have a latte, please?', -1, $places);
+        $this->assertEqualsWithDelta(0.2, $turn['progress'], 0.001);
+    }
 }
