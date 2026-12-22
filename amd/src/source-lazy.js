@@ -281,6 +281,7 @@ const recogniseInBrowser = (lang, control) => new Promise((resolve, reject) => {
  *
  * @param {Object} config The brain's launch config (brain::launch_config())
  * @param {Object} context {cmid, attemptid (0 in a teacher's preview), characterid, sceneid, name, preview,
+ *     opening? (the line its script opens with now),
  *     hold? (fn), places? (fn)}
  * @returns {Object} {start, say, repair, close, listen?, speak?}
  */
@@ -325,6 +326,7 @@ export const createSource = (config, context) => {
                 cmid: context.cmid,
                 attemptid: context.attemptid || 0,
                 characterid: context.characterid,
+                opening: String(context.opening || ''),
             });
             conversationid = result.conversationid;
             return toTurn(result.turn);

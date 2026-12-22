@@ -77,7 +77,9 @@ class prompt_builder {
         $parts[] = $this->transcript($turns, $name);
         $parts[] = "--- END OF TRANSCRIPT $code ---";
         $parts[] = '--- YOUR RESPONSE ---';
-        $parts[] = $this->this_turn($signs, $strategy);
+        $latest = $turns ? (string)end($turns)->text : '';
+        $parts[] = $this->this_turn($signs, $strategy, understanding::asks_word($latest));
+        $parts[] = $this->last_step($card, $conv);
         $parts[] = $this->format($name, (bool)$places, $signs && !understanding::is_sure($signs));
         return implode("\n\n", array_filter($parts, fn($p) => $p !== ''));
     }
@@ -148,7 +150,7 @@ class prompt_builder {
         $lines[] = '- If the student is stuck, steer them gently towards the goal in your role; never give the whole answer away.';
         if ($remaining <= 1) {
             $lines[] = '- If this turn earns the last progress needed, close the scene in your role:'
-                . ' say the goal is reached in your own words and say goodbye.';
+                . ' see THE LAST STEP.';
         }
         if ($effort > 0 && $turnnumber >= $effort && $progress > 0) {
             $lines[] = "- The student has now tried for $turnnumber turns. If this turn is a genuine attempt,"
@@ -301,9 +303,14 @@ class prompt_builder {
      *
      * @param string[] $signs
      * @param string $strategy
+     * @param bool $word Whether the latest line asks what a word means
      * @return string '' when there is nothing to say
      */
-    private function this_turn(array $signs, string $strategy): string {
+    private function this_turn(array $signs, string $strategy, bool $word): string {
+        if ($word) {
+            return 'THIS TURN: the student asks what a word means. Explain that word first, in one short and easy sentence, as your'
+                . ' role would. Then go on. Do not ask whether they understood.';
+        }
         $check = 'ask in one short question whether they understood you, then say again, in shorter and easier words, what'
             . ' you last said or asked. Ask nothing new.';
         if (understanding::is_sure($signs)) {
@@ -328,6 +335,23 @@ class prompt_builder {
                     . ' Ask nothing new.';
         }
         return '';
+    }
+
+    /**
+     * What the reply that reaches the goal is like: it is the last thing the student hears, so nothing may be left open.
+     * Near the end of the prompt, as this_turn(): among the instructions alone, gemma3:12b still ended with a question.
+     *
+     * @param array $card
+     * @param \stdClass $conv
+     * @return string '' while more than one step is missing
+     */
+    private function last_step(array $card, \stdClass $conv): string {
+        if (max(1, (int)$card['steps']) - max(0, (int)$conv->progress) > 1) {
+            return '';
+        }
+        return 'THE LAST STEP: if "progress" is 1 now, the student has reached the goal and the talk is over with this reply;'
+            . ' they cannot answer any more. Then let what the goal says come true in your words, as your role would, and end the'
+            . ' talk. Ask no question and do not say that a goal was reached.';
     }
 
     /**

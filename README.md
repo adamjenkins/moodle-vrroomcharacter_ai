@@ -90,6 +90,13 @@ In the room editor's character panel (drawn by mod_vrroom), stored on the charac
 
 The persona and the goal never reach the browser: the student would read the answer key.
 
+### Different openings as the story goes on
+
+A script may open with another line once a task is done. The AI then opens with that line too. And when the opening that
+holds now does not lead to the script's `goal`, while another opening does, the character plays its script for that talk,
+also in AI mode: its goal could not count yet. So give the AI's part of the story the openings that lead to `goal`, and the
+hints before and after it the others. (Needs a VR room version that does this.)
+
 ### Checking understanding, and asking again
 
 The server looks for signs that a student is lost: two turns in a row without progress, a very short answer after a turn

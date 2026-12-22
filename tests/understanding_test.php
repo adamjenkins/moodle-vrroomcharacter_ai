@@ -126,6 +126,14 @@ final class understanding_test extends \basic_testcase {
         $this->assertSame(['noprogress'], understanding::signs('I have a red bag.', $stuck, 'en'));
         $this->assertSame(['dontknow'], understanding::signs("I don't know?", $stuck, 'en'));
 
+        // Who asks for one word knows what is missing.
+        $this->assertSame([], understanding::signs("Sorry, I don't understand. What is a diagonal?", [], 'en'));
+        $this->assertSame([], understanding::signs('What does ferry mean?', [], 'en'));
+        $this->assertTrue(understanding::asks_word('What does "north pier" mean?'));
+        $this->assertFalse(understanding::asks_word("I don't understand. What is that?"));
+        $this->assertFalse(understanding::asks_word('What do you mean?'));
+        $this->assertFalse(understanding::asks_word('What is your name?'));
+
         // Not twice in a row, and the count starts again after a check.
         $this->assertSame([], understanding::signs("I don't know.", [self::said(0, 'dontknow')], 'en'));
         $this->assertSame([], understanding::signs($long, [self::said(0, 'short'), self::said(0)], 'en'));

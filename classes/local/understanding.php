@@ -134,6 +134,10 @@ class understanding {
         }
         $plain = self::plain($text);
         $signs = [];
+        if (self::asks_word($text)) {
+            // They know what they did not understand: that is explained, not checked.
+            return [];
+        }
         if (self::strategy($text) === self::NOT_UNDERSTOOD || self::matches($plain, self::LOST)) {
             $signs[] = self::DONT_KNOW;
         }
@@ -158,6 +162,22 @@ class understanding {
             }
         }
         return $signs;
+    }
+
+    /**
+     * Whether a line asks what a word means: "What does ferry mean?", or "I don't understand. What is a diagonal?".
+     *
+     * @param string $text
+     * @return bool
+     */
+    public static function asks_word(string $text): bool {
+        $plain = self::plain($text);
+        return (bool)preg_match('/\bwhat (?:do|does) (?!you\b|that\b|it\b|this\b).{1,40} mean\b|とは(?:何|なん)|って(?:何|なに|なん)/u', $plain)
+            || (self::strategy($text) === self::NOT_UNDERSTOOD
+                && preg_match(
+                    '/\bwhat(?: is|s| are) (?:an? |the )?(?!that\b|it\b|this\b|you\b|your\b)\p{L}+(?: \p{L}+)?$/u',
+                    $plain
+                ));
     }
 
     /**

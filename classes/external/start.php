@@ -43,6 +43,12 @@ class start extends external_api {
             'cmid' => new external_value(PARAM_INT, 'VR room course module id'),
             'attemptid' => new external_value(PARAM_INT, 'The caller\'s attempt in progress; 0 in a teacher\'s preview'),
             'characterid' => new external_value(PARAM_ALPHANUMEXT, 'The character\'s id in the scene'),
+            'opening' => new external_value(
+                PARAM_ALPHANUMEXT,
+                'The id of the line its script opens with now, for a start by condition',
+                VALUE_DEFAULT,
+                ''
+            ),
         ]);
     }
 
@@ -52,18 +58,24 @@ class start extends external_api {
      * @param int $cmid
      * @param int $attemptid
      * @param string $characterid
+     * @param string $opening
      * @return array
      */
-    public static function execute(int $cmid, int $attemptid, string $characterid): array {
-        ['cmid' => $cmid, 'attemptid' => $attemptid, 'characterid' => $characterid] = self::validate_parameters(
+    public static function execute(int $cmid, int $attemptid, string $characterid, string $opening = ''): array {
+        [
+            'cmid' => $cmid,
+            'attemptid' => $attemptid,
+            'characterid' => $characterid,
+            'opening' => $opening,
+        ] = self::validate_parameters(
             self::execute_parameters(),
-            compact('cmid', 'attemptid', 'characterid')
+            compact('cmid', 'attemptid', 'characterid', 'opening')
         );
         [, $cm] = get_course_and_cm_from_cmid($cmid, 'vrroom');
         self::validate_context(\context_module::instance($cm->id));
 
         [$attempt, $character, $card] = conversation_manager::require_can_start($cm, $attemptid, $characterid);
-        [$conv, $turn] = conversation_manager::start($cm, $attempt, $character, $card);
+        [$conv, $turn] = conversation_manager::start($cm, $attempt, $character, $card, $opening);
         return ['conversationid' => (int)$conv->id, 'turn' => $turn];
     }
 

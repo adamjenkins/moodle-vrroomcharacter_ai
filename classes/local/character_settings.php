@@ -157,6 +157,24 @@ class character_settings {
     }
 
     /**
+     * The text of the script's opening for the story as it stands: a start by condition, named by its line. The browser says
+     * which one holds, so only a line this character opens with counts, and the text is the script's own.
+     *
+     * @param array $character The scene character
+     * @param string $lineid
+     * @return string '' for the usual opening, the one without a condition, and for anything else
+     */
+    public static function opening_by_condition(array $character, string $lineid): string {
+        $dialogue = is_array($character['dialogue'] ?? null) ? $character['dialogue'] : [];
+        foreach (is_array($dialogue['start'] ?? null) ? $dialogue['start'] : [] as $entry) {
+            if (is_array($entry) && !empty($entry['when']) && ($entry['line'] ?? null) === $lineid) {
+                return trim((string)($dialogue['lines'][$lineid]['text'] ?? ''));
+            }
+        }
+        return '';
+    }
+
+    /**
      * The scripted dialogue's opening line text: the start line, or for a start by condition the entry without a
      * condition (else the first entry). Empty when there is none.
      *

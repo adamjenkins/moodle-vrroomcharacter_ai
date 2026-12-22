@@ -181,20 +181,29 @@ class conversation_manager {
 
     /**
      * Starts a fresh conversation (an earlier open one with the same character in the attempt is closed) and gives
-     * its opening line: the card's opening, else the scripted dialogue's first line, else a greeting by the AI.
+     * its opening line: the script's opening for the story as it stands when that is one by condition, else the card's
+     * opening, else the scripted dialogue's first line, else a greeting by the AI.
      *
      * @param \cm_info $cm
      * @param \stdClass|null $attempt The attempt; null in a teacher's preview
      * @param array $character
      * @param array $card
+     * @param string $line The line the script opens with now, from the browser ('' when it does not say)
      * @return array{0: \stdClass, 1: array} [conversation, turn]
      */
-    public static function start(\cm_info $cm, ?\stdClass $attempt, array $character, array $card): array {
+    public static function start(
+        \cm_info $cm,
+        ?\stdClass $attempt,
+        array $character,
+        array $card,
+        string $line = ''
+    ): array {
         global $DB, $USER;
         $context = \context_module::instance($cm->id);
         $now = time();
 
-        $opening = $card['opening'] !== '' ? $card['opening'] : character_settings::scripted_opening($character);
+        $opening = character_settings::opening_by_condition($character, $line)
+            ?: ($card['opening'] !== '' ? $card['opening'] : character_settings::scripted_opening($character));
         $opening = $opening === '' ? '' : self::plain($opening, $context);
         $mood = 'neutral';
         $gesture = 'wave';

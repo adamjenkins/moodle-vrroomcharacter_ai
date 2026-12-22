@@ -547,6 +547,28 @@ final class conversation_test extends \advanced_testcase {
     }
 
     /**
+     * A character whose script opens differently as the story goes on opens so with the AI too, before the card's own
+     * opening; a line that is no such opening counts for nothing.
+     *
+     * @return void
+     */
+    public function test_opening_by_condition(): void {
+        $character = self::ai_character(['opening' => 'Next, please.']);
+        $character['dialogue']['start'] = [['when' => ['objective' => 'talk'], 'line' => 'again'], ['line' => 'hello']];
+        $character['dialogue']['lines']['again'] = ['text' => 'You again?'];
+        $character['dialogue']['lines']['secret'] = ['text' => 'Not an opening.'];
+        $fx = $this->setup_room([$character]);
+        $this->fake_ai([self::reply(1)]);
+        $this->setUser($fx->student);
+        $attempt = (int)$this->attempt($fx)->id;
+        $opens = fn(string $line) => start::execute((int)$fx->cm->id, $attempt, 'c-officer', $line)['turn']['text'];
+        $this->assertSame('You again?', $opens('again'));
+        $this->assertSame('Next, please.', $opens('hello'));
+        $this->assertSame('Next, please.', $opens('secret'));
+        $this->assertSame('Next, please.', $opens(''));
+    }
+
+    /**
      * In a room whose teacher keeps the characters scripted, nobody can start or go on with a conversation.
      *
      * @return void

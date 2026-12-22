@@ -155,6 +155,10 @@ final class card_and_prompt_test extends \advanced_testcase {
         $this->assertStringNotContainsString('"fits"', $prompt(['dontknow', 'noprogress']));
         $this->assertStringContainsString('"fits": <true|false>', $prompt(['noprogress', 'short']));
         $this->assertStringNotContainsString('THIS TURN', $prompt([]));
+        // The reply that may reach the goal ends the talk; before that, nothing is said of it.
+        $this->assertStringNotContainsString('THE LAST STEP: if', $prompt([]));
+        $conv->progress = 1;
+        $this->assertStringContainsString('THE LAST STEP: if', $prompt([]));
     }
 
     /**
