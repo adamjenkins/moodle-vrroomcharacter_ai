@@ -146,8 +146,8 @@ final class conversation_test extends \advanced_testcase {
         $this->assertSame('', $turn['done']);
         $this->assertStringContainsString(self::$persona, $this->prompts[0]);
         $this->assertStringContainsString(self::$goal, $this->prompts[0]);
-        $this->assertMatchesRegularExpression('/--- CONVERSATION SO FAR \(transcript (\w{16})\) ---.*Student: Here is my '
-            . 'laptop\..*--- END OF TRANSCRIPT \1 ---/s', $this->prompts[0]);
+        $this->assertMatchesRegularExpression('/--- CONVERSATION SO FAR \(transcript (\w{16})\) ---.*Student \[LATEST TURN\]: '
+            . 'Here is my laptop\..*--- END OF TRANSCRIPT \1 ---/s', $this->prompts[0]);
         $this->assertSame(0, $this->endings($attempt, 'goal'));
 
         $turn = $this->say($started['conversationid'], 'And the liquids are in the bag.');
@@ -367,7 +367,7 @@ final class conversation_test extends \advanced_testcase {
         $started = $this->start($fx, (int)$attempt->id);
         $this->say($started['conversationid'], 'Wait!', 7);
         $this->assertStringContainsString('Security officer: Laptops —', $this->prompts[0]);
-        $this->assertStringContainsString('Student [INTERRUPTED YOU]: Wait!', $this->prompts[0]);
+        $this->assertStringContainsString('Student [INTERRUPTED YOU] [LATEST TURN]: Wait!', $this->prompts[0]);
         $first = $DB->get_records('vrroomcharacter_ai_turn', ['convid' => $started['conversationid']], 'id ASC', '*', 0, 1);
         $this->assertEquals(7, reset($first)->spokenchars);
     }
@@ -520,17 +520,19 @@ final class conversation_test extends \advanced_testcase {
     public function test_directions_do_not_count(): void {
         global $DB;
         $fx = $this->setup_room([self::ai_character(['steps' => 5, 'effort' => 2])]);
-        set_config('maxturns', 3, 'vrroomcharacter_ai');
-        $way = ['wayto' => 'the café', 'reply' => 'Over there.', 'point' => 'p1', 'progress' => 1, 'attempt' => true];
-        // Shown the way with progress given; then not known, with progress taken away.
-        $this->fake_ai([self::reply(1), $way, ['point' => '', 'progress' => -1] + $way]);
+        set_config('maxturns', 4, 'vrroomcharacter_ai');
+        $way = ['wayto' => 'the café', 'found' => 'Café', 'reply' => 'Over there.', 'point' => 'p1', 'progress' => 1,
+            'attempt' => true];
+        // Shown the way with progress given, once without the point; then not known, with progress taken away.
+        $this->fake_ai([self::reply(1), $way, ['point' => '', 'found' => 'role'] + $way,
+            ['point' => '', 'found' => 'unknown', 'progress' => -1] + $way]);
         $this->setUser($fx->student);
         $attempt = $this->attempt($fx);
         $this->allow_places(['z-cafe']);
         $places = [['id' => 'z-cafe', 'name' => 'Café', 'words' => 'on your left']];
         $id = $this->start($fx, (int)$attempt->id)['conversationid'];
         $this->say($id, 'Here is my laptop.', -1, $places);
-        foreach (['Where is the café?', 'And the toilet?'] as $text) {
+        foreach (['Where is the café?', 'And the museum?', 'And the toilet?'] as $text) {
             $turn = $this->say($id, $text, -1, $places);
             $this->assertEqualsWithDelta(0.2, $turn['progress'], 0.001);
             $this->assertSame('', $turn['done']);
@@ -549,7 +551,8 @@ final class conversation_test extends \advanced_testcase {
      */
     public function test_directions_count_when_the_goal_names_the_place(): void {
         $fx = $this->setup_room([self::ai_character(['steps' => 2], ['goal' => 'The visitor asks the way to the lookout tower.'])]);
-        $this->fake_ai([['wayto' => 'the tower', 'reply' => 'Up there.', 'point' => 'p1', 'progress' => 1, 'attempt' => true]]);
+        $this->fake_ai([['wayto' => 'the tower', 'found' => 'The lookout tower', 'reply' => 'Up there.', 'point' => 'p1',
+            'progress' => 1, 'attempt' => true]]);
         $this->setUser($fx->student);
         $attempt = $this->attempt($fx);
         $this->allow_places(['z-lookout']);

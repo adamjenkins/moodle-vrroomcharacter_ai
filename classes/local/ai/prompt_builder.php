@@ -60,7 +60,7 @@ class prompt_builder {
 
         $parts = [];
         $parts[] = $this->instructions($card, $conv, $name, $language, $code, (bool)$places);
-        $parts[] = $this->places($places, $code);
+        $parts[] = $this->places($places, $code, (string)$card['persona']);
         $parts[] = "--- CONVERSATION SO FAR (transcript $code) ---";
         $parts[] = $this->transcript($turns, $name);
         $parts[] = "--- END OF TRANSCRIPT $code ---";
@@ -144,18 +144,19 @@ class prompt_builder {
         }
         $lines[] = '';
         $lines[] = 'DIRECTIONS (when the student asks where something or someone is, or the way to it):';
+        $lines[] = '- Only for the student\'s latest turn. An earlier question about the way is finished: never answer it again.';
         if ($hasplaces) {
-            $lines[] = '- Look for that very thing in the list of places. Most things are not there: something else in the list'
-                . ' is no answer (asked for the toilet, a person or a door in the list does not help).';
-            $lines[] = '- If it is there, use the words of its line exactly as they are ("behind you" stays "behind you",'
-                . ' never "behind me"), and set "point" to the code of its own line, never of the place it is next to.';
-            $lines[] = '- If it is not in the list but your role above tells you where it is, answer from your role.';
+            $lines[] = '- Look for that very thing in the list of places. If it has a line of its own there, set "point" to'
+                . ' that line\'s code (never the code of the place it is next to) and use the words of the line exactly as they'
+                . ' are ("behind you" stays "behind you", never "behind me"). When your role above explains the way there,'
+                . ' give your role\'s way instead of those words.';
+            $lines[] = '- If it has no line there, but your role above tells where it is, answer from your role.';
         } else {
-            $lines[] = '- If your role above tells you where it is, answer from your role.';
+            $lines[] = '- If your role above tells where it is, answer from your role.';
         }
-        $lines[] = '- Otherwise say plainly that you do not know where it is. Never invent a place or a direction, and'
-            . ' never say that it does not exist.';
-        $lines[] = '- Answer the question about the way first, before you go on with anything else.';
+        $lines[] = '- Say plainly that you do not know where it is only when neither tells you. Never invent a place or a'
+            . ' direction, never say that it does not exist, never send the student to something else instead, and never'
+            . ' mention a list.';
         $lines[] = '- Asking the way is neither progress nor a step back: "progress" is 0, unless the goal itself is about'
             . ' asking the way.';
         $lines[] = '';
@@ -198,19 +199,23 @@ class prompt_builder {
      *
      * @param array[] $places {id, name, words}
      * @param string $code
+     * @param string $persona The character's role
      * @return string '' when there are none
      */
-    private function places(array $places, string $code): string {
+    private function places(array $places, string $code, string $persona): string {
         if (!$places) {
             return '';
         }
         $lines = ["--- PLACES YOU KNOW (list $code): code | name | where it is for the student ---"];
         foreach (array_values($places) as $i => $place) {
-            $lines[] = 'p' . ($i + 1) . ' | ' . $place['name'] . ' | ' . $place['words'];
+            // A role that explains the way there is right for the whole way; the words only from where the student stands
+            // now (up the steps "straight ahead" is no longer true).
+            $named = \vrroomcharacter_ai\local\places::named_in($persona, $place['name']);
+            $lines[] = 'p' . ($i + 1) . ' | ' . $place['name'] . ' | '
+                . ($named ? 'as your role explains; if it does not: ' : '') . $place['words'];
         }
         $lines[] = "--- END OF PLACES $code ---";
-        $lines[] = 'That is the whole list. A toilet, a lift, a shop or anything else that has no line of its own there: you do'
-            . ' not know where it is, unless your role tells you. Then say so, and do not send the student to something else.';
+        $lines[] = 'You know no other places, except those your role tells you about.';
         return implode("\n", $lines);
     }
 
@@ -227,6 +232,7 @@ class prompt_builder {
         }
         $lines = [];
         $wasinterrupted = false;
+        $latest = end($turns);
         foreach ($turns as $turn) {
             if ($turn->speaker === 'character') {
                 $text = (string)$turn->text;
@@ -238,6 +244,8 @@ class prompt_builder {
                 $lines[] = $name . ': ' . self::neutralise($text, $name);
             } else {
                 $prefix = $wasinterrupted ? 'Student [INTERRUPTED YOU]' : 'Student';
+                // Told apart: gemma3:12b answered an earlier "where is...?" again, turns after it (2026-12-22).
+                $prefix .= $turn === $latest ? ' [LATEST TURN]' : '';
                 $lines[] = $prefix . ': ' . self::neutralise((string)$turn->text, $name);
                 $wasinterrupted = false;
             }
@@ -248,7 +256,8 @@ class prompt_builder {
     /**
      * Makes one turn safe to place in the transcript as a single line of speech.
      *
-     * Line breaks are collapsed, runs of marker characters ("---", "===", "***") and "[INTERRUPTED ...]" tags are
+     * Line breaks are collapsed, runs of marker characters ("---", "===", "***") and "[INTERRUPTED ...]" and
+     * "[LATEST ...]" tags are
      * removed, and leading "Student:" or "<name>:" prefixes are stripped, so a turn cannot pose as a new prompt
      * section, as a line by the other speaker, or as the end of the transcript.
      *
@@ -259,7 +268,7 @@ class prompt_builder {
     public static function neutralise(string $text, string $name): string {
         $text = preg_replace('/\s+/u', ' ', $text) ?? '';
         $text = preg_replace('/(?:[-=*#_~<>|]\s*){3,}/u', ' ', $text) ?? '';
-        $text = preg_replace('/\[\s*interrupted[^\]]*\]/iu', ' ', $text) ?? '';
+        $text = preg_replace('/\[\s*(?:interrupted|latest)[^\]]*\]/iu', ' ', $text) ?? '';
         $speakers = $name === '' ? 'student' : '(?:student|' . preg_quote($name, '/') . ')';
         do {
             $before = $text;
@@ -279,10 +288,13 @@ class prompt_builder {
         return implode("\n", array_filter([
             'Respond with ONLY a valid JSON object: no markdown, no code fences, just raw JSON.',
             '{',
-            '  "wayto": "<what the student\'s latest turn asks the way to, in their words; empty when it does not ask that>",',
+            '  "latest": "<the student\'s latest turn, copied>",',
+            '  "wayto": "<what that latest turn wants to find: for \'Where is the bank?\' write the bank, for \'I need the'
+                . ' bank\' write the bank; for \'How much is it?\', \'What time?\' or \'Yes, please\' leave it empty>",',
             $hasplaces
-                ? '  "found": "<that place\'s name copied from the list; \'role\' when only your role tells where it is;'
-                    . ' \'unknown\' when neither does; empty when not asked>",'
+                ? '  "found": "<that very thing\'s name from the list, not its code; \'role\' when only your role tells where it'
+                    . ' is; \'unknown\' when neither does (a toilet with no line of its own and not in your role: unknown);'
+                    . ' empty when wayto is empty>",'
                 : '',
             "  \"reply\": \"<what $name says, first person, one to three sentences>\",",
             $hasplaces

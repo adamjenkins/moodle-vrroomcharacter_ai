@@ -319,17 +319,18 @@ class conversation_manager {
         }
 
         if ($result['askedway']) {
-            // Asking the way never counts against the student.
+            // Asking the way never takes progress away.
             $result['progress'] = max(0, $result['progress']);
         }
-        if ($result['point'] !== '') {
-            // Nor does being shown it count for the goal, whatever the model says (gemma3:12b gave progress for it: the
-            // café's goal was reached by asking for the terrace), unless the goal names that place.
-            $name = array_column($places, 'name', 'id')[$result['point']] ?? '';
+        if ($result['toldway']) {
+            // And being told it gives none, whatever the model says (gemma3:12b gave progress for it: the café's goal was
+            // reached by asking for the terrace), unless the goal names what the student asked for. Not for one the
+            // character did not know: there the model may mean a question such as "What time is breakfast?".
+            $name = array_column($places, 'name', 'id')[$result['point']] ?? $result['wayto'];
             $result['progress'] = places::named_in((string)$card['goal'], $name) ? $result['progress'] : 0;
         }
         $conv->progress = max(0, (int)$conv->progress + $result['progress']);
-        if (!$result['askedway'] || $result['progress'] > 0) {
+        if ($result['wayto'] === '' || $result['progress'] > 0) {
             // A turn that was only asking the way is left out of the effort count: neither a try nor a wasted turn.
             $conv->turns = (int)$conv->turns + 1;
             $conv->attempts = (int)$conv->attempts + ($result['attempt'] ? 1 : 0);
@@ -519,7 +520,7 @@ class conversation_manager {
      * @param \context $context
      * @param int $userid
      * @param array[] $places The places the character may point at (places::for_prompt())
-     * @return array {reply, mood, gesture, point, askedway, progress, attempt}
+     * @return array {reply, mood, gesture, point, wayto, askedway, toldway, progress, attempt}
      */
     private static function ask(
         array $card,

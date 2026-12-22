@@ -17,7 +17,7 @@
 namespace vrroomcharacter_ai\local\ai;
 
 /**
- * Reads the AI's JSON reply {wayto, found, reply, point, mood, gesture, progress, attempt} (adapted from mod_talkwithai's
+ * Reads the AI's JSON reply {latest, wayto, found, reply, point, mood, gesture, progress, attempt} (adapted from mod_talkwithai's
  * response_parser).
  *
  * Copes with code fences, a sentence around the JSON and broken JSON, clamps progress to -1..1 and cleans the reply of
@@ -34,9 +34,10 @@ class response_parser {
      * @param string $text Raw text returned by the AI
      * @param string[] $placeids The ids of the places listed in this turn's prompt, in its order (their codes are p1,
      *     p2...): the only ones it may point at
-     * @return array {reply: string, mood: string, gesture: string, point: string, askedway: bool, progress: int,
-     *     attempt: bool}; the gesture is "point" when there is a point, and only then; askedway: the student's turn
-     *     asked where something is
+     * @return array {reply: string, mood: string, gesture: string, point: string, wayto: string, askedway: bool,
+     *     toldway: bool, progress: int, attempt: bool}. The gesture is "point" when there is a point, and only then.
+     *     wayto: what the student's turn asked where to find, else ''; askedway: whether it asked that; toldway: whether
+     *     the character knew.
      */
     public function parse(string $text, array $placeids = []): array {
         $text = trim($text);
@@ -62,12 +63,17 @@ class response_parser {
         $code = is_string($data['point'] ?? null) ? strtolower(trim($data['point'])) : '';
         $point = preg_match('/^p([1-9][0-9]?)$/', $code, $m) ? (string)(array_values($placeids)[$m[1] - 1] ?? '') : '';
         $wayto = is_string($data['wayto'] ?? null) ? trim($data['wayto']) : '';
+        $found = is_scalar($data['found'] ?? null) ? strtolower(trim((string)$data['found'])) : '';
+        // The model is not strict about its own fields: a "role" or "unknown" also says the student asked where something is.
+        $asked = $wayto !== '' || in_array($found, ['role', 'unknown'], true);
         return [
             'reply' => $this->clean_for_speech(is_scalar($data['reply'] ?? null) ? (string)$data['reply'] : ''),
             'mood' => $this->pick($data['mood'] ?? '', prompt_builder::MOODS, 'neutral'),
             'gesture' => $point !== '' ? 'point' : $this->pick($data['gesture'] ?? '', prompt_builder::GESTURES, ''),
             'point' => $point,
-            'askedway' => $point !== '' || $wayto !== '',
+            'wayto' => $wayto,
+            'askedway' => $asked,
+            'toldway' => $asked && $found !== 'unknown',
             'progress' => max(-1, min(1, $progress)),
             'attempt' => $attempt === true || $attempt === 1 || $attempt === 'true',
         ];
@@ -118,6 +124,7 @@ class response_parser {
      */
     private function fallback(string $text): array {
         return ['reply' => $this->clean_for_speech($text), 'mood' => 'neutral', 'gesture' => '', 'point' => '',
-            'askedway' => false, 'progress' => 0, 'attempt' => false];
+            'wayto' => '',
+            'askedway' => false, 'toldway' => false, 'progress' => 0, 'attempt' => false];
     }
 }

@@ -22,8 +22,8 @@ Requires Moodle 5.3 and `mod_vrroom` 2026122100 or later (the `vrroomcharacter` 
   untrusted: only ids in `\mod_vrroom\local\character\host::place_ids()` are kept (none without that method), at most 12
   go into the prompt, and nothing about them is stored. The turn's `point` is one of those ids, always with the gesture
   `point`; a "point" with no place makes no gesture. The model sees codes (p1, p2...), not ids. Asking the way never takes
-  progress away, being shown it gives none unless the goal names that place, and such a turn is left out of the effort
-  count.
+  progress away, being told it gives none unless the goal names that place, and such a turn is left out of the effort
+  count. The student's latest turn is marked in the transcript.
 - Tables `vrroomcharacter_ai_conv` and `vrroomcharacter_ai_turn`; backup and restore under each attempt; privacy
   provider implementing `\mod_vrroom\privacy\vrroomcharacter_provider`.
 - `transcripts.php`: the sortable list of conversations (`table_sql`) and each transcript, linked from the activity's
