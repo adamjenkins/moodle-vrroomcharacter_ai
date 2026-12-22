@@ -1,4 +1,4 @@
-@mod @mod_vrroom @vrroomcharacter_ai
+@mod @mod_vrroom @vrroomcharacter @vrroomcharacter_ai
 Feature: Teachers read students' conversations with AI characters
   In order to see how students practised
   As a teacher

@@ -43,7 +43,7 @@ const SPEECH_LEVEL = 0.03;
 /** How often, and how many times, to ask the server whether it has stored the policy acceptance. */
 const POLICY_POLL_MS = 250;
 const POLICY_POLLS = 40;
-/** sessionStorage key: the student agreed to the microphone notice. */
+/** The sessionStorage key: the student agreed to the microphone notice. */
 const CONSENT_KEY = 'vrroomcharacter_ai_micconsent';
 
 /**
