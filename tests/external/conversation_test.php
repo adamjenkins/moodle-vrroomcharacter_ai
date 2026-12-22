@@ -569,6 +569,26 @@ final class conversation_test extends \advanced_testcase {
     }
 
     /**
+     * Over the rate limit before anything was said, with no opening line written: the character greets, and asks for a moment.
+     *
+     * @return void
+     */
+    public function test_opening_over_the_rate_limit(): void {
+        $character = self::ai_character();
+        $character['dialogue']['lines']['hello']['text'] = '';
+        $fx = $this->setup_room([$character]);
+        $this->fake_ai([self::reply(0)]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        set_config('ratetalk', 1, 'vrroomcharacter_ai');
+        \vrroomcharacter_ai\local\rate_limiter::check('talk', (int)$fx->student->id);
+        $turn = $this->start($fx, (int)$attempt->id)['turn'];
+        $this->assertSame(get_string('onemomentopening', 'vrroomcharacter_ai'), $turn['text']);
+        $this->assertTrue($turn['listen']);
+        $this->assertSame([], $this->prompts);
+    }
+
+    /**
      * A talk the student closed before its end goes on where it was: its progress stands, the character says where they
      * were, and that line comes only once however often it is opened. It starts afresh after some hours, at another point of
      * the story, after the AI failed in it, and once it has ended.

@@ -234,7 +234,7 @@ class conversation_manager {
             'timemodified' => $now,
         ];
         if ($opening === '' && !rate_limiter::allows('talk', (int)$USER->id)) {
-            $opening = self::own_words('onemoment', $card);
+            $opening = self::own_words('onemomentopening', $card);
         } else if ($opening === '') {
             try {
                 $result = self::ask($card, [], $conv, $context, (int)$USER->id);
