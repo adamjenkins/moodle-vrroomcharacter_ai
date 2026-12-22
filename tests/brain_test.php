@@ -116,8 +116,8 @@ final class brain_test extends \advanced_testcase {
         host::set_brains_for_testing(['ai' => new brain()]);
         $fields = (new brain())->editor_fields();
         $this->assertSame(
-            ['enabled', 'level', 'language', 'steps', 'effort', 'effortcounts', 'voice', 'opening', 'check', 'glitches',
-                'glitchfirst', 'glitchevery'],
+            ['enabled', 'level', 'language', 'steps', 'effort', 'effortcounts', 'voicekind', 'voice', 'opening', 'check',
+                'glitches', 'glitchfirst', 'glitchevery'],
             array_column($fields, 'name')
         );
         $this->assertEqualsCanonicalizing(\vrroomcharacter_ai\local\character_settings::KEYS, array_column($fields, 'name'));

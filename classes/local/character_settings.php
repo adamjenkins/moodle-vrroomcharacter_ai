@@ -38,12 +38,15 @@ class character_settings {
     const MAX_STEPS = 20;
     /** Most turns the "that's enough" close may wait for. */
     const MAX_EFFORT = 50;
+    /** The kinds of voice a card may ask for; the site's settings name the voice of each. */
+    const VOICE_KINDS = ['female', 'male'];
     /** What a voice name may look like. */
     const VOICE_PATTERN = '/^[A-Za-z0-9_.:-]{1,60}$/';
     /** What a language code may look like (ISO 639, as core lists them). */
     const LANGUAGE_PATTERN = '/^[a-z]{2,3}$/';
     /** The keys of the ai object. */
-    const KEYS = ['enabled', 'level', 'language', 'steps', 'effort', 'effortcounts', 'voice', 'opening', 'check',
+    const KEYS = ['enabled', 'level', 'language', 'steps', 'effort', 'effortcounts', 'voicekind', 'voice',
+        'opening', 'check',
         'glitches', 'glitchfirst', 'glitchevery'];
 
     /**
@@ -90,6 +93,9 @@ class character_settings {
         if (array_key_exists('effort', $ai) && !self::int_between($ai['effort'], 0, self::MAX_EFFORT)) {
             $bad('effort');
         }
+        if (!in_array($ai['voicekind'] ?? '', ['', ...self::VOICE_KINDS], true)) {
+            $bad('voicekind');
+        }
         if (array_key_exists('voice', $ai) && $ai['voice'] !== '' && !preg_match(self::VOICE_PATTERN, (string)$ai['voice'])) {
             $bad('voice');
         }
@@ -115,7 +121,8 @@ class character_settings {
      * A character's AI card with every default filled in, or null when the character is not an AI character.
      *
      * @param array $character The scene character
-     * @return array|null {enabled: true, persona, goal, name, level, language, steps, effort, effortcounts, voice, opening,
+     * @return array|null {enabled: true, persona, goal, name, level, language, steps, effort, effortcounts, voicekind, voice,
+     *     opening,
      *     check, glitches, glitchfirst, glitchevery}
      */
     public static function of(array $character): ?array {
@@ -139,6 +146,7 @@ class character_settings {
             'steps' => $steps,
             'effort' => $effort,
             'effortcounts' => !empty($ai['effortcounts']),
+            'voicekind' => (string)($ai['voicekind'] ?? ''),
             'voice' => trim((string)($ai['voice'] ?? '')),
             'opening' => trim((string)($ai['opening'] ?? '')),
             'check' => $ai['check'] ?? true,

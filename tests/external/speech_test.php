@@ -110,6 +110,62 @@ final class speech_test extends \advanced_testcase {
     }
 
     /**
+     * Ollama as the speech server, entered as its bare address and with the default format: the request goes under /v1, the
+     * refused MP3 is asked for again as WAV, a bare "female" speaks the character's language, and the sizes in the WAV's
+     * header, written for streaming, are put right.
+     *
+     * @return void
+     */
+    public function test_ollama_speaks(): void {
+        $fx = $this->setup_room([self::ai_character(['language' => 'ja'])]);
+        $this->fake_ai([self::reply(0)]);
+        $sound = str_repeat('ab', 100);
+        $head = fn(int $riff, int $data) => 'RIFF' . pack('V', $riff) . 'WAVEfmt ' . pack('VvvVVvv', 16, 1, 1, 24000, 48000, 2, 16)
+            . 'data' . pack('V', $data);
+        $this->mock_server([
+            new Response(400, ['Content-Type' => 'application/json'], '{"error":{"message":"use wav or pcm"}}'),
+            new Response(200, ['Content-Type' => 'audio/wav'], $head(0xFFFFFFFF, 0xFFFFFFFF) . $sound),
+        ]);
+        set_config('speechurl', 'http://ollama.example.org:11434', 'vrroomcharacter_ai');
+        set_config('ttsmodel', 'lfm3-audio:latest', 'vrroomcharacter_ai');
+        set_config('voice', 'female', 'vrroomcharacter_ai');
+        $this->setUser($fx->student);
+        $started = start::execute((int)$fx->cm->id, (int)$this->attempt($fx)->id, 'c-officer');
+
+        $audio = speak::execute($started['conversationid'], 0);
+        $this->assertSame('audio/wav', $audio['mimetype']);
+        $this->assertSame($head(236, 200) . $sound, base64_decode($audio['audio']));
+        $this->assertSame(
+            'http://ollama.example.org:11434/v1/audio/speech',
+            (string)$this->requests[1]['request']->getUri()
+        );
+        $sent = json_decode((string)$this->requests[1]['request']->getBody(), true);
+        $this->assertSame(['model' => 'lfm3-audio:latest', 'input' => 'Laptops out, please.', 'voice' => 'female-japanese',
+            'response_format' => 'wav'], $sent);
+    }
+
+    /**
+     * Whose voice speaks: the one a card names, else the site's female or male voice, else the site's default.
+     *
+     * @return void
+     */
+    public function test_voice_of(): void {
+        $this->resetAfterTest();
+        set_config('voice', 'alloy', 'vrroomcharacter_ai');
+        set_config('voicefemale', 'nova', 'vrroomcharacter_ai');
+        set_config('voicemale', 'onyx', 'vrroomcharacter_ai');
+        $voice = fn(array $ai) => \vrroomcharacter_ai\local\speech\server::voice_of(
+            \vrroomcharacter_ai\local\character_settings::of(self::ai_character($ai))
+        );
+        $this->assertSame('alloy', $voice([]));
+        $this->assertSame('nova', $voice(['voicekind' => 'female']));
+        $this->assertSame('onyx', $voice(['voicekind' => 'male']));
+        $this->assertSame('fable', $voice(['voicekind' => 'male', 'voice' => 'fable']));
+        set_config('voicemale', '', 'vrroomcharacter_ai');
+        $this->assertSame('alloy', $voice(['voicekind' => 'male']));
+    }
+
+    /**
      * Without a speech server the services refuse.
      *
      * @return void

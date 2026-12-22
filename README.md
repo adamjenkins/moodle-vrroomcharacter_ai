@@ -51,8 +51,9 @@ characters off site-wide on the VR room's sub-plugin page; their characters then
 | Most turns in a conversation | `maxturns` | 40 |
 | AI time limit, seconds (at most 44) | `aitimeout` | 40 |
 | AI turns per user per minute | `ratetalk` | 20 |
-| Speech server URL | `speechurl` | empty (no server) |
+| Speech server URL (Ollama's address is enough, with model `lfm3-audio` and voice `female` or `male`) | `speechurl` | empty (no server) |
 | API key | `speechapikey` | empty |
+| Default female voice, default male voice | `voicefemale`, `voicemale` | female, male |
 | Speech model / default voice / audio format | `ttsmodel`, `voice`, `speechformat` | empty, empty, mp3 |
 | Speech recognition model | `sttmodel` | empty |
 | Browser speech as fallback | `browserspeech` | on |
@@ -81,7 +82,8 @@ In the room editor's character panel (drawn by mod_vrroom), stored on the charac
 | Progress to reach the goal (`steps`) | 1–20. |
 | "That's enough" after turns (`effort`) | 0–50; 0 = off. |
 | "That's enough" counts as the goal (`effortcounts`) | Also records the goal ending on the kind close. |
-| Voice (`voice`) | The speech server's voice name. |
+| Voice (`voicekind`) | The site's default, female or male voice. |
+| Voice by name (`voice`) | One particular voice of the speech server; used instead of the choice above. |
 | Opening line (`opening`) | Optional; else the scripted dialogue's first line, else a greeting by the AI. |
 | Checks understanding (`check`) | On by default, see below. |
 | Glitch lines (`glitches`), first at reply (`glitchfirst`), then every (`glitchevery`) | Optional, see below. |

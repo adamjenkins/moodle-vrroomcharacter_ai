@@ -77,7 +77,7 @@ class speak extends external_api {
             throw new \invalid_parameter_exception('chunk');
         }
         rate_limiter::check('speak', (int)$USER->id);
-        $audio = server::synthesise($chunks[$chunk], $card['voice']);
+        $audio = server::synthesise($chunks[$chunk], server::voice_of($card), conversation_manager::language($card)[0]);
         return [
             'text' => $chunks[$chunk],
             'count' => count($chunks),

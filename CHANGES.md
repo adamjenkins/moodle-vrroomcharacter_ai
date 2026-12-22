@@ -26,6 +26,9 @@ First version. Needs Moodle 5.3 and VR room (`mod_vrroom`) 2026122100 or later.
   (needs a VR room version that counts them).
 - **Glitch lines.** Lines you write, shown in front of some replies until the student asks to hear it again (needs a VR
   room version that shows them).
+- **Female and male voices**: the site names a default voice for each, and a character's card says which it speaks with.
+- **Speech from Ollama** (`lfm3-audio`): enter its address, the model and a voice, female or male. It makes WAV only; the
+  plugin asks for that by itself, and has the voice speak the character's language.
 - **Directions.** Asked where something is, a character answers from the room's own list of places and points at the
   right one; it says so when it doesn't know. Asking the way doesn't count for or against the goal. Needs a VR room
   version that gives the list.

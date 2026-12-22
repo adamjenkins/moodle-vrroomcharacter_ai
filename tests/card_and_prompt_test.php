@@ -54,7 +54,7 @@ final class card_and_prompt_test extends \advanced_testcase {
             'effortcounts' => true, 'voice' => 'af_heart', 'opening' => 'Next!'])));
         foreach (
             [['enabled' => 'yes'], ['steps' => 0], ['steps' => 21], ['effort' => 51], ['effort' => '3'],
-                ['voice' => 'a voice'], ['language' => 'English'], ['check' => 1],
+                ['voice' => 'a voice'], ['voicekind' => 'robot'], ['language' => 'English'], ['check' => 1],
                 ['glitches' => str_repeat('x', 201)], ['glitchfirst' => 0], ['glitchevery' => 1],
                 ['level' => str_repeat('x', 201)], ['opening' => str_repeat('x', 1001)],
                 ['colour' => 'red']] as $bad

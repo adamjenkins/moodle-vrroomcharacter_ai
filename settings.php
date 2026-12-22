@@ -105,6 +105,15 @@ if ($hassiteconfig && $settings) {
         '',
         PARAM_TEXT
     ));
+    foreach (\vrroomcharacter_ai\local\character_settings::VOICE_KINDS as $kind) {
+        $settings->add(new admin_setting_configtext(
+            "$c/voice$kind",
+            get_string("voice$kind", $c),
+            get_string("voice{$kind}_desc", $c),
+            $kind,
+            PARAM_TEXT
+        ));
+    }
     $formats = array_keys(\vrroomcharacter_ai\local\speech\server::OUTPUT_FORMATS);
     $settings->add(new admin_setting_configselect(
         "$c/speechformat",

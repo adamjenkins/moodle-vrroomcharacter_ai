@@ -16,8 +16,9 @@
 
 namespace vrroomcharacter_ai\local\speech;
 
-use core\http_client;
 use Psr\Http\Message\ResponseInterface;
+use core\http_client;
+use vrroomcharacter_ai\local\character_settings;
 
 /**
  * The site's speech server, in the OpenAI style (adapted from mod_talkwithai's speech engines): many servers offer
@@ -55,16 +56,27 @@ class server {
         'flac' => 'audio/flac',
     ];
 
+    /** Ollama's speech voices are "female" or "male", with one of these languages after it (from mod_talkwithai). */
+    const LANGUAGES = [
+        'en-gb' => 'british-english', 'en-us' => 'american-english', 'en' => 'american-english',
+        'ar' => 'arabic', 'zh' => 'chinese', 'da' => 'danish', 'nl' => 'dutch', 'fi' => 'finnish',
+        'fr' => 'french', 'de' => 'german', 'el' => 'greek', 'he' => 'hebrew', 'it' => 'italian',
+        'ja' => 'japanese', 'ko' => 'korean', 'pl' => 'polish', 'pt' => 'portuguese', 'es' => 'spanish',
+        'sv' => 'swedish', 'tr' => 'turkish',
+    ];
+
     /** Seconds a request may take. */
     const TIMEOUT = 30;
 
     /**
-     * The base URL without a trailing slash, e.g. "http://tardis:8000/v1".
+     * The base URL without a trailing slash, e.g. "http://speech.example.org:8000/v1". A server's bare address, as an Ollama
+     * provider is entered, gets the "/v1" these services are under.
      *
      * @return string
      */
     public static function base_url(): string {
-        return rtrim(self::config('speechurl'), '/');
+        $url = rtrim(self::config('speechurl'), '/');
+        return $url !== '' && (string)parse_url($url, PHP_URL_PATH) === '' ? $url . '/v1' : $url;
     }
 
     /**
@@ -86,36 +98,97 @@ class server {
     }
 
     /**
+     * The voice of a character: the one its card names, else the site's female or male voice when the card asks for that,
+     * else the site's default voice.
+     *
+     * @param array $card
+     * @return string A voice name, or '' for the server's own default
+     */
+    public static function voice_of(array $card): string {
+        $kind = in_array($card['voicekind'] ?? '', character_settings::VOICE_KINDS, true) ? $card['voicekind'] : '';
+        foreach ([(string)($card['voice'] ?? ''), $kind === '' ? '' : self::config('voice' . $kind)] as $voice) {
+            if (trim($voice) !== '') {
+                return trim($voice);
+            }
+        }
+        return self::config('voice');
+    }
+
+    /**
      * Turns text into audio.
      *
      * @param string $text
-     * @param string $voice The character's voice; empty for the site's default
+     * @param string $voice The voice (voice_of()); empty for the server's own default
+     * @param string $language BCP 47 tag of the conversation
      * @return array {mimetype: string, audio: string (binary)}
      * @throws \moodle_exception error:speechnotconfigured or error:speechfailed
      */
-    public static function synthesise(string $text, string $voice = ''): array {
+    public static function synthesise(string $text, string $voice = '', string $language = ''): array {
         if (!self::can_speak()) {
             throw new \moodle_exception('error:speechnotconfigured', 'vrroomcharacter_ai');
         }
         $format = self::config('speechformat');
         $format = isset(self::OUTPUT_FORMATS[$format]) ? $format : 'mp3';
-        $voice = trim($voice) !== '' ? trim($voice) : self::config('voice');
-        $response = self::post(self::base_url() . '/audio/speech', [
+        $voice = self::voice_in(trim($voice), $language);
+        $ask = fn(string $format) => self::post(self::base_url() . '/audio/speech', [
             'headers' => self::headers() + ['Content-Type' => 'application/json'],
-            'body' => json_encode([
-                'model' => self::config('ttsmodel'),
-                'input' => $text,
-                'voice' => $voice,
-                'response_format' => $format,
-            ]),
+            'body' => json_encode(['model' => self::config('ttsmodel'), 'input' => $text]
+                + ($voice !== '' ? ['voice' => $voice] : []) + ['response_format' => $format]),
         ]);
+        $response = $ask($format);
+        if ($response->getStatusCode() === 400 && $format !== 'wav') {
+            // Ollama makes WAV only and refuses the others; every browser plays it.
+            $format = 'wav';
+            $response = $ask($format);
+        }
         self::expect($response);
-        $audio = (string)$response->getBody();
+        $audio = self::fix_wav((string)$response->getBody());
         if ($audio === '') {
             throw new \moodle_exception('error:speechfailed', 'vrroomcharacter_ai');
         }
         $type = strtolower(trim((string)strtok($response->getHeaderLine('Content-Type'), ';')));
         return ['mimetype' => str_starts_with($type, 'audio/') ? $type : self::OUTPUT_FORMATS[$format], 'audio' => $audio];
+    }
+
+    /**
+     * The voice as the server knows it: a bare "female" or "male" (Ollama) speaks the conversation's language.
+     *
+     * @param string $voice
+     * @param string $language BCP 47 tag
+     * @return string
+     */
+    private static function voice_in(string $voice, string $language): string {
+        if (!in_array($voice, ['female', 'male'], true)) {
+            return $voice;
+        }
+        $tag = strtolower(str_replace('_', '-', trim($language)));
+        $name = self::LANGUAGES[$tag] ?? self::LANGUAGES[(string)strtok($tag, '-')] ?? '';
+        return $name === '' ? $voice : $voice . '-' . $name;
+    }
+
+    /**
+     * Corrects the sizes in a WAV header written for streaming (0xFFFFFFFF, as Ollama's), so that a browser knows how long
+     * the sound is (from mod_talkwithai).
+     *
+     * @param string $wav Audio; anything but WAV is given back as it is
+     * @return string
+     */
+    private static function fix_wav(string $wav): string {
+        $length = strlen($wav);
+        if ($length < 44 || substr($wav, 0, 4) !== 'RIFF' || substr($wav, 8, 4) !== 'WAVE') {
+            return $wav;
+        }
+        $wav = substr_replace($wav, pack('V', $length - 8), 4, 4);
+        // Walk the chunks to the data chunk.
+        $offset = 12;
+        while ($offset + 8 <= $length) {
+            if (substr($wav, $offset, 4) === 'data') {
+                return substr_replace($wav, pack('V', $length - $offset - 8), $offset + 4, 4);
+            }
+            $size = unpack('V', substr($wav, $offset + 4, 4))[1];
+            $offset += 8 + $size + ($size % 2);
+        }
+        return $wav;
     }
 
     /**
