@@ -75,7 +75,9 @@ class understanding {
                 . '(?:understand|get it|get that|follow)\b',
             '\bwhat do(?:es)? (?:you|that|it|this) mean\b',
             '\bwhat does .{1,40} mean\b',
-            '\bim (?:lost|confused|not following)\b',
+            '\bim (?:confused|not following)\b',
+            // Not "I'm lost. I'm looking for the station".
+            '\bim lost\b(?!.*\b(?:looking for|find|way|where)\b)',
             '^(?:sorry )?(?:i )?(?:dont|do not|didnt|not) understand\b',
             'わかりません|分かりません|わからない|分からない|わかんない|どういう意味',
         ],

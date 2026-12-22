@@ -78,7 +78,7 @@ class prompt_builder {
         $parts[] = "--- END OF TRANSCRIPT $code ---";
         $parts[] = '--- YOUR RESPONSE ---';
         $latest = $turns ? (string)end($turns)->text : '';
-        $parts[] = $this->this_turn($signs, $strategy, $latest);
+        $parts[] = $this->this_turn($signs, $strategy, $latest, $this->last_step($card, $conv) !== '');
         $parts[] = $this->last_step($card, $conv);
         $parts[] = $this->format($name, (bool)$places, $signs && !understanding::is_sure($signs));
         return implode("\n\n", array_filter($parts, fn($p) => $p !== ''));
@@ -181,6 +181,8 @@ class prompt_builder {
         $lines[] = '';
         $lines[] = 'HOW YOU SPEAK (your line is shown in a speech bubble and may be read aloud):';
         $lines[] = "- Speak in the first person as $name: one to three short sentences, then let the student talk.";
+        $lines[] = '- Speak correctly, even when the student does not: never copy their mistakes. Never say a line you have said'
+            . ' before again, unless the student asks you to repeat it.';
         $lines[] = '- Plain words only: no markdown, lists, emoji, stage directions or text in brackets.';
         $lines[] = '- The student may be using speech recognition or a language they are learning: guess the meaning'
             . ' generously and ask them to repeat only when you really cannot tell.';
@@ -304,9 +306,10 @@ class prompt_builder {
      * @param string[] $signs
      * @param string $strategy
      * @param string $latest The student's latest line
+     * @param bool $last Whether the talk may end with this reply
      * @return string '' when there is nothing to say
      */
-    private function this_turn(array $signs, string $strategy, string $latest): string {
+    private function this_turn(array $signs, string $strategy, string $latest, bool $last): string {
         if (understanding::asks_word($latest)) {
             return 'THIS TURN: the student asks what a word means. Explain that word first, in one short and easy sentence, as your'
                 . ' role would. Then go on. Do not ask whether they understood.';
@@ -321,7 +324,13 @@ class prompt_builder {
         $check = 'ask in one short question whether they understood you, then say again, in shorter and easier words, what'
             . ' you last said or asked. Ask nothing new.';
         if (understanding::is_sure($signs)) {
-            return 'THIS TURN: the student is lost. In your reply, ' . $check;
+            if ($last || $strategy === understanding::NOT_UNDERSTOOD) {
+                // Who says "I don't understand" has said it: asked "Did you understand me?" back, they hear a cross answer (nearly
+                // every weak student of 92 test talks, 2026-12-23). And nobody can answer a check in the last reply.
+                return 'THIS TURN: the student did not understand. Say it again in shorter and easier words.' . $heldback
+                    . ' Do not ask whether they understood.';
+            }
+            return 'THIS TURN: the student is lost. In your reply, ' . $check . $heldback;
         }
         if ($signs) {
             // Their earlier lines say so; this one may be right. Asked whether a good answer was understood, a student loses
@@ -334,8 +343,8 @@ class prompt_builder {
         }
         switch ($strategy) {
             case understanding::ASK_AGAIN:
-                return 'THIS TURN: the student asks you to repeat. Say your last line again, in the same words or nearly.'
-                    . $heldback . ' Ask nothing new.';
+                return 'THIS TURN: the student asks you to repeat. Say your last line again, in the same words or nearly;'
+                    . ' but if you have said it twice already, say it in easier words.' . $heldback . ' Ask nothing new.';
             case understanding::SLOWER:
             case understanding::NOT_UNDERSTOOD:
                 return 'THIS TURN: the student asks for easier words. Say your last line again in shorter and easier words.'

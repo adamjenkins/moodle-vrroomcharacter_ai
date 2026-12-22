@@ -22,7 +22,7 @@ First version. Needs Moodle 5.3 and VR room (`mod_vrroom`) 2026122100 or later.
 - **The language a character speaks** can be set on its card, for students who use Moodle in another language than the one
   they practise.
 - **Checks understanding.** When a student seems lost, the character asks whether they understood and says it again more
-  simply. Can be switched off for a character.
+  simply. Can be switched off for a character. Who says "I don't understand" is not asked back: they hear it in easier words.
 - **Says it clearly when asked.** "What do you mean?" gets an explanation, and a character whose role mumbles or holds
   something back until the student asks says it then. The last reply of a talk carries what the goal is about.
 - **Asking again counts.** "Sorry, what was that?" and other communication strategies never cost progress, and are counted

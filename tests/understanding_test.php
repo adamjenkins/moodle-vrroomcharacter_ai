@@ -53,6 +53,8 @@ final class understanding_test extends \basic_testcase {
             ['Sorry, I don’t understand', 'not-understood'],
             ['What does "ferry" mean?', 'not-understood'],
             ['わかりません', 'not-understood'],
+            ["Sorry, I'm lost.", 'not-understood'],
+            ["Yes, I'm lost. I'm looking for Madame Curie.", ''],
             ['I am sorry about that.', ''],
             ['What time does the ferry leave?', ''],
             ['I like the triangle again and again because it is strong.', ''],

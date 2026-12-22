@@ -163,11 +163,18 @@ final class card_and_prompt_test extends \advanced_testcase {
         // It quotes the goal: what the talk was for has to be said in it.
         $this->assertStringContainsString($card['goal'], substr($last, strpos($last, 'THE LAST STEP: if')));
 
+        // Nor does the last reply check: nobody could answer it.
+        $this->assertStringContainsString('the student did not understand', $prompt(['dontknow']));
+        $this->assertStringNotContainsString('ask in one short question', $prompt(['dontknow']));
+
         // Asking what was meant is answered, not met with a check; and a role that mumbles until it is asked again speaks up.
         $conv->progress = 0;
         $turns = [(object)['speaker' => 'student', 'text' => 'Draw alone? What does that mean?']];
         $asked = (new prompt_builder())->build($card, $turns, $conv, 'English', [], [], 'not-understood');
         $this->assertStringContainsString('the student asks what you meant', $asked);
+        $turns = [(object)['speaker' => 'student', 'text' => "I don't understand."]];
+        $lost = (new prompt_builder())->build($card, $turns, $conv, 'English', [], ['dontknow'], 'not-understood');
+        $this->assertStringNotContainsString('ask in one short question', $lost);
         $turns = [(object)['speaker' => 'student', 'text' => 'Sorry, what was that?']];
         $asked = (new prompt_builder())->build($card, $turns, $conv, 'English', [], [], 'ask-again');
         $this->assertStringContainsString('only once the student asks, say that now', $asked);
