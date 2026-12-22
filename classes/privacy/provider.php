@@ -59,6 +59,8 @@ class provider implements
             'text' => 'privacy:metadata:turn:text',
             'progress' => 'privacy:metadata:turn:progress',
             'attempt' => 'privacy:metadata:turn:attempt',
+            'signs' => 'privacy:metadata:turn:signs',
+            'strategy' => 'privacy:metadata:turn:strategy',
             'timecreated' => 'privacy:metadata:turn:timecreated',
         ], 'privacy:metadata:turn');
         $collection->add_subsystem_link('core_ai', [], 'privacy:metadata:core_ai');
@@ -92,6 +94,8 @@ class provider implements
                     'text' => $turn->text,
                     'progress' => $turn->progress,
                     'attempt' => $turn->attempt === null ? null : transform::yesno($turn->attempt),
+                    'signs' => $turn->signs,
+                    'strategy' => $turn->strategy,
                     'time' => transform::datetime($turn->timecreated),
                 ];
             }

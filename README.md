@@ -12,7 +12,12 @@ for a scripted dialogue. A teacher can also set a "that's enough" close: after a
 trying and made some progress is let go kindly (the **effort** ending, which can count as the goal too).
 
 Every character keeps its scripted dialogue as the fallback. Without an AI provider, with AI tools switched off in the
-course, or with this plugin disabled or uninstalled, the character runs its script exactly as before.
+course, or with this plugin disabled or uninstalled, the character runs its script exactly as before. The teacher can
+also keep all the characters of one activity to their scripts (*Characters* in the activity's settings).
+
+The script takes over too when the AI fails, at the turn limit, and for a student who has not accepted the site's AI
+policy. A scripted ending called `goal` then counts as the AI's would, so give the script one. While the AI talks, only
+the AI's own goal counts.
 
 ## Requirements
 
@@ -72,13 +77,35 @@ In the room editor's character panel (drawn by mod_vrroom), stored on the charac
 |---|---|
 | AI character (`enabled`) | Switches the character to AI. Needs the persona and the goal. |
 | Language level or audience (`level`) | Optional, e.g. "A2 learners of English". |
+| Speaks (`language`) | The language of the character's lines, its voice and the microphone. Default: the student's Moodle language. |
 | Progress to reach the goal (`steps`) | 1–20. |
 | "That's enough" after turns (`effort`) | 0–50; 0 = off. |
 | "That's enough" counts as the goal (`effortcounts`) | Also records the goal ending on the kind close. |
 | Voice (`voice`) | The speech server's voice name. |
 | Opening line (`opening`) | Optional; else the scripted dialogue's first line, else a greeting by the AI. |
+| Checks understanding (`check`) | On by default, see below. |
+| Glitch lines (`glitches`), first at reply (`glitchfirst`), then every (`glitchevery`) | Optional, see below. |
 
 The persona and the goal never reach the browser: the student would read the answer key.
+
+### Checking understanding, and asking again
+
+The server looks for signs that a student is lost: two turns in a row without progress, a very short answer after a turn
+without progress, "I don't know" and the like, or a line in another writing system. The character then asks whether they
+understood and says it again more simply, never two turns running. Another language in the same alphabet is not noticed.
+
+A student who asks for a repeat ("Sorry, what was that?"), for slower or simpler words, or says they don't understand
+uses a communication strategy. It never costs progress, and with a VR room version that counts strategies it is counted,
+at most five times with one character in an attempt. The phrases are English and a few Japanese ones
+(`classes/local/understanding.php`). A transcript shows both.
+
+### Glitch lines
+
+Short lines you write yourself, shown in front of some of the character's replies until the student asks to hear it
+again; then the reply itself is shown, without another call to the AI, which knows nothing of it. One on each line, used
+in turn, at fixed replies, the same for every student. Start a line with its kind unless it is garbled: `static: Kzzt...`,
+`fast: Iwasjustsaying...`, `language ja: ...`. The last line of a conversation never has one, nor does a reply to a student
+who is lost or has asked for a repeat. Needs a VR room version that shows them.
 
 ### Directions, and their limits
 

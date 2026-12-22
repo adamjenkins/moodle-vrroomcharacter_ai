@@ -42,5 +42,22 @@ function xmldb_vrroomcharacter_ai_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122200, 'vrroomcharacter', 'ai');
     }
 
+    if ($oldversion < 2026122201) {
+        // Signs that a student is lost, communication strategies and glitches, on the lines they belong to.
+        $table = new xmldb_table('vrroomcharacter_ai_turn');
+        foreach (
+            [
+                new xmldb_field('signs', XMLDB_TYPE_CHAR, '60', null, null, null, null, 'spokenchars'),
+                new xmldb_field('strategy', XMLDB_TYPE_CHAR, '20', null, null, null, null, 'signs'),
+                new xmldb_field('glitch', XMLDB_TYPE_CHAR, '10', null, null, null, null, 'strategy'),
+            ] as $field
+        ) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        upgrade_plugin_savepoint(true, 2026122201, 'vrroomcharacter', 'ai');
+    }
+
     return true;
 }

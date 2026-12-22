@@ -40,6 +40,9 @@
         <FIELD NAME="attempt" TYPE="int" LENGTH="1" NOTNULL="false" SEQUENCE="false" COMMENT="1 when the AI judged a student turn a real attempt, 0 when not; null for the character."/>
         <FIELD NAME="mood" TYPE="char" LENGTH="16" NOTNULL="false" SEQUENCE="false" COMMENT="The character's mood for its line."/>
         <FIELD NAME="spokenchars" TYPE="int" LENGTH="6" NOTNULL="false" SEQUENCE="false" COMMENT="When the student cut the character off: how many characters of its line had been spoken."/>
+        <FIELD NAME="signs" TYPE="char" LENGTH="60" NOTNULL="false" SEQUENCE="false" COMMENT="On a student line: the signs of being lost for which the character was told to check understanding (noprogress, short, dontknow, language; commas between), or way for a line that only asked the way."/>
+        <FIELD NAME="strategy" TYPE="char" LENGTH="20" NOTNULL="false" SEQUENCE="false" COMMENT="The communication strategy counted: on a student line for its words, on a character line for the glitch before it that the student had repeated."/>
+        <FIELD NAME="glitch" TYPE="char" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="On a character line: the kind of glitch shown before it."/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>
       <KEYS>

@@ -18,6 +18,14 @@ First version. Needs Moodle 5.3 and VR room (`mod_vrroom`) 2026122100 or later.
   that offers it).
 - **Speech**: an OpenAI-style speech server for voices and speech recognition, or the browser's own speech; a consent
   notice before the microphone is first used.
+- **The language a character speaks** can be set on its card, for students who use Moodle in another language than the one
+  they practise.
+- **Checks understanding.** When a student seems lost, the character asks whether they understood and says it again more
+  simply. Can be switched off for a character.
+- **Asking again counts.** "Sorry, what was that?" and other communication strategies never cost progress, and are counted
+  (needs a VR room version that counts them).
+- **Glitch lines.** Lines you write, shown in front of some replies until the student asks to hear it again (needs a VR
+  room version that shows them).
 - **Directions.** Asked where something is, a character answers from the room's own list of places and points at the
   right one; it says so when it doesn't know. Asking the way doesn't count for or against the goal. Needs a VR room
   version that gives the list.

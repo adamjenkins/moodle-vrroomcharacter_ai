@@ -16,6 +16,8 @@
 
 namespace vrroomcharacter_ai\local\ai;
 
+use vrroomcharacter_ai\local\understanding;
+
 /**
  * Builds the prompt for one turn of a room character's conversation (adapted from mod_talkwithai's prompt_builder).
  *
@@ -51,9 +53,19 @@ class prompt_builder {
      * @param \stdClass $conv The conversation (progress, turns, attempts, steps)
      * @param string $language The conversation language's English name, e.g. "Japanese"; empty when unknown
      * @param array[] $places The places the character may point at in this turn (places::for_prompt())
+     * @param string[] $signs The signs that the student is lost now (understanding::signs())
+     * @param string $strategy The communication strategy of the student's latest line (understanding::strategy())
      * @return string
      */
-    public function build(array $card, array $turns, \stdClass $conv, string $language = '', array $places = []): string {
+    public function build(
+        array $card,
+        array $turns,
+        \stdClass $conv,
+        string $language = '',
+        array $places = [],
+        array $signs = [],
+        string $strategy = ''
+    ): string {
         $name = $this->name($card);
         // A code the student cannot know in advance, so they cannot fake the end of the transcript.
         $code = random_string(16);
@@ -65,7 +77,8 @@ class prompt_builder {
         $parts[] = $this->transcript($turns, $name);
         $parts[] = "--- END OF TRANSCRIPT $code ---";
         $parts[] = '--- YOUR RESPONSE ---';
-        $parts[] = $this->format($name, (bool)$places);
+        $parts[] = $this->this_turn($signs, $strategy);
+        $parts[] = $this->format($name, (bool)$places, $signs && !understanding::is_sure($signs));
         return implode("\n\n", array_filter($parts, fn($p) => $p !== ''));
     }
 
@@ -283,17 +296,54 @@ class prompt_builder {
     }
 
     /**
+     * What the server saw in the student's latest line, and what the character does about it: last in the prompt, where a
+     * small model minds it.
+     *
+     * @param string[] $signs
+     * @param string $strategy
+     * @return string '' when there is nothing to say
+     */
+    private function this_turn(array $signs, string $strategy): string {
+        $check = 'ask in one short question whether they understood you, then say again, in shorter and easier words, what'
+            . ' you last said or asked. Ask nothing new.';
+        if (understanding::is_sure($signs)) {
+            return 'THIS TURN: the student is lost. In your reply, ' . $check;
+        }
+        if ($signs) {
+            // Their earlier lines say so; this one may be right. Asked whether a good answer was understood, a student loses
+            // heart (gemma3:12b did it 3 times of 3 until it had to judge the line first, 2026-12-22).
+            return 'THIS TURN: the student may be lost, so first decide "fits": true when their latest turn answers what you'
+                . ' last asked, even in few words, or is a sensible question to you; else false.'
+                . "\n- \"fits\" true: they are not lost. React to what they said and go on as usual."
+                . ' Do not ask whether they understood.'
+                . "\n- \"fits\" false: " . $check;
+        }
+        switch ($strategy) {
+            case understanding::ASK_AGAIN:
+                return 'THIS TURN: the student asks you to repeat. Say your last line again, in the same words or nearly.'
+                    . ' Ask nothing new.';
+            case understanding::SLOWER:
+            case understanding::NOT_UNDERSTOOD:
+                return 'THIS TURN: the student asks for easier words. Say your last line again in shorter and easier words.'
+                    . ' Ask nothing new.';
+        }
+        return '';
+    }
+
+    /**
      * The reply format.
      *
      * @param string $name
      * @param bool $hasplaces Whether the prompt lists places
+     * @param bool $judgefit Whether the model first decides if the latest turn fits (this_turn())
      * @return string
      */
-    private function format(string $name, bool $hasplaces): string {
+    private function format(string $name, bool $hasplaces, bool $judgefit): string {
         return implode("\n", array_filter([
             'Respond with ONLY a valid JSON object: no markdown, no code fences, just raw JSON.',
             '{',
             '  "latest": "<the student\'s latest turn, copied>",',
+            $judgefit ? '  "fits": <true|false>,' : '',
             '  "wayto": "<what that latest turn wants to find: for \'Where is the bank?\' write the bank, for \'I need the'
                 . ' bank\' write the bank; for \'How much is it?\', \'What time?\' or \'Yes, please\' leave it empty>",',
             $hasplaces

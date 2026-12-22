@@ -43,7 +43,8 @@ class character_settings {
     /** What a language code may look like (ISO 639, as core lists them). */
     const LANGUAGE_PATTERN = '/^[a-z]{2,3}$/';
     /** The keys of the ai object. */
-    const KEYS = ['enabled', 'level', 'language', 'steps', 'effort', 'effortcounts', 'voice', 'opening'];
+    const KEYS = ['enabled', 'level', 'language', 'steps', 'effort', 'effortcounts', 'voice', 'opening', 'check',
+        'glitches', 'glitchfirst', 'glitchevery'];
 
     /**
      * Problems with a character's AI card, for the scene validator and the room editor.
@@ -68,7 +69,7 @@ class character_settings {
         foreach (array_diff(array_keys($ai), self::KEYS) as $unknown) {
             $bad((string)$unknown);
         }
-        foreach (['enabled', 'effortcounts'] as $key) {
+        foreach (['enabled', 'effortcounts', 'check'] as $key) {
             if (array_key_exists($key, $ai) && !is_bool($ai[$key])) {
                 $bad($key);
             }
@@ -92,6 +93,14 @@ class character_settings {
         if (array_key_exists('voice', $ai) && $ai['voice'] !== '' && !preg_match(self::VOICE_PATTERN, (string)$ai['voice'])) {
             $bad('voice');
         }
+        if (array_key_exists('glitches', $ai) && !glitches::valid($ai['glitches'])) {
+            $bad('glitches');
+        }
+        foreach (['glitchfirst' => 1, 'glitchevery' => 2] as $key => $min) {
+            if (array_key_exists($key, $ai) && !self::int_between($ai[$key], $min, glitches::MAX_NUMBER)) {
+                $bad($key);
+            }
+        }
         if (!empty($ai['enabled'])) {
             foreach (['persona', 'goal'] as $key) {
                 if (!is_string($character[$key] ?? null) || trim($character[$key]) === '') {
@@ -106,7 +115,8 @@ class character_settings {
      * A character's AI card with every default filled in, or null when the character is not an AI character.
      *
      * @param array $character The scene character
-     * @return array|null {enabled: true, persona, goal, name, level, language, steps, effort, effortcounts, voice, opening}
+     * @return array|null {enabled: true, persona, goal, name, level, language, steps, effort, effortcounts, voice, opening,
+     *     check, glitches, glitchfirst, glitchevery}
      */
     public static function of(array $character): ?array {
         $ai = $character[self::KEY] ?? null;
@@ -131,6 +141,10 @@ class character_settings {
             'effortcounts' => !empty($ai['effortcounts']),
             'voice' => trim((string)($ai['voice'] ?? '')),
             'opening' => trim((string)($ai['opening'] ?? '')),
+            'check' => $ai['check'] ?? true,
+            'glitches' => trim((string)($ai['glitches'] ?? '')),
+            'glitchfirst' => (int)($ai['glitchfirst'] ?? glitches::DEFAULT_FIRST),
+            'glitchevery' => (int)($ai['glitchevery'] ?? glitches::DEFAULT_EVERY),
         ];
     }
 

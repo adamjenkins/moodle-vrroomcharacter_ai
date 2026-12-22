@@ -103,6 +103,17 @@ if ($convid) {
                 'badge bg-secondary'
             );
         }
+        $notes = [];
+        if ($isstudent && \vrroomcharacter_ai\local\understanding::checked($turn)) {
+            $signs = array_map(fn($sign) => get_string('sign_' . $sign, 'vrroomcharacter_ai'), explode(',', $turn->signs));
+            $notes[] = get_string('checked', 'vrroomcharacter_ai', implode(', ', $signs));
+        }
+        if ((string)$turn->strategy !== '') {
+            $notes[] = get_string('strategy_' . $turn->strategy, 'vrroomcharacter_ai');
+        }
+        foreach ($notes as $note) {
+            $text .= ' ' . html_writer::span(s($note), 'badge bg-info text-white');
+        }
         $table->data[] = [
             userdate($turn->timecreated, get_string('strftimetime', 'langconfig')),
             $isstudent ? fullname($user) : $charactername,

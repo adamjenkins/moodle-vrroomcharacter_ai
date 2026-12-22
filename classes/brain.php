@@ -19,6 +19,7 @@ namespace vrroomcharacter_ai;
 use vrroomcharacter_ai\local\ai\ai_client;
 use vrroomcharacter_ai\local\character_settings;
 use vrroomcharacter_ai\local\conversation_manager;
+use vrroomcharacter_ai\local\glitches;
 use vrroomcharacter_ai\local\speech\server;
 
 /**
@@ -131,6 +132,17 @@ class brain extends \mod_vrroom\local\character\brain {
                 'default' => '', 'maxlength' => 60],
             ['name' => 'opening', 'type' => 'textarea', 'label' => $str('field_opening'),
                 'help' => $str('field_opening_help'), 'default' => '', 'maxlength' => character_settings::MAX_TEXT],
+            ['name' => 'check', 'type' => 'checkbox', 'label' => $str('field_check'), 'help' => $str('field_check_help'),
+                'default' => true],
+            ['name' => 'glitches', 'type' => 'textarea', 'label' => $str('field_glitches'),
+                'help' => $str('field_glitches_help'), 'default' => '',
+                'maxlength' => glitches::MAX_LINES * (glitches::MAX_LENGTH + 20)],
+            ['name' => 'glitchfirst', 'type' => 'number', 'label' => $str('field_glitchfirst'),
+                'help' => $str('field_glitchfirst_help'), 'default' => glitches::DEFAULT_FIRST, 'min' => 1,
+                'max' => glitches::MAX_NUMBER],
+            ['name' => 'glitchevery', 'type' => 'number', 'label' => $str('field_glitchevery'),
+                'help' => $str('field_glitchevery_help'), 'default' => glitches::DEFAULT_EVERY, 'min' => 2,
+                'max' => glitches::MAX_NUMBER],
         ];
     }
 

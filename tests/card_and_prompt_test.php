@@ -54,7 +54,9 @@ final class card_and_prompt_test extends \advanced_testcase {
             'effortcounts' => true, 'voice' => 'af_heart', 'opening' => 'Next!'])));
         foreach (
             [['enabled' => 'yes'], ['steps' => 0], ['steps' => 21], ['effort' => 51], ['effort' => '3'],
-                ['voice' => 'a voice'], ['language' => 'English'], ['level' => str_repeat('x', 201)], ['opening' => str_repeat('x', 1001)],
+                ['voice' => 'a voice'], ['language' => 'English'], ['check' => 1],
+                ['glitches' => str_repeat('x', 201)], ['glitchfirst' => 0], ['glitchevery' => 1],
+                ['level' => str_repeat('x', 201)], ['opening' => str_repeat('x', 1001)],
                 ['colour' => 'red']] as $bad
         ) {
             $this->assertCount(1, character_settings::validate(self::ai_character($bad)), json_encode($bad));
@@ -135,6 +137,24 @@ final class card_and_prompt_test extends \advanced_testcase {
         $this->assertStringContainsString('you still speak Japanese', $prompt(['language' => 'ja']));
         $this->assertStringContainsString('Always reply in English.', $prompt([]));
         $this->assertStringNotContainsString('you still speak', $prompt([]));
+    }
+
+    /**
+     * Signs in the latest line itself: the character checks. Signs from earlier lines only: the model first decides whether
+     * the latest line fits, so that a good answer is not met with "did you understand?".
+     *
+     * @return void
+     */
+    public function test_prompt_signs(): void {
+        $this->resetAfterTest();
+        $card = character_settings::of(self::ai_character());
+        $conv = (object)['progress' => 0, 'turns' => 2, 'attempts' => 0, 'steps' => 2];
+        $turns = [(object)['speaker' => 'student', 'text' => 'Here is my laptop.']];
+        $prompt = fn(array $signs) => (new prompt_builder())->build($card, $turns, $conv, 'English', [], $signs);
+        $this->assertStringContainsString('the student is lost', $prompt(['dontknow', 'noprogress']));
+        $this->assertStringNotContainsString('"fits"', $prompt(['dontknow', 'noprogress']));
+        $this->assertStringContainsString('"fits": <true|false>', $prompt(['noprogress', 'short']));
+        $this->assertStringNotContainsString('THIS TURN', $prompt([]));
     }
 
     /**

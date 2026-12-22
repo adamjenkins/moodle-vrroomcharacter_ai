@@ -39,6 +39,13 @@ $functions = [
         'ajax' => true,
         'capabilities' => 'mod/vrroom:view, mod/vrroom:attempt',
     ],
+    'vrroomcharacter_ai_repair' => [
+        'classname' => \vrroomcharacter_ai\external\repair::class,
+        'description' => 'Ask an AI character to say again a line the student saw a glitch in front of; no call to the AI.',
+        'type' => 'write',
+        'ajax' => true,
+        'capabilities' => 'mod/vrroom:view, mod/vrroom:attempt',
+    ],
     'vrroomcharacter_ai_speak' => [
         'classname' => \vrroomcharacter_ai\external\speak::class,
         'description' => 'Speak one part of an AI character\'s latest line with the site\'s speech server.',

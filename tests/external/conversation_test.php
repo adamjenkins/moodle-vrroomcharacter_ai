@@ -424,6 +424,129 @@ final class conversation_test extends \advanced_testcase {
     }
 
     /**
+     * A student who seems lost: the prompt of that turn, and only that one, tells the character to check, and the line
+     * keeps why. Switched off on the card, it is never told.
+     *
+     * @return void
+     */
+    public function test_character_checks_understanding(): void {
+        global $DB;
+        foreach ([true, false] as $check) {
+            $fx = $this->setup_room([self::ai_character(['steps' => 9, 'check' => $check])]);
+            $this->fake_ai([self::reply(1), self::reply(0), self::reply(1)]);
+            $this->setUser($fx->student);
+            $attempt = $this->attempt($fx);
+            $id = $this->start($fx, (int)$attempt->id)['conversationid'];
+            $this->say($id, 'Here is my laptop.');
+            $this->say($id, "Umm, I don't know.");
+            $this->say($id, 'Oh, the bottle is in my bag.');
+            $told = array_map(fn($prompt) => str_contains($prompt, 'the student is lost'), $this->prompts);
+            $this->assertSame([false, $check, false], $told);
+            $signs = $DB->get_fieldset('vrroomcharacter_ai_turn', 'signs', ['convid' => $id, 'speaker' => 'student']);
+            $this->assertSame($check ? 1 : 0, count(array_filter($signs, fn($s) => $s === 'dontknow')));
+        }
+    }
+
+    /**
+     * Asking for a repeat in an ordinary turn: the character is told to say its line again, it costs no progress, and it
+     * is counted, up to the limit for a character in an attempt, also across conversations.
+     *
+     * @return void
+     */
+    public function test_asking_again_is_a_counted_strategy(): void {
+        global $DB;
+        $fx = $this->setup_room([self::ai_character(['steps' => 9])]);
+        $this->fake_ai([self::reply(1), self::reply(-1), self::reply(1)]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $id = $this->start($fx, (int)$attempt->id)['conversationid'];
+        $before = $this->say($id, 'Here is my laptop.')['progress'];
+        $turn = $this->say($id, 'Sorry, what was that?');
+        $this->assertSame($before, $turn['progress'], 'no step back');
+        $this->assertSame('ask-again', $turn['counted']);
+        $this->assertSame($before, $this->say($id, 'Can you say that again?')['progress'], 'and no progress');
+        $this->assertStringContainsString('the student asks you to repeat', $this->prompts[1]);
+        $counted = fn() => $DB->count_records('vrroomcharacter_ai_turn', ['strategy' => 'ask-again']);
+        $this->assertSame(2, $counted());
+        $id = $this->start($fx, (int)$attempt->id)['conversationid'];
+        for ($i = 0; $i < conversation_manager::MAX_STRATEGIES + 2; $i++) {
+            $this->say($id, 'Could you repeat that, please?');
+        }
+        $this->assertSame(conversation_manager::MAX_STRATEGIES, $counted());
+        if (method_exists(\mod_vrroom\local\character\host::class, 'record_strategy')) {
+            // Each on its own turn, also in the second conversation, so a rule counts them all.
+            $turns = $DB->get_fieldset('vrroom_events', 'relatedid', ['attemptid' => $attempt->id,
+                'objectid' => 'c-officer-ask-again']);
+            $this->assertCount(conversation_manager::MAX_STRATEGIES, array_unique($turns));
+        }
+    }
+
+    /**
+     * Where the goal is about asking again, doing so is progress.
+     *
+     * @return void
+     */
+    public function test_asking_again_can_be_the_goal(): void {
+        $fx = $this->setup_room([self::ai_character(['steps' => 2], ['goal' => 'The student asks you to repeat a sentence.'])]);
+        $this->fake_ai([self::reply(1)]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $id = $this->start($fx, (int)$attempt->id)['conversationid'];
+        $this->assertEqualsWithDelta(0.5, $this->say($id, 'Sorry, what was that?')['progress'], 0.001);
+    }
+
+    /**
+     * A glitch in front of the second reply: the turn keeps the real line and says what to show first; asking for a repeat
+     * calls no AI and is counted once, something else is not a repair; the AI's transcript never holds the glitch.
+     *
+     * @return void
+     */
+    public function test_glitch_and_repair(): void {
+        global $DB;
+        $fx = $this->setup_room([self::ai_character(['steps' => 9, 'glitches' => 'static: Kzzt...', 'glitchfirst' => 2,
+            'glitchevery' => 2])]);
+        $this->fake_ai([self::reply(1)]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $id = $this->start($fx, (int)$attempt->id)['conversationid'];
+        $answer = fn(string $text) => external_api::clean_returnvalue(repair::execute_returns(), repair::execute($id, $text));
+        $repair = fn(string $text) => $answer($text)['repair'];
+
+        $this->assertArrayNotHasKey('glitch', $this->say($id, 'Here is my laptop.'));
+        $this->assertFalse($repair(''), 'no glitch to repair');
+        $turn = $this->say($id, 'And here is my bag.');
+        $this->assertSame(['kind' => 'static', 'text' => 'Kzzt...', 'lang' => ''], $turn['glitch']);
+        $this->assertSame('Thank you.', $turn['text']);
+        $calls = count($this->prompts);
+        $this->assertFalse($repair('My shoes too?'));
+        $this->assertSame(['repair' => true, 'counted' => 'ask-again'], $answer('Sorry, what was that?'));
+        $this->assertSame(['repair' => true, 'counted' => ''], $answer(''), 'twice is still a repair, counted once');
+        $this->assertCount($calls, $this->prompts, 'the AI was not asked');
+        $this->assertSame(1, $DB->count_records('vrroomcharacter_ai_turn', ['strategy' => 'ask-again']));
+
+        $this->assertArrayNotHasKey('glitch', $this->say($id, 'Can I go now?'));
+        $this->assertStringNotContainsString('Kzzt', end($this->prompts));
+        // Where the next glitch would be, but the student asks for a repeat: they get it clean.
+        $this->assertArrayNotHasKey('glitch', $this->say($id, 'Pardon?'));
+    }
+
+    /**
+     * The last line of a conversation never has a glitch.
+     *
+     * @return void
+     */
+    public function test_no_glitch_on_the_last_line(): void {
+        $fx = $this->setup_room([self::ai_character(['steps' => 1, 'glitches' => 'Kzzt...', 'glitchfirst' => 1])]);
+        $this->fake_ai([self::reply(1)]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $id = $this->start($fx, (int)$attempt->id)['conversationid'];
+        $turn = $this->say($id, 'Here is my laptop.');
+        $this->assertSame('goal', $turn['done']);
+        $this->assertArrayNotHasKey('glitch', $turn);
+    }
+
+    /**
      * In a room whose teacher keeps the characters scripted, nobody can start or go on with a conversation.
      *
      * @return void

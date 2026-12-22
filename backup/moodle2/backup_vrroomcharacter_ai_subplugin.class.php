@@ -43,7 +43,7 @@ class backup_vrroomcharacter_ai_subplugin extends backup_subplugin {
             'turns', 'attempts', 'fallback', 'timecreated', 'timemodified']);
         $lines = new backup_nested_element('lines');
         $line = new backup_nested_element('line', ['id'], ['speaker', 'text', 'progress', 'attempt', 'mood',
-            'spokenchars', 'timecreated']);
+            'spokenchars', 'signs', 'strategy', 'glitch', 'timecreated']);
 
         $subplugin->add_child($wrapper);
         $wrapper->add_child($convs);

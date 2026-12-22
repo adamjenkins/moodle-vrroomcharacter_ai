@@ -49,6 +49,9 @@ class conversation_manager {
     /** Longest student turn, in characters. */
     const MAX_TEXT = 1000;
 
+    /** Most communication strategies counted with one character in an attempt. */
+    const MAX_STRATEGIES = 5;
+
     /** Turn table. */
     const TURNS = 'vrroomcharacter_ai_turn';
     /** Conversation table. */
@@ -315,6 +318,9 @@ class conversation_manager {
         }
         $prompturns[] = (object)['speaker' => 'student', 'text' => $text];
 
+        $strategy = understanding::strategy($text);
+        $signs = $card['check'] ? understanding::signs($text, $turns, self::language($card)[0]) : [];
+
         $preview = self::is_preview($conv);
         $lock = $preview ? null : self::pending_lock($conv);
         if ($lock === false) {
@@ -328,7 +334,7 @@ class conversation_manager {
                 // would wait for it before reaching the check above. A preview keeps its session: it is stored there.
                 \core\session\manager::write_close();
             }
-            $result = self::ask($card, $prompturns, $conv, $context, (int)$conv->userid, $places);
+            $result = self::ask($card, $prompturns, $conv, $context, (int)$conv->userid, $places, $signs, $strategy);
         } catch (\moodle_exception $e) {
             if (!$preview) {
                 $DB->set_field(self::CONVS, 'fallback', 'aifailed', ['id' => $conv->id]);
@@ -353,6 +359,14 @@ class conversation_manager {
             $name = array_column($places, 'name', 'id')[$result['point']] ?? $result['wayto'];
             $result['progress'] = places::named_in((string)$card['goal'], $name) ? $result['progress'] : 0;
         }
+        if ($strategy !== '' || $signs) {
+            // Asking to hear it again is a good strategy and being lost is no fault: never a step back.
+            $result['progress'] = max(0, $result['progress']);
+        }
+        if ($strategy !== '' && !understanding::is_goal((string)$card['goal'])) {
+            // Nor progress, whatever the model says (gemma3:12b gave it 6 times of 6): it would lead to any goal.
+            $result['progress'] = 0;
+        }
         $conv->progress = max(0, (int)$conv->progress + $result['progress']);
         if ($result['wayto'] === '' || $result['progress'] > 0) {
             // A turn that was only asking the way is left out of the effort count: neither a try nor a wasted turn.
@@ -367,31 +381,113 @@ class conversation_manager {
         $conv->timemodified = time();
 
         $student = self::line('student', $text, $result['progress'], $result['attempt'], null);
+        $waysonly = $result['wayto'] !== '' && $result['progress'] === 0;
+        $student['signs'] = $signs ? implode(',', $signs) : ($waysonly ? 'way' : null);
+        $counted = $strategy !== '' && self::strategies($conv) < self::MAX_STRATEGIES;
+        $student['strategy'] = $counted ? $strategy : null;
         $reply = self::line('character', $result['reply'], null, null, $result['mood']);
+        // The author's glitch in front of the reply: never on the last one, nor for a student who is lost or has just asked
+        // for a repeat.
+        $number = count(array_filter($turns, fn($t) => $t->speaker === 'student')) + 1;
+        $glitch = $ending === '' && !$signs && $strategy === '' ? glitches::before($card, $number) : null;
+        $reply['glitch'] = $glitch['kind'] ?? null;
+        $answer = self::turn($conv, $result['reply'], $result['mood'], $result['gesture'], $result['point'])
+            + ($glitch ? ['glitch' => $glitch] : []) + ($counted ? ['counted' => $strategy] : []);
         if (self::is_preview($conv)) {
             if ($cut !== null) {
                 $last->spokenchars = $cut;
             }
             self::preview_store($conv, array_merge($turns, [(object)$student, (object)$reply]));
-            return self::turn($conv, $result['reply'], $result['mood'], $result['gesture'], $result['point']);
+            return $answer;
         }
 
         $transaction = $DB->start_delegated_transaction();
         if ($cut !== null) {
             $DB->set_field(self::TURNS, 'spokenchars', $cut, ['id' => $last->id]);
         }
-        $DB->insert_record(self::TURNS, $student + ['convid' => $conv->id]);
+        $lineid = $DB->insert_record(self::TURNS, $student + ['convid' => $conv->id]);
         $DB->insert_record(self::TURNS, $reply + ['convid' => $conv->id]);
         $DB->update_record(self::CONVS, $conv);
         $transaction->allow_commit();
 
+        if ($counted && $attempt) {
+            self::record_strategy($attempt, (string)$conv->characterid, $strategy, (int)$lineid);
+        }
         if ($ending !== '' && $attempt) {
             self::record_ending($attempt, (string)$conv->characterid, $ending);
             if ($ending === self::EFFORT && $card['effortcounts']) {
                 self::record_ending($attempt, (string)$conv->characterid, self::GOAL);
             }
         }
-        return self::turn($conv, $result['reply'], $result['mood'], $result['gesture'], $result['point']);
+        return $answer;
+    }
+
+    /**
+     * The student answers the glitch in front of the character's latest line. Asking for a repeat (the room's button, or
+     * words for it) counts as a communication strategy, once for each glitch; the line itself is with the room already.
+     *
+     * @param \stdClass $conv
+     * @param \stdClass|null $attempt The attempt; null in a teacher's preview
+     * @param string $text What the student said; '' for the button
+     * @return array {repair: whether they asked for a repeat, counted: the strategy counted now, else ''}
+     */
+    public static function repair(\stdClass $conv, ?\stdClass $attempt, string $text): array {
+        global $DB;
+        $text = trim(\core_text::substr(trim($text), 0, self::MAX_TEXT));
+        $strategy = $text === '' ? understanding::ASK_AGAIN : understanding::strategy($text);
+        $turns = self::turns($conv);
+        $last = end($turns) ?: null;
+        if ($strategy === '' || !$last || $last->speaker !== 'character' || (string)$last->glitch === '') {
+            return ['repair' => false, 'counted' => ''];
+        }
+        if ((string)$last->strategy !== '' || self::strategies($conv) >= self::MAX_STRATEGIES) {
+            return ['repair' => true, 'counted' => ''];
+        }
+        if (self::is_preview($conv)) {
+            $last->strategy = $strategy;
+            self::preview_store($conv, $turns);
+            return ['repair' => true, 'counted' => $strategy];
+        }
+        $DB->set_field(self::TURNS, 'strategy', $strategy, ['id' => $last->id]);
+        if ($attempt) {
+            self::record_strategy($attempt, (string)$conv->characterid, $strategy, (int)$last->id);
+        }
+        return ['repair' => true, 'counted' => $strategy];
+    }
+
+    /**
+     * How many strategies have been counted with the conversation's character, in all of the attempt's conversations: a
+     * student cannot earn more by opening it again.
+     *
+     * @param \stdClass $conv
+     * @return int
+     */
+    private static function strategies(\stdClass $conv): int {
+        global $DB;
+        if (self::is_preview($conv)) {
+            return count(array_filter(self::turns($conv), fn($line) => (string)$line->strategy !== ''));
+        }
+        return $DB->count_records_sql(
+            'SELECT COUNT(t.id) FROM {' . self::TURNS . '} t JOIN {' . self::CONVS . '} c ON c.id = t.convid
+              WHERE c.attemptid = ? AND c.characterid = ? AND t.strategy IS NOT NULL',
+            [$conv->attemptid, $conv->characterid]
+        );
+    }
+
+    /**
+     * Records a communication strategy in the VR room attempt through mod_vrroom, on the line it was earned on.
+     *
+     * @param \stdClass $attempt
+     * @param string $characterid
+     * @param string $strategy
+     * @param int $lineid
+     * @return void
+     */
+    private static function record_strategy(\stdClass $attempt, string $characterid, string $strategy, int $lineid): void {
+        $host = \mod_vrroom\local\character\host::class;
+        if (method_exists($host, 'record_strategy')) {
+            $host::record_strategy($attempt, $characterid, $strategy, 't' . $lineid);
+        }
     }
 
     /**
@@ -586,6 +682,8 @@ class conversation_manager {
      * @param \context $context
      * @param int $userid
      * @param array[] $places The places the character may point at (places::for_prompt())
+     * @param string[] $signs The signs that the student is lost
+     * @param string $strategy The communication strategy of their latest line
      * @return array {reply, mood, gesture, point, wayto, askedway, roleway, progress, attempt}
      */
     private static function ask(
@@ -594,10 +692,12 @@ class conversation_manager {
         \stdClass $conv,
         \context $context,
         int $userid,
-        array $places = []
+        array $places = [],
+        array $signs = [],
+        string $strategy = ''
     ): array {
         [, $language] = self::language($card);
-        $prompt = (new prompt_builder())->build($card, $turns, $conv, $language, $places);
+        $prompt = (new prompt_builder())->build($card, $turns, $conv, $language, $places, $signs, $strategy);
         $reply = ai_client::generate($prompt, $context, $userid);
         return (new response_parser())->parse($reply, array_column($places, 'id'));
     }
@@ -637,6 +737,9 @@ class conversation_manager {
             'attempt' => $attempt === null ? null : (int)$attempt,
             'mood' => $mood,
             'spokenchars' => null,
+            'signs' => null,
+            'strategy' => null,
+            'glitch' => null,
             'timecreated' => time(),
         ];
     }

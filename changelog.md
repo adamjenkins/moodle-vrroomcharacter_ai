@@ -15,6 +15,10 @@ Requires Moodle 5.3 and `mod_vrroom` 2026122100 or later (the `vrroomcharacter` 
 - `brain::script_stands_in()`: whether mod_vrroom may take the scripted `goal` or `effort` from the browser, from the
   server's own record (`vrroomcharacter_ai_conv.fallback`: `aifailed` or `turnlimit`, until the AI has answered the
   student again) or the AI policy status. Over the rate limit `say` answers with a request to wait, not an error.
+- Card keys `language`, `check`, `glitches`, `glitchfirst`, `glitchevery`. Turn columns `signs`, `strategy`, `glitch`.
+  `say` returns an optional `glitch` {kind, text, lang}; the web service `vrroomcharacter_ai_repair` answers one. Counted
+  strategies go to `host::record_strategy()` when mod_vrroom has it, at most `conversation_manager::MAX_STRATEGIES` for a
+  character in an attempt. `host::room_allows()`, when there, keeps a whole activity scripted.
 - Web services `vrroomcharacter_ai_start`, `_say`, `_speak` and `_transcribe`. Each id is bound to the activity whose
   context is checked: the attempt is the caller's own, in progress and in that activity (0: a preview, for
   `mod/vrroom:manage`, kept in the session); the character is an AI character of its scenes.

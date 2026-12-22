@@ -62,7 +62,7 @@ const call = (methodname, args) => new Promise((resolve, reject) => {
 /**
  * The server's turn as the viewer's Turn.
  *
- * @param {Object} turn {text, mood, gesture, point, progress, done ('' | 'goal' | 'effort'), listen}
+ * @param {Object} turn {text, mood, gesture, point, progress, done ('' | 'goal' | 'effort'), listen, glitch?, counted?}
  * @returns {Object} Turn
  */
 const toTurn = (turn) => ({
@@ -73,6 +73,10 @@ const toTurn = (turn) => ({
     progress: Math.max(0, Math.min(1, Number(turn.progress) || 0)),
     done: (turn.done === 'goal' || turn.done === 'effort') ? turn.done : false,
     listen: !!turn.listen,
+    // Shown first in place of the text, until the student asks for a repeat (repair()).
+    glitch: turn.glitch || undefined,
+    // The communication strategy the server counted for the student's line.
+    counted: turn.counted || undefined,
 });
 
 /**
@@ -278,7 +282,7 @@ const recogniseInBrowser = (lang, control) => new Promise((resolve, reject) => {
  * @param {Object} config The brain's launch config (brain::launch_config())
  * @param {Object} context {cmid, attemptid (0 in a teacher's preview), characterid, sceneid, name, preview,
  *     hold? (fn), places? (fn)}
- * @returns {Object} {start, say, close, listen?, speak?}
+ * @returns {Object} {start, say, repair, close, listen?, speak?}
  */
 export const createSource = (config, context) => {
     const speech = config.speech || {};
@@ -345,6 +349,21 @@ export const createSource = (config, context) => {
                 places: placesNow(context),
             });
             return toTurn(turn);
+        },
+
+        /**
+         * The student's answer to a glitch in front of the last line. The AI is not asked: the room has the line and
+         * shows it at once.
+         *
+         * @param {string} text What they said; '' for the room's own button
+         * @returns {Promise<Object>} {repair: whether they asked for a repeat; false when they said something else,
+         *     counted: the communication strategy counted for it, or ''}
+         */
+        repair(text) {
+            return call('vrroomcharacter_ai_repair', {
+                conversationid,
+                text: String(text || '').slice(0, config.maxlength || 1000),
+            }).then((result) => ({repair: !!result.repair, counted: result.counted || ''}));
         },
 
         /**

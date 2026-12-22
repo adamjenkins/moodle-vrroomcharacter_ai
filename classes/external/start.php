@@ -96,6 +96,16 @@ class start extends external_api {
             'progress' => new external_value(PARAM_FLOAT, 'Progress towards the goal, 0..1'),
             'done' => new external_value(PARAM_ALPHA, 'goal or effort when the server closed the conversation, else empty'),
             'listen' => new external_value(PARAM_BOOL, 'Whether the character takes another line'),
+            'glitch' => new external_single_structure([
+                'kind' => new external_value(PARAM_ALPHA, 'garbled, fast, language or static'),
+                'text' => new external_value(PARAM_RAW, 'What to show first in place of the text; plain text, not HTML'),
+                'lang' => new external_value(PARAM_RAW, 'The language of the glitch text, a BCP 47 tag, or empty'),
+            ], 'A glitch to show in front of the text until the student asks for a repeat', VALUE_OPTIONAL),
+            'counted' => new external_value(
+                PARAM_ALPHANUMEXT,
+                'The communication strategy counted for the student\'s line, when one was',
+                VALUE_OPTIONAL
+            ),
         ]);
     }
 }
