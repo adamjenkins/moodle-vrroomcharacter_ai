@@ -50,6 +50,7 @@ class provider implements
             'progress' => 'privacy:metadata:conv:progress',
             'turns' => 'privacy:metadata:conv:turns',
             'attempts' => 'privacy:metadata:conv:attempts',
+            'fallback' => 'privacy:metadata:conv:fallback',
             'timecreated' => 'privacy:metadata:conv:timecreated',
             'timemodified' => 'privacy:metadata:conv:timemodified',
         ], 'privacy:metadata:conv');
@@ -103,6 +104,7 @@ class provider implements
                     'steps' => $conv->steps,
                     'turns' => $conv->turns,
                     'attempts' => $conv->attempts,
+                    'fallback' => $conv->fallback,
                     'timecreated' => transform::datetime($conv->timecreated),
                     'timemodified' => transform::datetime($conv->timemodified),
                     'lines' => $lines,

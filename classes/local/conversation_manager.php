@@ -208,9 +208,19 @@ class conversation_manager {
             'timecreated' => $now,
             'timemodified' => $now,
         ];
-        if ($opening === '') {
-            rate_limiter::check('talk', (int)$USER->id);
-            $result = self::ask($card, [], $conv, $context, (int)$USER->id);
+        if ($opening === '' && !rate_limiter::allows('talk', (int)$USER->id)) {
+            $opening = get_string('onemoment', 'vrroomcharacter_ai');
+        } else if ($opening === '') {
+            try {
+                $result = self::ask($card, [], $conv, $context, (int)$USER->id);
+            } catch (\moodle_exception $e) {
+                if ($attempt) {
+                    $conv->status = self::CLOSED;
+                    $conv->fallback = 'aifailed';
+                    $DB->insert_record(self::CONVS, $conv);
+                }
+                throw $e;
+            }
             $opening = $result['reply'];
             $mood = $result['mood'];
             $gesture = $result['gesture'] ?: 'wave';
@@ -238,7 +248,9 @@ class conversation_manager {
     /**
      * One student turn: the AI's answer in role and its judgement; the server's count and ending.
      *
-     * Nothing is stored when the AI call fails, so the student can say it again.
+     * When the AI call fails, no line is stored, only that the character's script takes over (fell_back()). A student
+     * over the rate limit is asked for a moment's patience and stays with the AI: the script must not be a prize for
+     * sending lines too fast.
      *
      * @param \stdClass $conv The open conversation (updated in place)
      * @param \stdClass|null $attempt The VR room attempt; null in a teacher's preview
@@ -248,7 +260,7 @@ class conversation_manager {
      *     in; -1 when they did not
      * @param array $places The places the browser sent with the turn, {id, name, words}: untrusted (class places)
      * @return array The turn
-     * @throws \moodle_exception error:ended, error:turnlimit, error:emptytext, error:aifailed, error:ratelimit
+     * @throws \moodle_exception error:ended, error:turnlimit, error:emptytext, error:aifailed
      */
     public static function say(
         \stdClass $conv,
@@ -271,13 +283,16 @@ class conversation_manager {
         // The student's lines, not $conv->turns: a turn that was only asking the way is not counted there.
         if (count(array_filter($turns, fn($t) => $t->speaker === 'student')) >= $maxturns) {
             $conv->status = self::CLOSED;
+            $conv->fallback = 'turnlimit';
             $conv->timemodified = time();
             if (!self::is_preview($conv)) {
                 $DB->update_record(self::CONVS, $conv);
             }
             throw new \moodle_exception('error:turnlimit', 'vrroomcharacter_ai');
         }
-        rate_limiter::check('talk', (int)$conv->userid);
+        if (!rate_limiter::allows('talk', (int)$conv->userid)) {
+            return self::turn($conv, get_string('onemoment', 'vrroomcharacter_ai'), 'thinking', '');
+        }
         $vrroom = $DB->get_record('vrroom', ['id' => $conv->vrroomid], 'id, course', MUST_EXIST);
         [, $cm] = get_course_and_cm_from_instance($vrroom->id, 'vrroom', $vrroom->course);
         $context = \context_module::instance($cm->id);
@@ -314,6 +329,11 @@ class conversation_manager {
                 \core\session\manager::write_close();
             }
             $result = self::ask($card, $prompturns, $conv, $context, (int)$conv->userid, $places);
+        } catch (\moodle_exception $e) {
+            if (!$preview) {
+                $DB->set_field(self::CONVS, 'fallback', 'aifailed', ['id' => $conv->id]);
+            }
+            throw $e;
         } finally {
             $lock?->release();
         }
@@ -343,6 +363,7 @@ class conversation_manager {
         if ($ending !== '') {
             $conv->status = $ending;
         }
+        $conv->fallback = null;
         $conv->timemodified = time();
 
         $student = self::line('student', $text, $result['progress'], $result['attempt'], null);
@@ -371,6 +392,28 @@ class conversation_manager {
             }
         }
         return self::turn($conv, $result['reply'], $result['mood'], $result['gesture'], $result['point']);
+    }
+
+    /**
+     * Whether the script has taken over from the AI for a character in an attempt, by the server's own record: its AI
+     * call failed or a conversation ran into the turn limit, and the AI has not answered the student since. A new
+     * conversation alone does not undo it: the script's ending may still be on its way from the browser.
+     *
+     * @param int $attemptid
+     * @param string $characterid
+     * @return bool
+     */
+    public static function fell_back(int $attemptid, string $characterid): bool {
+        global $DB;
+        $last = $DB->get_field_sql(
+            'SELECT MAX(id) FROM {' . self::CONVS . '} WHERE attemptid = ? AND characterid = ? AND fallback IS NOT NULL',
+            [$attemptid, $characterid]
+        );
+        return $last && !$DB->record_exists_sql(
+            'SELECT 1 FROM {' . self::CONVS . '} c JOIN {' . self::TURNS . '} t ON t.convid = c.id
+              WHERE c.attemptid = ? AND c.characterid = ? AND c.id > ? AND t.speaker = ?',
+            [$attemptid, $characterid, $last, 'student']
+        );
     }
 
     /**

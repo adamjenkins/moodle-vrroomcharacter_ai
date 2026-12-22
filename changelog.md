@@ -12,6 +12,9 @@ Requires Moodle 5.3 and `mod_vrroom` 2026122100 or later (the `vrroomcharacter` 
 - `\vrroomcharacter_ai\brain` (extends `\mod_vrroom\local\character\brain`): `validate()` checks the `ai` card,
   `launch_config()` gives the viewer ids, limits, the speech setup and the AI policy state (never the persona, goal or
   opening), `amd_module()` is `vrroomcharacter_ai/source-lazy`, `editor_fields()` describes the card.
+- `brain::script_stands_in()`: whether mod_vrroom may take the scripted `goal` or `effort` from the browser, from the
+  server's own record (`vrroomcharacter_ai_conv.fallback`: `aifailed` or `turnlimit`, until the AI has answered the
+  student again) or the AI policy status. Over the rate limit `say` answers with a request to wait, not an error.
 - Web services `vrroomcharacter_ai_start`, `_say`, `_speak` and `_transcribe`. Each id is bound to the activity whose
   context is checked: the attempt is the caller's own, in progress and in that activity (0: a preview, for
   `mod/vrroom:manage`, kept in the session); the character is an AI character of its scenes.

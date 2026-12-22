@@ -38,6 +38,22 @@ class rate_limiter {
     ];
 
     /**
+     * Records one call, or says that the user has used up the window's budget.
+     *
+     * @param string $service A key of SERVICES
+     * @param int $userid
+     * @return bool
+     */
+    public static function allows(string $service, int $userid): bool {
+        try {
+            self::check($service, $userid);
+            return true;
+        } catch (\moodle_exception $e) {
+            return false;
+        }
+    }
+
+    /**
      * Records one call, or refuses it when the user has used up the window's budget.
      *
      * @param string $service A key of SERVICES

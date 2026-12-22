@@ -11,7 +11,11 @@ First version. Needs Moodle 5.3 and VR room (`mod_vrroom`) 2026122100 or later.
   progress and real attempts. The ending is recorded in the student's VR room attempt, so objectives, grades and
   completion work unchanged.
 - **The scripted dialogue stays the fallback**: no AI provider, AI tools off in the course, the plugin disabled, or
-  a failed call.
+  a failed call. The script's own `goal` ending counts when it stands in for the AI: after a failed call, at the turn
+  limit, or for a student who has not accepted the AI policy. While the AI talks, only the AI's goal counts. A student
+  who sends lines too fast is asked to wait a moment, and stays with the AI.
+- **The list view too**: a student who uses the room's list talks with the AI character there (needs a VR room version
+  that offers it).
 - **Speech**: an OpenAI-style speech server for voices and speech recognition, or the browser's own speech; a consent
   notice before the microphone is first used.
 - **Directions.** Asked where something is, a character answers from the room's own list of places and points at the

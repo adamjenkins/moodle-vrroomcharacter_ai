@@ -17,6 +17,7 @@
 namespace vrroomcharacter_ai\external;
 
 use core_external\external_api;
+use mod_vrroom\local\xapi\iri;
 use vrroomcharacter_ai\local\conversation_manager;
 use vrroomcharacter_ai\local\places;
 
@@ -326,6 +327,103 @@ final class conversation_test extends \advanced_testcase {
     }
 
     /**
+     * Reports the officer's scripted goal as the browser does.
+     *
+     * @param \stdClass $fx
+     * @param \stdClass $attempt
+     * @return bool Whether the server took it
+     */
+    private function script_goal(\stdClass $fx, \stdClass $attempt): bool {
+        global $CFG, $DB, $USER;
+        $json = $DB->get_field('vrroom_scenes', 'scenejson', ['vrroomid' => $fx->vrroom->id], IGNORE_MULTIPLE);
+        $scene = json_decode($json, true)['id'];
+        $statement = \core_xapi\local\statement::create_from_data((object)[
+            'actor' => (object)[
+                'objectType' => 'Agent',
+                'account' => (object)['homePage' => $CFG->wwwroot, 'name' => (string)$USER->id],
+            ],
+            'verb' => (object)['id' => iri::verb_iri('interacted'), 'display' => (object)['en' => 'interacted']],
+            'object' => (object)['objectType' => 'Activity',
+                'id' => iri::for_object((int)$fx->cm->id, 'object', $scene, 'c-officer-goal')],
+            'context' => (object)['extensions' => (object)[
+                iri::EXT_STATEMENT => \core\uuid::generate(),
+                iri::EXT_VOCAB => iri::VOCAB,
+                iri::EXT_CHANNEL => 'builtin-3d',
+                iri::EXT_ATTEMPT => (int)$attempt->id,
+            ]],
+            'timestamp' => date('c'),
+        ]);
+        return \mod_vrroom\xapi\handler::create('mod_vrroom')->process_statements([$statement])[0];
+    }
+
+    /**
+     * When the server saw the AI fail, the script stands in and its goal counts; before that, and once the AI answers
+     * the student again, it does not.
+     *
+     * @return void
+     */
+    public function test_scripted_goal_counts_after_the_ai_failed(): void {
+        $fx = $this->setup_room([self::ai_character(['steps' => 5])]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $this->fake_ai([self::reply(1)]);
+        $started = $this->start($fx, (int)$attempt->id);
+        $this->say($started['conversationid'], 'Hello');
+        $this->assertFalse($this->script_goal($fx, $attempt), 'the AI is talking');
+
+        $this->failing_ai();
+        try {
+            $this->say($started['conversationid'], 'Here is my laptop');
+            $this->fail('Expected error:aifailed');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:aifailed', $e->errorcode);
+        }
+        $this->assertDebuggingCalled();
+        // Opening the character again does not undo it (the ending may be on its way), an answer from the AI does.
+        $this->fake_ai([self::reply(1)]);
+        $again = $this->start($fx, (int)$attempt->id);
+        $this->assertTrue($this->script_goal($fx, $attempt), 'the script took over');
+        $this->assertSame(1, $this->endings($attempt, 'goal'));
+        $this->say($again['conversationid'], 'Hello again');
+        $this->assertFalse($this->script_goal($fx, $attempt), 'the AI answers again');
+        $this->assertSame(1, $this->endings($attempt, 'goal'));
+    }
+
+    /**
+     * The script stands in too when the AI could not even greet the student, at the turn limit, and for a student who
+     * has not accepted the AI policy; another student's failure does not count.
+     *
+     * @return void
+     */
+    public function test_scripted_goal_counts_without_the_ai(): void {
+        // No opening line anywhere: the AI greets.
+        $character = self::ai_character(['steps' => 5]);
+        $character['dialogue']['lines']['hello']['text'] = '';
+        $fx = $this->setup_room([$character]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $this->failing_ai();
+        try {
+            $this->start($fx, (int)$attempt->id);
+            $this->fail('Expected error:aifailed');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:aifailed', $e->errorcode);
+        }
+        $this->assertDebuggingCalled();
+
+        // Another student, who has not accepted the policy, then accepts it: the first one's failure is not theirs.
+        $student2 = $this->getDataGenerator()->create_and_enrol($fx->course, 'student');
+        $this->setUser($student2);
+        $attempt2 = $this->attempt($fx, $student2);
+        $this->assertTrue($this->script_goal($fx, $attempt2), 'policy not accepted');
+        \core_ai\manager::user_policy_accepted((int)$student2->id, $fx->context->id);
+        $this->assertFalse($this->script_goal($fx, $attempt2), 'policy accepted, the AI has not failed them');
+
+        $this->setUser($fx->student);
+        $this->assertTrue($this->script_goal($fx, $attempt), 'the AI could not greet them');
+    }
+
+    /**
      * The per-conversation turn limit and the per-user rate limit.
      *
      * @return void
@@ -345,8 +443,21 @@ final class conversation_test extends \advanced_testcase {
         } catch (\moodle_exception $e) {
             $this->assertSame('error:turnlimit', $e->errorcode);
         }
+        $this->assertTrue($this->script_goal($fx, $attempt), 'the script took over at the turn limit');
 
+        // Over the rate limit the student stays with the AI: asked to wait, nothing stored, and the script's goal is not
+        // opened by sending lines too fast.
+        global $DB;
+        $fast = $this->start($fx, (int)$attempt->id);
+        $this->say($fast['conversationid'], 'Now the AI answers again.');
         set_config('ratetalk', 1, 'vrroomcharacter_ai');
+        $lines = $DB->count_records('vrroomcharacter_ai_turn');
+        $turn = $this->say($fast['conversationid'], 'Four');
+        $this->assertSame(get_string('onemoment', 'vrroomcharacter_ai'), $turn['text']);
+        $this->assertTrue($turn['listen']);
+        $this->assertSame($lines, $DB->count_records('vrroomcharacter_ai_turn'));
+        $this->assertFalse($this->script_goal($fx, $attempt));
+
         $now = time();
         \vrroomcharacter_ai\local\rate_limiter::check('talk', 99, $now);
         $this->expectException(\moodle_exception::class);
