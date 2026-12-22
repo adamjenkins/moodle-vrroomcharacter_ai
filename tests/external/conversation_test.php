@@ -587,4 +587,24 @@ final class conversation_test extends \advanced_testcase {
         $turn = $this->say($id, 'Can I have a latte, please?', -1, $places);
         $this->assertEqualsWithDelta(0.2, $turn['progress'], 0.001);
     }
+
+    /**
+     * An order that comes with a needless point: the point does not fit and is dropped, and the progress stays.
+     *
+     * @return void
+     */
+    public function test_order_with_a_needless_point_keeps_its_progress(): void {
+        $fx = $this->setup_room([self::ai_character(['steps' => 5])]);
+        $this->fake_ai([['wayto' => 'latte', 'found' => 'p1', 'reply' => 'Of course! That will be three pounds.',
+            'point' => 'p1', 'progress' => 1, 'attempt' => true]]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $this->allow_places(['c-cook']);
+        $id = $this->start($fx, (int)$attempt->id)['conversationid'];
+        $turn = $this->say($id, 'Can I have a latte, please?', -1, [
+            ['id' => 'c-cook', 'name' => 'Cook', 'words' => 'just behind you'],
+        ]);
+        $this->assertSame(['', ''], [$turn['point'], $turn['gesture']]);
+        $this->assertEqualsWithDelta(0.2, $turn['progress'], 0.001);
+    }
 }

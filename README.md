@@ -80,6 +80,16 @@ In the room editor's character panel (drawn by mod_vrroom), stored on the charac
 
 The persona and the goal never reach the browser: the student would read the answer key.
 
+### Directions, and their limits
+
+A character that gives directions (a VR room setting of the character) answers "Where is …?" from the room's own list of
+places and from its role, and points at the place. A role that says where things are should match the room.
+
+- A small model now and then makes up a place that the room does not have, most often a toilet, in spite of its
+  instructions (seen with `gemma3:12b`). If students are likely to ask for one, say in the character's role where it is, or
+  that there is none.
+- It may give the right words without pointing. It points only at a place that the student or its answer speaks of.
+
 ## Teachers
 
 *AI conversations* in the activity's navigation lists every conversation (sortable by student, character, status,

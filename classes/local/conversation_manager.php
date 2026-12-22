@@ -327,7 +327,7 @@ class conversation_manager {
             // Asking the way never takes progress away.
             $result['progress'] = max(0, $result['progress']);
         }
-        if ($result['toldway']) {
+        if ($result['roleway'] || $result['point'] !== '') {
             // And being told it gives none, whatever the model says (gemma3:12b gave progress for it: the café's goal was
             // reached by asking for the terrace), unless the goal names what the student asked for.
             $name = array_column($places, 'name', 'id')[$result['point']] ?? $result['wayto'];
@@ -524,7 +524,7 @@ class conversation_manager {
      * @param \context $context
      * @param int $userid
      * @param array[] $places The places the character may point at (places::for_prompt())
-     * @return array {reply, mood, gesture, point, wayto, askedway, toldway, progress, attempt}
+     * @return array {reply, mood, gesture, point, wayto, askedway, roleway, progress, attempt}
      */
     private static function ask(
         array $card,

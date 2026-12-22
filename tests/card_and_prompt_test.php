@@ -128,7 +128,7 @@ final class card_and_prompt_test extends \advanced_testcase {
             . "\"progress\":7,\"attempt\":true}\n" . $fence);
         $this->assertSame(
             ['reply' => 'Next please', 'mood' => 'happy', 'gesture' => '', 'point' => '', 'wayto' => '',
-                'askedway' => false, 'toldway' => false, 'progress' => 1, 'attempt' => true],
+                'askedway' => false, 'roleway' => false, 'progress' => 1, 'attempt' => true],
             $r
         );
         $r = $parser->parse('Sure! {"reply":"Go on.","progress":-3,"attempt":"no"} Hope that helps');
@@ -161,12 +161,12 @@ final class card_and_prompt_test extends \advanced_testcase {
             $this->assertSame(['', ''], [$r['point'], $r['gesture']], json_encode($id));
         }
         $this->assertSame('', $parser->parse('Not JSON at all', ['door-cafe'])['point']);
-        // Whether the student asked the way, and whether the character knew it: [wayto, found] => [asked, told].
+        // Whether the student asked the way, and whether the character's role told it: [wayto, found] => [asked, role].
         $cases = [['the toilet', 'unknown', true, false], ['', 'unknown', true, false], ['the museum', 'role', true, true],
             ['', 'Role', true, true], ['a latte', '', true, false], ['a latte', 'latte', true, false], ['', '', false, false]];
         foreach ($cases as [$wayto, $found, $asked, $told]) {
             $r = $parser->parse(json_encode(['wayto' => $wayto, 'found' => $found, 'reply' => 'Hm.']));
-            $this->assertSame([$asked, $told], [$r['askedway'], $r['toldway']], "$wayto/$found");
+            $this->assertSame([$asked, $told], [$r['askedway'], $r['roleway']], "$wayto/$found");
         }
     }
 

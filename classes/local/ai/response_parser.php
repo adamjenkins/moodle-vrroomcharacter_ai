@@ -35,9 +35,9 @@ class response_parser {
      * @param string[] $placeids The ids of the places listed in this turn's prompt, in its order (their codes are p1,
      *     p2...): the only ones it may point at
      * @return array {reply: string, mood: string, gesture: string, point: string, wayto: string, askedway: bool,
-     *     toldway: bool, progress: int, attempt: bool}. The gesture is "point" when there is a point, and only then.
-     *     wayto: what the student's turn asked where to find, else ''; askedway: whether it asked that; toldway: whether
-     *     the character told it, from the list or from its role (an empty or odd "found" says nothing).
+     *     roleway: bool, progress: int, attempt: bool}. The gesture is "point" when there is a point, and only then.
+     *     wayto: what the student's turn asked where to find, else ''; askedway: whether it asked that; roleway: whether
+     *     the character's role told it (an empty or odd "found" says nothing).
      */
     public function parse(string $text, array $placeids = []): array {
         $text = trim($text);
@@ -73,7 +73,7 @@ class response_parser {
             'point' => $point,
             'wayto' => $wayto,
             'askedway' => $asked,
-            'toldway' => $point !== '' || $found === 'role',
+            'roleway' => $found === 'role',
             'progress' => max(-1, min(1, $progress)),
             'attempt' => $attempt === true || $attempt === 1 || $attempt === 'true',
         ];
@@ -125,6 +125,6 @@ class response_parser {
     private function fallback(string $text): array {
         return ['reply' => $this->clean_for_speech($text), 'mood' => 'neutral', 'gesture' => '', 'point' => '',
             'wayto' => '',
-            'askedway' => false, 'toldway' => false, 'progress' => 0, 'attempt' => false];
+            'askedway' => false, 'roleway' => false, 'progress' => 0, 'attempt' => false];
     }
 }
