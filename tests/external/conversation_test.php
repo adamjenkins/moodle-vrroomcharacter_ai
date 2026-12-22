@@ -569,6 +569,52 @@ final class conversation_test extends \advanced_testcase {
     }
 
     /**
+     * A talk the student closed before its end goes on where it was: its progress stands, the character says where they
+     * were, and that line comes only once however often it is opened. It starts afresh after some hours, at another point of
+     * the story, after the AI failed in it, and once it has ended.
+     *
+     * @return void
+     */
+    public function test_closed_talk_goes_on(): void {
+        global $DB;
+        $character = self::ai_character(['steps' => 3]);
+        $character['dialogue']['start'] = [['when' => ['objective' => 'talk'], 'line' => 'again'], ['line' => 'hello']];
+        $character['dialogue']['lines']['again'] = ['text' => 'You again?'];
+        $fx = $this->setup_room([$character]);
+        $this->fake_ai([self::reply(1, true, 'And the liquids?')]);
+        $this->setUser($fx->student);
+        $attempt = (int)$this->attempt($fx)->id;
+        $open = fn(string $line = 'hello') => start::execute((int)$fx->cm->id, $attempt, 'c-officer', $line);
+
+        $first = $open();
+        $this->say($first['conversationid'], 'Here is my laptop.');
+        $back = $open();
+        $this->assertSame($first['conversationid'], $back['conversationid']);
+        $this->assertSame(get_string('welcomeback', 'vrroomcharacter_ai', 'And the liquids?'), $back['turn']['text']);
+        $this->assertEqualsWithDelta(1 / 3, $back['turn']['progress'], 0.001);
+        $this->assertSame($back, $open(), 'the same line, not one on top of it');
+        $this->assertEqualsWithDelta(2 / 3, $this->say($first['conversationid'], 'In the bag.')['progress'], 0.001);
+
+        // The story has moved on: another opening, a talk of its own.
+        $second = $open('again');
+        $this->assertNotSame($first['conversationid'], $second['conversationid']);
+        $this->assertSame('You again?', $second['turn']['text']);
+        $this->assertEqualsWithDelta(0, $second['turn']['progress'], 0.001);
+        $this->say($second['conversationid'], 'Yes, me.');
+
+        // Another day.
+        $longago = time() - conversation_manager::RESUME_WITHIN - 1;
+        $DB->set_field('vrroomcharacter_ai_conv', 'timemodified', $longago, ['id' => $second['conversationid']]);
+        $third = $open('again');
+        $this->assertSame('You again?', $third['turn']['text']);
+        $this->say($third['conversationid'], 'Yes, me.');
+
+        // The AI failed in it: the next talk is a new one.
+        $DB->set_field('vrroomcharacter_ai_conv', 'fallback', 'aifailed', ['id' => $third['conversationid']]);
+        $this->assertSame('You again?', $open('again')['turn']['text']);
+    }
+
+    /**
      * In a room whose teacher keeps the characters scripted, nobody can start or go on with a conversation.
      *
      * @return void

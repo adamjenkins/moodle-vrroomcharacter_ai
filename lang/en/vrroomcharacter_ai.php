@@ -168,3 +168,4 @@ $string['voicekind_female'] = 'Female';
 $string['voicekind_male'] = 'Male';
 $string['voicemale'] = 'Default male voice';
 $string['voicemale_desc'] = 'The voice of characters whose card says "Male". On Ollama: male. On other servers the name of a voice, e.g. onyx or am_michael. Empty: the default voice above.';
+$string['welcomeback'] = 'You are back! I was saying: {$a}';

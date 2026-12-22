@@ -46,8 +46,14 @@ class conversation_manager {
     /** Ended without an ending: replaced by a new conversation, or at the turn limit. */
     const CLOSED = 'closed';
 
+    /** Stored as the mood of the line with which a character goes on with a closed talk. */
+    const BACK = 'back';
+
     /** Longest student turn, in characters. */
     const MAX_TEXT = 1000;
+
+    /** Seconds after its last line for which a closed talk may be gone on with. */
+    const RESUME_WITHIN = 12 * HOURSECS;
 
     /** Most communication strategies counted with one character in an attempt. */
     const MAX_STRATEGIES = 5;
@@ -180,8 +186,9 @@ class conversation_manager {
     }
 
     /**
-     * Starts a fresh conversation (an earlier open one with the same character in the attempt is closed) and gives
-     * its opening line: the script's opening for the story as it stands when that is one by condition, else the card's
+     * Goes on with the student's open conversation with the character, when they closed it a while ago at the same point of
+     * the story (resume()); else starts a fresh one (an earlier open one in the attempt is closed) and gives its opening
+     * line: the script's opening for the story as it stands when that is one by condition, else the card's
      * opening, else the scripted dialogue's first line, else a greeting by the AI.
      *
      * @param \cm_info $cm
@@ -201,8 +208,13 @@ class conversation_manager {
         global $DB, $USER;
         $context = \context_module::instance($cm->id);
         $now = time();
+        $conditional = character_settings::opening_by_condition($character, $line);
+        $earlier = $attempt ? self::resume($attempt, $card, $conditional === '' ? null : $line) : null;
+        if ($earlier) {
+            return $earlier;
+        }
 
-        $opening = character_settings::opening_by_condition($character, $line)
+        $opening = $conditional
             ?: ($card['opening'] !== '' ? $card['opening'] : character_settings::scripted_opening($character));
         $opening = $opening === '' ? '' : self::plain($opening, $context);
         $mood = 'neutral';
@@ -213,6 +225,7 @@ class conversation_manager {
             'userid' => (int)$USER->id,
             'characterid' => (string)$card['id'],
             'status' => self::OPEN,
+            'opening' => $conditional === '' ? null : $line,
             'progress' => 0,
             'steps' => (int)$card['steps'],
             'turns' => 0,
@@ -255,6 +268,48 @@ class conversation_manager {
         $transaction->allow_commit();
 
         return [$conv, self::turn($conv, $opening, $mood, $gesture)];
+    }
+
+    /**
+     * Goes on with a conversation the student closed before its end: walked away, or was called away. The character says in
+     * a line of the server's own where they were, and progress stands. Not after RESUME_WITHIN, nor once the script opens
+     * with another line (the story has moved on), nor with one the AI failed in, that reached the turn limit, or in which
+     * the student had said nothing yet.
+     *
+     * @param \stdClass $attempt
+     * @param array $card
+     * @param string|null $opening The line the script opens with now, when by condition
+     * @return array|null [conversation, turn], or null to start afresh
+     */
+    private static function resume(\stdClass $attempt, array $card, ?string $opening): ?array {
+        global $DB;
+        $convs = $DB->get_records(
+            self::CONVS,
+            ['attemptid' => $attempt->id, 'characterid' => $card['id'], 'status' => self::OPEN],
+            'id DESC',
+            '*',
+            0,
+            1
+        );
+        $conv = reset($convs);
+        if (
+            !$conv || $conv->opening !== $opening || $conv->fallback !== null
+                || (int)$conv->timemodified < time() - self::RESUME_WITHIN
+        ) {
+            return null;
+        }
+        $lines = self::turns($conv);
+        $said = count(array_filter($lines, fn($line) => $line->speaker === 'student'));
+        $last = end($lines) ?: null;
+        if (!$said || !$last || $said >= (int)(get_config('vrroomcharacter_ai', 'maxturns') ?: 40)) {
+            return null;
+        }
+        // Closed again before saying anything: the same line, not one on top of it.
+        $text = $last->mood === self::BACK ? $last->text : self::own_words('welcomeback', $card, $last->text);
+        if ($last->mood !== self::BACK) {
+            $DB->insert_record(self::TURNS, self::line('character', $text, null, null, self::BACK) + ['convid' => $conv->id]);
+        }
+        return [$conv, self::turn($conv, $text, 'neutral', 'wave')];
     }
 
     /**
@@ -618,13 +673,14 @@ class conversation_manager {
      *
      * @param string $identifier
      * @param array $card
+     * @param string|null $a
      * @return string
      */
-    private static function own_words(string $identifier, array $card): string {
+    private static function own_words(string $identifier, array $card, ?string $a = null): string {
         $language = $card['language'] ?? '';
         return $language !== '' && get_string_manager()->translation_exists($language, false)
-            ? (new \lang_string($identifier, 'vrroomcharacter_ai'))->out($language)
-            : get_string($identifier, 'vrroomcharacter_ai');
+            ? (new \lang_string($identifier, 'vrroomcharacter_ai', $a))->out($language)
+            : get_string($identifier, 'vrroomcharacter_ai', $a);
     }
 
     /**

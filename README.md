@@ -90,6 +90,11 @@ In the room editor's character panel (drawn by mod_vrroom), stored on the charac
 
 The persona and the goal never reach the browser: the student would read the answer key.
 
+### A talk that was broken off
+
+A student who closes a talk before its end can come back to it: the character says where they were ("You are back! I was
+saying: ..."), and the progress stands. After twelve hours, or once the script opens with another line, it starts afresh.
+
 ### Different openings as the story goes on
 
 A script may open with another line once a task is done. The AI then opens with that line too. And when the opening that

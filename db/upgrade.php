@@ -59,5 +59,15 @@ function xmldb_vrroomcharacter_ai_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122201, 'vrroomcharacter', 'ai');
     }
 
+    if ($oldversion < 2026122300) {
+        // The opening a conversation belongs to, so that a closed one goes on only at the same point of the story.
+        $table = new xmldb_table('vrroomcharacter_ai_conv');
+        $field = new xmldb_field('opening', XMLDB_TYPE_CHAR, '64', null, null, null, null, 'fallback');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_plugin_savepoint(true, 2026122300, 'vrroomcharacter', 'ai');
+    }
+
     return true;
 }

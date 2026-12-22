@@ -18,6 +18,7 @@ First version. Needs Moodle 5.3 and VR room (`mod_vrroom`) 2026122100 or later.
   that offers it).
 - **Speech**: an OpenAI-style speech server for voices and speech recognition, or the browser's own speech; a consent
   notice before the microphone is first used.
+- **A talk goes on where it was** when a student closes it before its end and comes back within twelve hours.
 - **The language a character speaks** can be set on its card, for students who use Moodle in another language than the one
   they practise.
 - **Checks understanding.** When a student seems lost, the character asks whether they understood and says it again more

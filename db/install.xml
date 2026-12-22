@@ -17,6 +17,7 @@
         <FIELD NAME="turns" TYPE="int" LENGTH="6" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Student turns taken."/>
         <FIELD NAME="attempts" TYPE="int" LENGTH="6" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Student turns the AI judged real attempts at the task."/>
         <FIELD NAME="fallback" TYPE="char" LENGTH="20" NOTNULL="false" SEQUENCE="false" COMMENT="Why the character's script took over from the AI (aifailed, turnlimit); null while the AI talks."/>
+        <FIELD NAME="opening" TYPE="char" LENGTH="64" NOTNULL="false" SEQUENCE="false" COMMENT="The line of the script the character opened with, when it opens by condition; null for its usual opening. A closed talk goes on only at the same opening."/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>
