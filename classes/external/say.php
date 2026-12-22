@@ -18,6 +18,7 @@ namespace vrroomcharacter_ai\external;
 
 use core_external\external_api;
 use core_external\external_function_parameters;
+use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
 use vrroomcharacter_ai\local\conversation_manager;
@@ -48,6 +49,22 @@ class say extends external_api {
                 VALUE_DEFAULT,
                 -1
             ),
+            // Raw, then cleaned and cut by local\places: a room name with an odd character must not refuse the turn.
+            'places' => new external_multiple_structure(
+                new external_single_structure([
+                    'id' => new external_value(PARAM_RAW, 'The id of a zone, a thing or a character of the scene'),
+                    'name' => new external_value(PARAM_RAW, 'Its name, at most 60 characters used'),
+                    'words' => new external_value(
+                        PARAM_RAW,
+                        'Where it is from where the student stands, at most 120 characters used',
+                        VALUE_DEFAULT,
+                        ''
+                    ),
+                ]),
+                'The places the character may give directions to in this turn, most useful first; the first 40 are read',
+                VALUE_DEFAULT,
+                []
+            ),
         ]);
     }
 
@@ -57,12 +74,18 @@ class say extends external_api {
      * @param int $conversationid
      * @param string $text
      * @param int $interrupted
+     * @param array $places
      * @return array
      */
-    public static function execute(int $conversationid, string $text, int $interrupted = -1): array {
-        ['conversationid' => $conversationid, 'text' => $text, 'interrupted' => $interrupted] = self::validate_parameters(
+    public static function execute(int $conversationid, string $text, int $interrupted = -1, array $places = []): array {
+        [
+            'conversationid' => $conversationid,
+            'text' => $text,
+            'interrupted' => $interrupted,
+            'places' => $places,
+        ] = self::validate_parameters(
             self::execute_parameters(),
-            compact('conversationid', 'text', 'interrupted')
+            compact('conversationid', 'text', 'interrupted', 'places')
         );
         if (\core_text::strlen($text) > conversation_manager::MAX_TEXT) {
             throw new \invalid_parameter_exception('text');
@@ -70,7 +93,7 @@ class say extends external_api {
         [$conv, $cm, $context] = conversation_manager::own_conversation($conversationid);
         self::validate_context($context);
         [$attempt, , $card] = conversation_manager::require_can_continue($conv, $cm);
-        return conversation_manager::say($conv, $attempt, $card, $text, $interrupted);
+        return conversation_manager::say($conv, $attempt, $card, $text, $interrupted, $places);
     }
 
     /**

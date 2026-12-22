@@ -18,6 +18,7 @@ namespace vrroomcharacter_ai\external;
 
 use core_external\external_api;
 use vrroomcharacter_ai\local\conversation_manager;
+use vrroomcharacter_ai\local\places;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -35,6 +36,7 @@ require_once($CFG->dirroot . '/mod/vrroom/character/ai/tests/classes/fixtures_tr
 #[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\external\start::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\external\say::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\local\conversation_manager::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\local\places::class)]
 final class conversation_test extends \advanced_testcase {
     use \vrroomcharacter_ai\fixtures_trait;
 
@@ -65,10 +67,46 @@ final class conversation_test extends \advanced_testcase {
      * @param int $convid
      * @param string $text
      * @param int $interrupted
+     * @param array $places
      * @return array
      */
-    private function say(int $convid, string $text, int $interrupted = -1): array {
-        return external_api::clean_returnvalue(say::execute_returns(), say::execute($convid, $text, $interrupted));
+    private function say(int $convid, string $text, int $interrupted = -1, array $places = []): array {
+        return external_api::clean_returnvalue(
+            say::execute_returns(),
+            say::execute($convid, $text, $interrupted, $places)
+        );
+    }
+
+    /**
+     * Makes mod_vrroom's answer to "which ids may this character point at" the given one.
+     *
+     * @param string[] $ids
+     * @return places The stand-in; its $asked holds each call's [cm id, character id, attempt id or null]
+     */
+    private function allow_places(array $ids): places {
+        $stub = new class ($ids) extends places {
+            /** @var array[] */
+            public array $asked = [];
+
+            /**
+             * Constructor.
+             *
+             * @param string[] $ids
+             */
+            public function __construct(
+                /** @var string[] The ids allowed. */
+                private array $ids
+            ) {
+            }
+
+            #[\Override]
+            public function allowed_ids(\cm_info $cm, string $characterid, ?\stdClass $attempt): array {
+                $this->asked[] = [(int)$cm->id, $characterid, $attempt ? (int)$attempt->id : null];
+                return $this->ids;
+            }
+        };
+        \core\di::set(places::class, $stub);
+        return $stub;
     }
 
     /**
@@ -429,5 +467,77 @@ final class conversation_test extends \advanced_testcase {
         $this->say($started['conversationid'], 'Hello');
         $this->assertEquals(38, $seen);
         $this->assertSame($before, \core\di::get(\core\http_client::class));
+    }
+
+    /**
+     * Asked the way, the character points at a place of the turn's list; an id mod_vrroom leaves out (an unfinished
+     * find-it task's target) never reaches the prompt and never comes back, and nothing about places is stored.
+     *
+     * @return void
+     */
+    public function test_directions(): void {
+        global $DB;
+        $fx = $this->setup_room();
+        $asked = ['reply' => 'It is behind you.', 'mood' => 'happy', 'gesture' => '', 'progress' => 0, 'attempt' => false];
+        $this->fake_ai([['point' => 'z-cafe'] + $asked, ['point' => 't-key', 'gesture' => 'point'] + $asked, $asked]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $stub = $this->allow_places(['z-cafe', 'c-cook']);
+        $started = $this->start($fx, (int)$attempt->id);
+        $this->assertSame('', $started['turn']['point']);
+        $places = [
+            ['id' => 'z-cafe', 'name' => 'Corner Café', 'words' => 'behind you'],
+            ['id' => 't-key', 'name' => 'The lost key', 'words' => 'under the bench'],
+        ];
+
+        $turn = $this->say($started['conversationid'], 'Where is the café?', -1, $places);
+        $this->assertSame(['z-cafe', 'point'], [$turn['point'], $turn['gesture']]);
+        $this->assertSame([[(int)$fx->cm->id, 'c-officer', (int)$attempt->id]], $stub->asked);
+        $this->assertStringContainsString('z-cafe | Corner Café | behind you', $this->prompts[0]);
+
+        $turn = $this->say($started['conversationid'], 'Where is the lost one?', -1, $places);
+        $this->assertSame(['', ''], [$turn['point'], $turn['gesture']]);
+        foreach ($this->prompts as $prompt) {
+            $this->assertStringNotContainsString('t-key', $prompt);
+            $this->assertStringNotContainsString('under the bench', $prompt);
+        }
+
+        // No places sent (an older viewer): the turn works, and there is no list.
+        $turn = $this->say($started['conversationid'], 'Thanks.');
+        $this->assertSame('', $turn['point']);
+        $this->assertStringNotContainsString('PLACES YOU KNOW', $this->prompts[2]);
+        $stored = json_encode($DB->get_records('vrroomcharacter_ai_turn', ['convid' => $started['conversationid']]));
+        $this->assertStringNotContainsString('z-cafe', $stored);
+        $this->assertStringNotContainsString('Corner', $stored);
+    }
+
+    /**
+     * Asking the way counts neither for nor against the goal: no progress is lost, the effort count stands still, and
+     * the turn limit still sees every line.
+     *
+     * @return void
+     */
+    public function test_directions_do_not_count(): void {
+        global $DB;
+        $fx = $this->setup_room([self::ai_character(['steps' => 5, 'effort' => 2])]);
+        set_config('maxturns', 3, 'vrroomcharacter_ai');
+        $way = ['reply' => 'Over there.', 'gesture' => '', 'point' => 'z-cafe', 'progress' => -1, 'attempt' => false];
+        $this->fake_ai([self::reply(1), $way]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $this->allow_places(['z-cafe']);
+        $places = [['id' => 'z-cafe', 'name' => 'Café', 'words' => 'on your left']];
+        $id = $this->start($fx, (int)$attempt->id)['conversationid'];
+        $this->say($id, 'Here is my laptop.', -1, $places);
+        foreach (['Where is the café?', 'Where?'] as $text) {
+            $turn = $this->say($id, $text, -1, $places);
+            $this->assertEqualsWithDelta(0.2, $turn['progress'], 0.001);
+            $this->assertSame('', $turn['done']);
+        }
+        $conv = $DB->get_record('vrroomcharacter_ai_conv', ['id' => $id], '*', MUST_EXIST);
+        $this->assertEquals([1, 1, 1], [$conv->progress, $conv->turns, $conv->attempts]);
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage(get_string('error:turnlimit', 'vrroomcharacter_ai'));
+        $this->say($id, 'Where?', -1, $places);
     }
 }

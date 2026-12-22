@@ -246,10 +246,18 @@ class conversation_manager {
      * @param string $text What the student said
      * @param int $interrupted How many characters of the character's last line had been spoken when the student cut
      *     in; -1 when they did not
+     * @param array $places The places the browser sent with the turn, {id, name, words}: untrusted (class places)
      * @return array The turn
      * @throws \moodle_exception error:ended, error:turnlimit, error:emptytext, error:aifailed, error:ratelimit
      */
-    public static function say(\stdClass $conv, ?\stdClass $attempt, array $card, string $text, int $interrupted = -1): array {
+    public static function say(
+        \stdClass $conv,
+        ?\stdClass $attempt,
+        array $card,
+        string $text,
+        int $interrupted = -1,
+        array $places = []
+    ): array {
         global $DB;
         if ($conv->status !== self::OPEN) {
             throw new \moodle_exception('error:ended', 'vrroomcharacter_ai');
@@ -259,7 +267,9 @@ class conversation_manager {
             throw new \moodle_exception('error:emptytext', 'vrroomcharacter_ai');
         }
         $maxturns = (int)(get_config('vrroomcharacter_ai', 'maxturns') ?: 40);
-        if ((int)$conv->turns >= $maxturns) {
+        $turns = self::turns($conv);
+        // The student's lines, not $conv->turns: a turn that was only asking the way is not counted there.
+        if (count(array_filter($turns, fn($t) => $t->speaker === 'student')) >= $maxturns) {
             $conv->status = self::CLOSED;
             $conv->timemodified = time();
             if (!self::is_preview($conv)) {
@@ -268,15 +278,14 @@ class conversation_manager {
             throw new \moodle_exception('error:turnlimit', 'vrroomcharacter_ai');
         }
         rate_limiter::check('talk', (int)$conv->userid);
-        $context = \context_module::instance(get_coursemodule_from_instance(
-            'vrroom',
-            $conv->vrroomid,
-            0,
-            false,
-            MUST_EXIST
-        )->id);
+        $vrroom = $DB->get_record('vrroom', ['id' => $conv->vrroomid], 'id, course', MUST_EXIST);
+        [, $cm] = get_course_and_cm_from_instance($vrroom->id, 'vrroom', $vrroom->course);
+        $context = \context_module::instance($cm->id);
+        if ($places) {
+            $finder = \core\di::get(places::class);
+            $places = $finder->for_prompt($places, $finder->allowed_ids($cm, (string)$conv->characterid, $attempt), $text);
+        }
 
-        $turns = self::turns($conv);
         $last = end($turns) ?: null;
         $cut = null;
         if (
@@ -304,14 +313,21 @@ class conversation_manager {
                 // would wait for it before reaching the check above. A preview keeps its session: it is stored there.
                 \core\session\manager::write_close();
             }
-            $result = self::ask($card, $prompturns, $conv, $context, (int)$conv->userid);
+            $result = self::ask($card, $prompturns, $conv, $context, (int)$conv->userid, $places);
         } finally {
             $lock?->release();
         }
 
+        if ($result['point'] !== '') {
+            // Being shown the way never counts against the student.
+            $result['progress'] = max(0, $result['progress']);
+        }
         $conv->progress = max(0, (int)$conv->progress + $result['progress']);
-        $conv->turns = (int)$conv->turns + 1;
-        $conv->attempts = (int)$conv->attempts + ($result['attempt'] ? 1 : 0);
+        if ($result['point'] === '' || $result['progress'] > 0) {
+            // A turn that was only asking the way is left out of the effort count: neither a try nor a wasted turn.
+            $conv->turns = (int)$conv->turns + 1;
+            $conv->attempts = (int)$conv->attempts + ($result['attempt'] ? 1 : 0);
+        }
         $ending = self::ending($conv, $card);
         if ($ending !== '') {
             $conv->status = $ending;
@@ -325,7 +341,7 @@ class conversation_manager {
                 $last->spokenchars = $cut;
             }
             self::preview_store($conv, array_merge($turns, [(object)$student, (object)$reply]));
-            return self::turn($conv, $result['reply'], $result['mood'], $result['gesture']);
+            return self::turn($conv, $result['reply'], $result['mood'], $result['gesture'], $result['point']);
         }
 
         $transaction = $DB->start_delegated_transaction();
@@ -343,7 +359,7 @@ class conversation_manager {
                 self::record_ending($attempt, (string)$conv->characterid, self::GOAL);
             }
         }
-        return self::turn($conv, $result['reply'], $result['mood'], $result['gesture']);
+        return self::turn($conv, $result['reply'], $result['mood'], $result['gesture'], $result['point']);
     }
 
     /**
@@ -496,12 +512,21 @@ class conversation_manager {
      * @param \stdClass $conv
      * @param \context $context
      * @param int $userid
-     * @return array {reply, mood, gesture, progress, attempt}
+     * @param array[] $places The places the character may point at (places::for_prompt())
+     * @return array {reply, mood, gesture, point, progress, attempt}
      */
-    private static function ask(array $card, array $turns, \stdClass $conv, \context $context, int $userid): array {
+    private static function ask(
+        array $card,
+        array $turns,
+        \stdClass $conv,
+        \context $context,
+        int $userid,
+        array $places = []
+    ): array {
         [, $language] = self::language();
-        $prompt = (new prompt_builder())->build($card, $turns, $conv, $language);
-        return (new response_parser())->parse(ai_client::generate($prompt, $context, $userid));
+        $prompt = (new prompt_builder())->build($card, $turns, $conv, $language, $places);
+        $reply = ai_client::generate($prompt, $context, $userid);
+        return (new response_parser())->parse($reply, array_column($places, 'id'));
     }
 
     /**
@@ -582,21 +607,23 @@ class conversation_manager {
     }
 
     /**
-     * A turn for the viewer (DESIGN.md "Viewer": {text, gesture?, mood?, progress 0..1, done, listen}). `done` is ''
+     * A turn for the viewer (DESIGN.md "Viewer": {text, gesture?, point?, mood?, progress 0..1, done, listen}). `done` is ''
      * while the conversation goes on (the AMD source turns it into false).
      *
      * @param \stdClass $conv
      * @param string $text
      * @param string $mood
      * @param string $gesture
+     * @param string $point The id of the place it points at, with the gesture "point"
      * @return array
      */
-    private static function turn(\stdClass $conv, string $text, string $mood, string $gesture): array {
+    private static function turn(\stdClass $conv, string $text, string $mood, string $gesture, string $point = ''): array {
         $done = in_array($conv->status, [self::GOAL, self::EFFORT], true) ? $conv->status : '';
         return [
             'text' => $text,
             'mood' => $mood,
             'gesture' => $gesture,
+            'point' => $point,
             'progress' => round(min(1, max(0, (int)$conv->progress / max(1, (int)$conv->steps))), 3),
             'done' => $done,
             'listen' => $conv->status === self::OPEN,

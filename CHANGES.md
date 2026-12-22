@@ -14,6 +14,9 @@ First version. Needs Moodle 5.3 and VR room (`mod_vrroom`) 2026122100 or later.
   a failed call.
 - **Speech**: an OpenAI-style speech server for voices and speech recognition, or the browser's own speech; a consent
   notice before the microphone is first used.
+- **Directions.** Asked where something is, a character answers from the room's own list of places and points at the
+  right one; it says so when it doesn't know. Asking the way doesn't count for or against the goal. Needs a VR room
+  version that gives the list.
 - **Teachers**: a sortable list of AI conversations with each transcript; previews talk to the characters without
   recording anything.
 - Backup and restore with user data, privacy export and deletion through mod_vrroom, per-user rate limits.

@@ -17,7 +17,7 @@
 namespace vrroomcharacter_ai\local\ai;
 
 /**
- * Reads the AI's JSON reply {reply, mood, gesture, progress, attempt} (adapted from mod_talkwithai's response_parser).
+ * Reads the AI's JSON reply {reply, mood, gesture, point, progress, attempt} (adapted from mod_talkwithai's response_parser).
  *
  * Copes with code fences, a sentence around the JSON and broken JSON, clamps progress to -1..1 and cleans the reply of
  * anything a speech synthesiser would read out badly. A `completed` or any other key the model adds is ignored.
@@ -31,9 +31,11 @@ class response_parser {
      * Parses the AI's text.
      *
      * @param string $text Raw text returned by the AI
-     * @return array {reply: string, mood: string, gesture: string, progress: int, attempt: bool}
+     * @param string[] $placeids The ids of the places listed in this turn's prompt: the only ones it may point at
+     * @return array {reply: string, mood: string, gesture: string, point: string, progress: int, attempt: bool}; the
+     *     gesture is "point" when there is a point, and only then
      */
-    public function parse(string $text): array {
+    public function parse(string $text, array $placeids = []): array {
         $text = trim($text);
         // phpcs:disable moodle.Strings.ForbiddenStrings.Found
         $text = preg_replace('/^```(?:json)?\s*/i', '', $text);
@@ -54,10 +56,13 @@ class response_parser {
 
         $progress = is_numeric($data['progress'] ?? null) ? (int)round((float)$data['progress']) : 0;
         $attempt = $data['attempt'] ?? false;
+        $point = is_string($data['point'] ?? null) ? trim($data['point']) : '';
+        $point = in_array($point, $placeids, true) ? $point : '';
         return [
             'reply' => $this->clean_for_speech(is_scalar($data['reply'] ?? null) ? (string)$data['reply'] : ''),
             'mood' => $this->pick($data['mood'] ?? '', prompt_builder::MOODS, 'neutral'),
-            'gesture' => $this->pick($data['gesture'] ?? '', prompt_builder::GESTURES, ''),
+            'gesture' => $point !== '' ? 'point' : $this->pick($data['gesture'] ?? '', prompt_builder::GESTURES, ''),
+            'point' => $point,
             'progress' => max(-1, min(1, $progress)),
             'attempt' => $attempt === true || $attempt === 1 || $attempt === 'true',
         ];
@@ -107,7 +112,7 @@ class response_parser {
      * @return array
      */
     private function fallback(string $text): array {
-        return ['reply' => $this->clean_for_speech($text), 'mood' => 'neutral', 'gesture' => '', 'progress' => 0,
-            'attempt' => false];
+        return ['reply' => $this->clean_for_speech($text), 'mood' => 'neutral', 'gesture' => '', 'point' => '',
+            'progress' => 0, 'attempt' => false];
     }
 }

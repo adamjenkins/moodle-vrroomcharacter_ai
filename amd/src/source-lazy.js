@@ -43,6 +43,8 @@ const SPEECH_LEVEL = 0.03;
 /** How often, and how many times, to ask the server whether it has stored the policy acceptance. */
 const POLICY_POLL_MS = 250;
 const POLICY_POLLS = 40;
+/** Most places sent with a turn (the server reads no more). */
+const MAX_PLACES = 40;
 /** The sessionStorage key: the student agreed to the microphone notice. */
 const CONSENT_KEY = 'vrroomcharacter_ai_micconsent';
 
@@ -60,17 +62,39 @@ const call = (methodname, args) => new Promise((resolve, reject) => {
 /**
  * The server's turn as the viewer's Turn.
  *
- * @param {Object} turn {text, mood, gesture, progress, done ('' | 'goal' | 'effort'), listen}
+ * @param {Object} turn {text, mood, gesture, point, progress, done ('' | 'goal' | 'effort'), listen}
  * @returns {Object} Turn
  */
 const toTurn = (turn) => ({
     text: String(turn.text || ''),
     mood: turn.mood || undefined,
     gesture: turn.gesture || undefined,
+    point: turn.point || undefined,
     progress: Math.max(0, Math.min(1, Number(turn.progress) || 0)),
     done: (turn.done === 'goal' || turn.done === 'effort') ? turn.done : false,
     listen: !!turn.listen,
 });
+
+/**
+ * The places the character may give directions to, from where the visitor stands now; none when the viewer has no such
+ * list or it fails, and the talk goes on without.
+ *
+ * @param {Object} context The viewer's context; places() is optional
+ * @returns {Object[]} [{id, name, words}]
+ */
+const placesNow = (context) => {
+    try {
+        const places = typeof context.places === 'function' ? context.places() : [];
+        return Array.from(places || []).slice(0, MAX_PLACES).map((place) => ({
+            id: String(place.id),
+            name: String(place.name),
+            words: String(place.words ?? ''),
+        }));
+    } catch (e) {
+        window.console.warn('vrroomcharacter_ai: places', e);
+        return [];
+    }
+};
 
 /**
  * Asks the student to accept the site's AI policy, when they have not yet (core's own dialogue).
@@ -252,7 +276,8 @@ const recogniseInBrowser = (lang, control) => new Promise((resolve, reject) => {
  * Makes the free-talk source for one AI character.
  *
  * @param {Object} config The brain's launch config (brain::launch_config())
- * @param {Object} context {cmid, attemptid (0 in a teacher's preview), characterid, sceneid, name, preview}
+ * @param {Object} context {cmid, attemptid (0 in a teacher's preview), characterid, sceneid, name, preview,
+ *     hold? (fn), places? (fn)}
  * @returns {Object} {start, say, close, listen?, speak?}
  */
 export const createSource = (config, context) => {
@@ -317,6 +342,7 @@ export const createSource = (config, context) => {
                 conversationid,
                 text: String(text).slice(0, config.maxlength || 1000),
                 interrupted,
+                places: placesNow(context),
             });
             return toTurn(turn);
         },

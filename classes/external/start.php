@@ -89,6 +89,10 @@ class start extends external_api {
             'text' => new external_value(PARAM_TEXT, 'What the character says, plain text'),
             'mood' => new external_value(PARAM_ALPHA, 'A hint for the face'),
             'gesture' => new external_value(PARAM_ALPHA, 'A gesture, or empty'),
+            'point' => new external_value(
+                PARAM_ALPHANUMEXT,
+                'With the gesture "point": the id of the place it points at, one of those sent with the turn; else empty'
+            ),
             'progress' => new external_value(PARAM_FLOAT, 'Progress towards the goal, 0..1'),
             'done' => new external_value(PARAM_ALPHA, 'goal or effort when the server closed the conversation, else empty'),
             'listen' => new external_value(PARAM_BOOL, 'Whether the character takes another line'),
