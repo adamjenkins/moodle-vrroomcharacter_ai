@@ -23,6 +23,8 @@ First version. Needs Moodle 5.3 and VR room (`mod_vrroom`) 2026122100 or later.
   they practise.
 - **Checks understanding.** When a student seems lost, the character asks whether they understood and says it again more
   simply. Can be switched off for a character.
+- **Says it clearly when asked.** "What do you mean?" gets an explanation, and a character whose role mumbles or holds
+  something back until the student asks says it then. The last reply of a talk carries what the goal is about.
 - **Asking again counts.** "Sorry, what was that?" and other communication strategies never cost progress, and are counted
   (needs a VR room version that counts them).
 - **Glitch lines.** Lines you write, shown in front of some replies until the student asks to hear it again (needs a VR

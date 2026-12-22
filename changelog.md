@@ -25,6 +25,8 @@ Requires Moodle 5.3 and `mod_vrroom` 2026122100 or later (the `vrroomcharacter` 
 - The prompt (adapted from mod_talkwithai): persona and goal in the activity's instructions, the student's words
   fenced by a random code and neutralised. The JSON reply `{reply, mood, gesture, progress, attempt}` is clamped; the
   server decides `goal` or `effort` and calls `\mod_vrroom\local\character\host::record_ending()`.
+- `understanding::asks_meaning()`: "What do you mean?" is no sign of being lost; the prompt asks for a plain explanation.
+  The prompt's last step quotes the goal.
 - Directions: `vrroomcharacter_ai_say` takes `places` (`{id, name, words}`, from the viewer's `context.places()`),
   untrusted: only ids in `\mod_vrroom\local\character\host::place_ids()` are kept (none without that method), at most 12
   go into the prompt, and nothing about them is stored. The turn's `point` is one of those ids, always with the gesture

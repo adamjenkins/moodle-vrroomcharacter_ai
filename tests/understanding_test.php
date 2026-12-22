@@ -48,6 +48,7 @@ final class understanding_test extends \basic_testcase {
             ['Can you speak more slowly, please?', 'slower'],
             ['Please say it slower', 'slower'],
             ['Use easier words please', 'slower'],
+            ["Slow down, please. I can't follow you.", 'slower'],
             ["I don't understand.", 'not-understood'],
             ['Sorry, I don’t understand', 'not-understood'],
             ['What does "ferry" mean?', 'not-understood'],
@@ -101,6 +102,9 @@ final class understanding_test extends \basic_testcase {
         $this->assertSame(['dontknow'], understanding::signs("I don't know the answer to that question.", [], 'en'));
         $this->assertSame([], understanding::signs('What should I do with this ticket?', [], 'en'));
         $this->assertSame(['dontknow'], understanding::signs("Sorry, I don't understand.", [], 'en'));
+        // Asking what was meant is a question about one thing, not a lost student.
+        $this->assertSame([], understanding::signs('Draw alone? What does that mean?', [], 'en'));
+        $this->assertSame([], understanding::signs('Sorry, what do you mean?', [self::said(0), self::said(0)], 'en'));
         $this->assertSame([], understanding::signs("I don't know him but I know his sister.", [], 'en'));
         $this->assertSame(['language'], understanding::signs('これは何ですか', [], 'en'));
         $this->assertSame([], understanding::signs('これは何ですか', [], 'ja'));

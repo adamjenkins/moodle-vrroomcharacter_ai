@@ -54,6 +54,7 @@ class understanding {
         self::SLOWER => [
             '\b(?:speak|talk|say (?:it|that)|go) (?:a (?:little|bit) )?(?:more )?(?:slower|slowly|simply)\b',
             '\b(?:slower|more slowly|slow down)\b(?: please)?$',
+            '(?:^|\b(?:please|sorry|wait|you) )slow down\b',
             '\b(?:use|with|in|speak|try) (?:some |an? )?(?:easier|simpler) (?:words?|english)\b',
             'もっとゆっくり|ゆっくり(?:話して|言って|お願い)',
         ],
@@ -134,7 +135,7 @@ class understanding {
         }
         $plain = self::plain($text);
         $signs = [];
-        if (self::asks_word($text)) {
+        if (self::asks_word($text) || self::asks_meaning($text)) {
             // They know what they did not understand: that is explained, not checked.
             return [];
         }
@@ -178,6 +179,16 @@ class understanding {
                     '/\bwhat(?: is|s| are) (?:an? |the )?(?!that\b|it\b|this\b|you\b|your\b)\p{L}+(?: \p{L}+)?$/u',
                     $plain
                 ));
+    }
+
+    /**
+     * Whether a line asks what the character meant: "What do you mean?", "Draw alone? What does that mean?".
+     *
+     * @param string $text
+     * @return bool
+     */
+    public static function asks_meaning(string $text): bool {
+        return (bool)preg_match('/\bwhat (?:do|does|did) (?:you|that|it|this|he|she|they) mean\b|どういう意味/u', self::plain($text));
     }
 
     /**

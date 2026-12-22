@@ -78,7 +78,7 @@ class prompt_builder {
         $parts[] = "--- END OF TRANSCRIPT $code ---";
         $parts[] = '--- YOUR RESPONSE ---';
         $latest = $turns ? (string)end($turns)->text : '';
-        $parts[] = $this->this_turn($signs, $strategy, understanding::asks_word($latest));
+        $parts[] = $this->this_turn($signs, $strategy, $latest);
         $parts[] = $this->last_step($card, $conv);
         $parts[] = $this->format($name, (bool)$places, $signs && !understanding::is_sure($signs));
         return implode("\n\n", array_filter($parts, fn($p) => $p !== ''));
@@ -303,13 +303,20 @@ class prompt_builder {
      *
      * @param string[] $signs
      * @param string $strategy
-     * @param bool $word Whether the latest line asks what a word means
+     * @param string $latest The student's latest line
      * @return string '' when there is nothing to say
      */
-    private function this_turn(array $signs, string $strategy, bool $word): string {
-        if ($word) {
+    private function this_turn(array $signs, string $strategy, string $latest): string {
+        if (understanding::asks_word($latest)) {
             return 'THIS TURN: the student asks what a word means. Explain that word first, in one short and easy sentence, as your'
                 . ' role would. Then go on. Do not ask whether they understood.';
+        }
+        // Many a role mumbles or holds something back until the student asks: gemma3:12b then said the same mumble again
+        // ("Say your last line again"), and met "What does that mean?" with "Did you understand me?" (2026-12-23).
+        $heldback = ' When your role above says something clearly, or explains it, only once the student asks, say that now.';
+        if (understanding::asks_meaning($latest)) {
+            return 'THIS TURN: the student asks what you meant. Tell them plainly, in one or two short and easy sentences.'
+                . $heldback . ' Do not ask whether they understood.';
         }
         $check = 'ask in one short question whether they understood you, then say again, in shorter and easier words, what'
             . ' you last said or asked. Ask nothing new.';
@@ -328,11 +335,11 @@ class prompt_builder {
         switch ($strategy) {
             case understanding::ASK_AGAIN:
                 return 'THIS TURN: the student asks you to repeat. Say your last line again, in the same words or nearly.'
-                    . ' Ask nothing new.';
+                    . $heldback . ' Ask nothing new.';
             case understanding::SLOWER:
             case understanding::NOT_UNDERSTOOD:
                 return 'THIS TURN: the student asks for easier words. Say your last line again in shorter and easier words.'
-                    . ' Ask nothing new.';
+                    . $heldback . ' Ask nothing new.';
         }
         return '';
     }
@@ -350,8 +357,10 @@ class prompt_builder {
             return '';
         }
         return 'THE LAST STEP: if "progress" is 1 now, the student has reached the goal and the talk is over with this reply;'
-            . ' they cannot answer any more. Then let what the goal says come true in your words, as your role would, and end the'
-            . ' talk. Ask no question and do not say that a goal was reached.';
+            . ' they cannot answer any more. The goal was: "' . self::neutralise(strip_tags((string)$card['goal']), '') . '"'
+            // Quoted here: with only "what the goal says", gemma3:12b ended talks without the one line they were for (2026-12-23).
+            . ' Whatever that has you say, tell, agree to or ask for, and you have not said yet in plain words, say it in this'
+            . ' reply, as your role would. Then the talk ends: ask nothing else and do not say that a goal was reached.';
     }
 
     /**

@@ -158,7 +158,19 @@ final class card_and_prompt_test extends \advanced_testcase {
         // The reply that may reach the goal ends the talk; before that, nothing is said of it.
         $this->assertStringNotContainsString('THE LAST STEP: if', $prompt([]));
         $conv->progress = 1;
-        $this->assertStringContainsString('THE LAST STEP: if', $prompt([]));
+        $last = $prompt([]);
+        $this->assertStringContainsString('THE LAST STEP: if', $last);
+        // It quotes the goal: what the talk was for has to be said in it.
+        $this->assertStringContainsString($card['goal'], substr($last, strpos($last, 'THE LAST STEP: if')));
+
+        // Asking what was meant is answered, not met with a check; and a role that mumbles until it is asked again speaks up.
+        $conv->progress = 0;
+        $turns = [(object)['speaker' => 'student', 'text' => 'Draw alone? What does that mean?']];
+        $asked = (new prompt_builder())->build($card, $turns, $conv, 'English', [], [], 'not-understood');
+        $this->assertStringContainsString('the student asks what you meant', $asked);
+        $turns = [(object)['speaker' => 'student', 'text' => 'Sorry, what was that?']];
+        $asked = (new prompt_builder())->build($card, $turns, $conv, 'English', [], [], 'ask-again');
+        $this->assertStringContainsString('only once the student asks, say that now', $asked);
     }
 
     /**
