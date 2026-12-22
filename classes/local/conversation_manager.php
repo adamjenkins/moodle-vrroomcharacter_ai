@@ -318,12 +318,18 @@ class conversation_manager {
             $lock?->release();
         }
 
-        if ($result['point'] !== '') {
-            // Being shown the way never counts against the student.
+        if ($result['askedway']) {
+            // Asking the way never counts against the student.
             $result['progress'] = max(0, $result['progress']);
         }
+        if ($result['point'] !== '') {
+            // Nor does being shown it count for the goal, whatever the model says (gemma3:12b gave progress for it: the
+            // café's goal was reached by asking for the terrace), unless the goal names that place.
+            $name = array_column($places, 'name', 'id')[$result['point']] ?? '';
+            $result['progress'] = places::named_in((string)$card['goal'], $name) ? $result['progress'] : 0;
+        }
         $conv->progress = max(0, (int)$conv->progress + $result['progress']);
-        if ($result['point'] === '' || $result['progress'] > 0) {
+        if (!$result['askedway'] || $result['progress'] > 0) {
             // A turn that was only asking the way is left out of the effort count: neither a try nor a wasted turn.
             $conv->turns = (int)$conv->turns + 1;
             $conv->attempts = (int)$conv->attempts + ($result['attempt'] ? 1 : 0);
@@ -513,7 +519,7 @@ class conversation_manager {
      * @param \context $context
      * @param int $userid
      * @param array[] $places The places the character may point at (places::for_prompt())
-     * @return array {reply, mood, gesture, point, progress, attempt}
+     * @return array {reply, mood, gesture, point, askedway, progress, attempt}
      */
     private static function ask(
         array $card,

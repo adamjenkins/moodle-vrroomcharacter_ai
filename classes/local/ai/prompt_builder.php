@@ -143,17 +143,19 @@ class prompt_builder {
                 . ' enough for now, and that they can move on.';
         }
         $lines[] = '';
-        $lines[] = 'DIRECTIONS (when the student asks where something or someone is):';
+        $lines[] = 'DIRECTIONS (when the student asks where something or someone is, or the way to it):';
         if ($hasplaces) {
-            $lines[] = '- Look for it in the list of places and say where it is with the words given there, which are'
-                . ' already from the student\'s side: never swap left and right. Set "point" to its id.';
-            $lines[] = '- If it is not in the list or in your role above, say plainly that you do not know where it is.'
-                . ' Never invent a place or a direction.';
-            $lines[] = '- Leave "point" empty in every turn where you are not sending the student to a place.';
+            $lines[] = '- Look for that very thing in the list of places. Most things are not there: something else in the list'
+                . ' is no answer (asked for the toilet, a person or a door in the list does not help).';
+            $lines[] = '- If it is there, use the words of its line exactly as they are ("behind you" stays "behind you",'
+                . ' never "behind me"), and set "point" to the code of its own line, never of the place it is next to.';
+            $lines[] = '- If it is not in the list but your role above tells you where it is, answer from your role.';
         } else {
-            $lines[] = '- Say only what your role above tells you. Otherwise say plainly that you do not know where it is.'
-                . ' Never invent a place or a direction.';
+            $lines[] = '- If your role above tells you where it is, answer from your role.';
         }
+        $lines[] = '- Otherwise say plainly that you do not know where it is. Never invent a place or a direction, and'
+            . ' never say that it does not exist.';
+        $lines[] = '- Answer the question about the way first, before you go on with anything else.';
         $lines[] = '- Asking the way is neither progress nor a step back: "progress" is 0, unless the goal itself is about'
             . ' asking the way.';
         $lines[] = '';
@@ -190,7 +192,9 @@ class prompt_builder {
     }
 
     /**
-     * The places the character knows the way to, one a line, fenced as the transcript is.
+     * The places the character knows the way to, one a line, fenced as the transcript is. Each has a code (p1, p2...),
+     * not its id: the model read ids such as "c-cafe-customer-sofa" as names of things (gemma3:12b, 2026-12-22). The
+     * parser turns the code back into the id.
      *
      * @param array[] $places {id, name, words}
      * @param string $code
@@ -200,11 +204,13 @@ class prompt_builder {
         if (!$places) {
             return '';
         }
-        $lines = ["--- PLACES YOU KNOW (list $code): id | name | where it is for the student ---"];
-        foreach ($places as $place) {
-            $lines[] = $place['id'] . ' | ' . $place['name'] . ' | ' . $place['words'];
+        $lines = ["--- PLACES YOU KNOW (list $code): code | name | where it is for the student ---"];
+        foreach (array_values($places) as $i => $place) {
+            $lines[] = 'p' . ($i + 1) . ' | ' . $place['name'] . ' | ' . $place['words'];
         }
         $lines[] = "--- END OF PLACES $code ---";
+        $lines[] = 'That is the whole list. A toilet, a lift, a shop or anything else that has no line of its own there: you do'
+            . ' not know where it is, unless your role tells you. Then say so, and do not send the student to something else.';
         return implode("\n", $lines);
     }
 
@@ -273,10 +279,17 @@ class prompt_builder {
         return implode("\n", array_filter([
             'Respond with ONLY a valid JSON object: no markdown, no code fences, just raw JSON.',
             '{',
+            '  "wayto": "<what the student\'s latest turn asks the way to, in their words; empty when it does not ask that>",',
+            $hasplaces
+                ? '  "found": "<that place\'s name copied from the list; \'role\' when only your role tells where it is;'
+                    . ' \'unknown\' when neither does; empty when not asked>",'
+                : '',
             "  \"reply\": \"<what $name says, first person, one to three sentences>\",",
+            $hasplaces
+                ? '  "point": "<the code (p1, p2...) of the place in \'found\'; empty for role, unknown or not asked>",'
+                : '',
             '  "mood": "<one of: ' . implode(', ', self::MOODS) . '>",',
             '  "gesture": "<one of: ' . implode(', ', self::GESTURES) . ', or empty>",',
-            $hasplaces ? '  "point": "<the id of the place you are sending the student to, or empty>",' : '',
             '  "progress": <1|0|-1>,',
             '  "attempt": <true|false>',
             '}',

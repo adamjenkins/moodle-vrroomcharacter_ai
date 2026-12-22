@@ -84,6 +84,19 @@ class places {
     }
 
     /**
+     * Whether a text (a character's goal) names a place: its whole name, with or without its own "the".
+     *
+     * @param string $text
+     * @param string $name
+     * @return bool
+     */
+    public static function named_in(string $text, string $name): bool {
+        $plain = fn(string $s) => trim(preg_replace('/[^\p{L}\p{N}]+/u', ' ', \core_text::strtolower($s)) ?? '');
+        $name = preg_replace('/^the /', '', $plain($name));
+        return $name !== '' && str_contains($plain($text), $name);
+    }
+
+    /**
      * Whether what the student said names a place: its whole name, or one of the name's longer words.
      *
      * @param string $said

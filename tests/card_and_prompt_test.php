@@ -126,7 +126,8 @@ final class card_and_prompt_test extends \advanced_testcase {
         $r = $parser->parse($fence . "json\n{\"reply\":\"**Next** *smiles* please 😀\",\"mood\":\"HAPPY\",\"gesture\":\"dance\","
             . "\"progress\":7,\"attempt\":true}\n" . $fence);
         $this->assertSame(
-            ['reply' => 'Next please', 'mood' => 'happy', 'gesture' => '', 'point' => '', 'progress' => 1, 'attempt' => true],
+            ['reply' => 'Next please', 'mood' => 'happy', 'gesture' => '', 'point' => '', 'askedway' => false,
+                'progress' => 1, 'attempt' => true],
             $r
         );
         $r = $parser->parse('Sure! {"reply":"Go on.","progress":-3,"attempt":"no"} Hope that helps');
@@ -139,8 +140,8 @@ final class card_and_prompt_test extends \advanced_testcase {
     }
 
     /**
-     * The parser takes a point only from the ids listed for the turn; "point" is the gesture with one, and never
-     * without.
+     * The parser takes a point only as the code of a place listed for the turn, and gives its id; "point" is the
+     * gesture with one, and never without.
      *
      * @return void
      */
@@ -148,16 +149,19 @@ final class card_and_prompt_test extends \advanced_testcase {
         $parser = new response_parser();
         $reply = fn($point, $gesture = 'nod') => json_encode(['reply' => 'Over there.', 'gesture' => $gesture,
             'point' => $point, 'progress' => 0, 'attempt' => false]);
-        $r = $parser->parse($reply('door-cafe'), ['door-post', 'door-cafe']);
-        $this->assertSame(['door-cafe', 'point'], [$r['point'], $r['gesture']]);
-        // An id not in the list, no list, a value that is no text: no point.
-        foreach ([['door-bank', ['door-cafe']], ['door-cafe', []], [['door-cafe'], ['door-cafe']], [0, ['0']]] as [$id, $list]) {
+        $r = $parser->parse($reply('p2'), ['door-post', 'door-cafe']);
+        $this->assertSame(['door-cafe', 'point', true], [$r['point'], $r['gesture'], $r['askedway']]);
+        // A code past the list, no list, an id, a value that is no text: no point.
+        $wrong = [['p2', ['door-cafe']], ['p0', ['door-cafe']], ['p1', []], ['door-cafe', ['door-cafe']], [['p1'], ['a']]];
+        foreach ($wrong as [$id, $list]) {
             $r = $parser->parse($reply($id), $list);
             $this->assertSame(['', 'nod'], [$r['point'], $r['gesture']], json_encode($id));
             $r = $parser->parse($reply($id, 'point'), $list);
             $this->assertSame(['', ''], [$r['point'], $r['gesture']], json_encode($id));
         }
         $this->assertSame('', $parser->parse('Not JSON at all', ['door-cafe'])['point']);
+        $this->assertTrue($parser->parse('{"wayto":"the toilet","reply":"I do not know."}')['askedway']);
+        $this->assertFalse($parser->parse('{"wayto":"","reply":"Hello."}')['askedway']);
     }
 
     /**
@@ -176,8 +180,9 @@ final class card_and_prompt_test extends \advanced_testcase {
             ['id' => 'door-cafe', 'name' => 'Corner Café', 'words' => 'behind you, next to the fire station'],
         ]);
         $this->assertMatchesRegularExpression('/--- PLACES YOU KNOW \(list (\w{16})\).*\n'
-            . 'door-cafe \| Corner Café \| behind you, next to the fire station\n--- END OF PLACES \1 ---/', $with);
-        $this->assertStringContainsString('"point": "<the id', $with);
+            . 'p1 \| Corner Café \| behind you, next to the fire station\n--- END OF PLACES \1 ---/', $with);
+        $this->assertStringNotContainsString('door-cafe', $with);
+        $this->assertStringContainsString('"point": "<the code', $with);
         $this->assertStringContainsString('Never invent a place or a direction', $with);
         $this->assertStringContainsString('"progress" is 0', $with);
 
@@ -220,5 +225,9 @@ final class card_and_prompt_test extends \advanced_testcase {
         $this->assertSame(places::MAX_WORDS, \core_text::strlen($got[0]['words']));
         $this->assertSame(places::MAX_NAME, \core_text::strlen($got[1]['name']));
         $this->assertSame([], $places->for_prompt($sent, [], 'Where is shelf 1?'));
+
+        $this->assertTrue(places::named_in('The visitor asks the way to the lookout tower.', 'The lookout tower'));
+        $this->assertFalse(places::named_in('The customer orders a drink and pays.', 'The café terrace'));
+        $this->assertFalse(places::named_in('Anything', ' - '));
     }
 }

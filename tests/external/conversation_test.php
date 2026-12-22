@@ -479,7 +479,7 @@ final class conversation_test extends \advanced_testcase {
         global $DB;
         $fx = $this->setup_room();
         $asked = ['reply' => 'It is behind you.', 'mood' => 'happy', 'gesture' => '', 'progress' => 0, 'attempt' => false];
-        $this->fake_ai([['point' => 'z-cafe'] + $asked, ['point' => 't-key', 'gesture' => 'point'] + $asked, $asked]);
+        $this->fake_ai([['point' => 'p1'] + $asked, ['point' => 'p2', 'gesture' => 'point'] + $asked, $asked]);
         $this->setUser($fx->student);
         $attempt = $this->attempt($fx);
         $stub = $this->allow_places(['z-cafe', 'c-cook']);
@@ -493,7 +493,7 @@ final class conversation_test extends \advanced_testcase {
         $turn = $this->say($started['conversationid'], 'Where is the café?', -1, $places);
         $this->assertSame(['z-cafe', 'point'], [$turn['point'], $turn['gesture']]);
         $this->assertSame([[(int)$fx->cm->id, 'c-officer', (int)$attempt->id]], $stub->asked);
-        $this->assertStringContainsString('z-cafe | Corner Café | behind you', $this->prompts[0]);
+        $this->assertStringContainsString('p1 | Corner Café | behind you', $this->prompts[0]);
 
         $turn = $this->say($started['conversationid'], 'Where is the lost one?', -1, $places);
         $this->assertSame(['', ''], [$turn['point'], $turn['gesture']]);
@@ -512,8 +512,8 @@ final class conversation_test extends \advanced_testcase {
     }
 
     /**
-     * Asking the way counts neither for nor against the goal: no progress is lost, the effort count stands still, and
-     * the turn limit still sees every line.
+     * Asking the way counts neither for nor against the goal, whatever the model says: no progress is won or lost, the
+     * effort count stands still, and the turn limit still sees every line.
      *
      * @return void
      */
@@ -521,15 +521,16 @@ final class conversation_test extends \advanced_testcase {
         global $DB;
         $fx = $this->setup_room([self::ai_character(['steps' => 5, 'effort' => 2])]);
         set_config('maxturns', 3, 'vrroomcharacter_ai');
-        $way = ['reply' => 'Over there.', 'gesture' => '', 'point' => 'z-cafe', 'progress' => -1, 'attempt' => false];
-        $this->fake_ai([self::reply(1), $way]);
+        $way = ['wayto' => 'the café', 'reply' => 'Over there.', 'point' => 'p1', 'progress' => 1, 'attempt' => true];
+        // Shown the way with progress given; then not known, with progress taken away.
+        $this->fake_ai([self::reply(1), $way, ['point' => '', 'progress' => -1] + $way]);
         $this->setUser($fx->student);
         $attempt = $this->attempt($fx);
         $this->allow_places(['z-cafe']);
         $places = [['id' => 'z-cafe', 'name' => 'Café', 'words' => 'on your left']];
         $id = $this->start($fx, (int)$attempt->id)['conversationid'];
         $this->say($id, 'Here is my laptop.', -1, $places);
-        foreach (['Where is the café?', 'Where?'] as $text) {
+        foreach (['Where is the café?', 'And the toilet?'] as $text) {
             $turn = $this->say($id, $text, -1, $places);
             $this->assertEqualsWithDelta(0.2, $turn['progress'], 0.001);
             $this->assertSame('', $turn['done']);
@@ -539,5 +540,24 @@ final class conversation_test extends \advanced_testcase {
         $this->expectException(\moodle_exception::class);
         $this->expectExceptionMessage(get_string('error:turnlimit', 'vrroomcharacter_ai'));
         $this->say($id, 'Where?', -1, $places);
+    }
+
+    /**
+     * A goal that is itself about the way to a place still gets its progress when the character points there.
+     *
+     * @return void
+     */
+    public function test_directions_count_when_the_goal_names_the_place(): void {
+        $fx = $this->setup_room([self::ai_character(['steps' => 2], ['goal' => 'The visitor asks the way to the lookout tower.'])]);
+        $this->fake_ai([['wayto' => 'the tower', 'reply' => 'Up there.', 'point' => 'p1', 'progress' => 1, 'attempt' => true]]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $this->allow_places(['z-lookout']);
+        $id = $this->start($fx, (int)$attempt->id)['conversationid'];
+        $turn = $this->say($id, 'How do I get to the lookout tower?', -1, [
+            ['id' => 'z-lookout', 'name' => 'The lookout tower', 'words' => 'on your left'],
+        ]);
+        $this->assertSame('z-lookout', $turn['point']);
+        $this->assertEqualsWithDelta(0.5, $turn['progress'], 0.001);
     }
 }
