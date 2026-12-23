@@ -31,7 +31,7 @@ class response_parser {
     /** Shortest hint worth showing, in characters. */
     const MIN_HINT = 5;
     /** Longest hint shown, in characters. */
-    const MAX_HINT = 200;
+    const MAX_HINT = 120;
 
     /**
      * Parses the AI's text.

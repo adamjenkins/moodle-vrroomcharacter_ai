@@ -898,7 +898,7 @@ class conversation_manager {
             // The goal copied is no hint: it speaks about the student, not to them.
             $own = $result['hint'] !== '' && !goals::find($hinted->goaltext, $result['hint']);
             $hint = $own ? $result['hint'] : get_string('hintgoal', 'vrroomcharacter_ai', $hinted->goaltext);
-            $extra['hint'] = \core_text::substr($hint, 0, response_parser::MAX_HINT);
+            $extra['hint'] = $hint;
         }
         return $extra;
     }

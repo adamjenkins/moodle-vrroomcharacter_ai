@@ -167,7 +167,8 @@ class goals_table extends \core_table\flexible_table {
         $out = s($record->goaltext);
         foreach (['optional' => $record->optional, 'gone' => !$record->onlist] as $badge => $shown) {
             if ($shown) {
-                $out .= ' ' . \html_writer::span(get_string('goalreport_' . $badge, 'vrroomcharacter_ai'), 'badge bg-secondary');
+                $words = get_string('goalreport_' . $badge, 'vrroomcharacter_ai');
+                $out .= ' ' . \html_writer::span($words, 'badge bg-secondary text-dark');
             }
         }
         return $out;

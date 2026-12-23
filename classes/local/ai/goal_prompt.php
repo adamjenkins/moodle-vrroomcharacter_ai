@@ -131,8 +131,9 @@ class goal_prompt {
     public static function hint_field(array $plan): string {
         $goal = $plan['goals'][$plan['hint'] - 1] ?? null;
         // Without an example: gemma3:12b gave a student of Newton's the hint about a barista (2026-12-23).
-        return !$goal ? '' : ",\n" . '  "hint": "<a hint from the lesson, not from you, to a student who is stuck: one short,'
-            . ' easy sentence that begins with Try and tells them what they could do next with you, so that they do this: '
+        return !$goal ? '' : ",\n" . '  "hint": "<a hint from the lesson, not from you, to a student who is stuck: one easy'
+            . ' sentence of at most 12 words that begins with Try and tells them what they could do next with you,'
+            . ' so that they do this: '
             . self::line($goal['text']) . '. Say it to them (you), and not the words they should say>"';
     }
 

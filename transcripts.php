@@ -89,7 +89,10 @@ if ($convid) {
         foreach ($goals as $goal) {
             $text = s($goal->goaltext);
             if ($goal->optional) {
-                $text .= ' ' . html_writer::span(get_string('goalreport_optional', 'vrroomcharacter_ai'), 'badge bg-secondary');
+                $text .= ' ' . html_writer::span(
+                    get_string('goalreport_optional', 'vrroomcharacter_ai'),
+                    'badge bg-secondary text-dark'
+                );
             }
             // Words found good may wait for their tick: one goal is ticked in a turn.
             $state = $goal->timemet !== null ? 'met' : ($goal->timeclaimed !== null ? 'waiting' : 'open');
@@ -112,7 +115,7 @@ if ($convid) {
         if (!$isstudent && $turn->spokenchars !== null) {
             $text .= ' ' . html_writer::span(
                 get_string('interrupted', 'vrroomcharacter_ai', (int)$turn->spokenchars),
-                'badge bg-secondary'
+                'badge bg-secondary text-dark'
             );
         }
         $notes = [];
