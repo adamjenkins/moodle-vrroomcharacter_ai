@@ -84,8 +84,9 @@ class brain extends \mod_vrroom\local\character\brain {
 
     /**
      * Whether the script stands in for the AI now (mod_vrroom then takes its goal from the browser, as for any scripted
-     * character): the student has not accepted the site's AI policy, or the server itself saw the AI fail or the
-     * conversation reach its turn limit, and the AI has not answered the student since.
+     * character): the student has not accepted the site's AI policy, or the server itself saw the AI fail, the
+     * conversation reach its turn limit or an upgrade of the site refuse what was said, and the AI has not answered the
+     * student since.
      *
      * @param \cm_info $cm
      * @param array $character
@@ -94,7 +95,8 @@ class brain extends \mod_vrroom\local\character\brain {
      */
     public function script_stands_in(\cm_info $cm, array $character, \stdClass $attempt): bool {
         return !ai_client::policy_accepted((int)$attempt->userid, \context_module::instance($cm->id))
-            || conversation_manager::fell_back((int)$attempt->id, (string)($character['id'] ?? ''));
+            || conversation_manager::fell_back((int)$attempt->id, (string)($character['id'] ?? ''))
+            || conversation_manager::upgraded_since($attempt, (string)($character['id'] ?? ''));
     }
 
     /**

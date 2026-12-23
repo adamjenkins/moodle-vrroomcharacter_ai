@@ -390,6 +390,36 @@ final class conversation_test extends \advanced_testcase {
     }
 
     /**
+     * The site was upgraded in the middle of a talk: the server refused the student's line before the AI saw it, so the
+     * script stands in and its goal counts, until the AI answers the student again. An upgrade before the attempt began
+     * changes nothing.
+     *
+     * @return void
+     */
+    public function test_scripted_goal_counts_after_an_upgrade_in_the_middle(): void {
+        global $DB;
+        $upgrade = fn(int $when) => $DB->insert_record('upgrade_log', (object)['type' => 0, 'plugin' => 'mod_vrroom',
+            'info' => 'Plugin upgraded', 'userid' => 0, 'timemodified' => $when]);
+        $fx = $this->setup_room([self::ai_character(['steps' => 5])]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $this->fake_ai([self::reply(1), self::reply(1)]);
+        $started = $this->start($fx, (int)$attempt->id);
+        $this->say($started['conversationid'], 'Hello');
+        $upgrade((int)$attempt->timestart - 10);
+        $this->assertFalse($this->script_goal($fx, $attempt), 'the AI is talking');
+
+        // The talk was a minute ago, the upgrade half a minute ago.
+        $DB->set_field('vrroomcharacter_ai_conv', 'timemodified', time() - 60, ['id' => $started['conversationid']]);
+        $DB->set_field('vrroom_attempts', 'timestart', time() - 90, ['id' => $attempt->id]);
+        $attempt = $DB->get_record('vrroom_attempts', ['id' => $attempt->id], '*', MUST_EXIST);
+        $upgrade(time() - 30);
+        $this->assertTrue($this->script_goal($fx, $attempt), 'the script took over');
+        $this->say($started['conversationid'], 'Hello again');
+        $this->assertFalse($this->script_goal($fx, $attempt), 'the AI answers again');
+    }
+
+    /**
      * The script stands in too when the AI could not even greet the student, at the turn limit, and for a student who
      * has not accepted the AI policy; another student's failure does not count.
      *

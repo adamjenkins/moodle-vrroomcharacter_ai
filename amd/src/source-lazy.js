@@ -48,15 +48,28 @@ const MAX_PLACES = 40;
 /** The sessionStorage key: the student agreed to the microphone notice. */
 const CONSENT_KEY = 'vrroomcharacter_ai_micconsent';
 
+/** Answers that say "not now": the site is being upgraded, its database or the session's lock could not be had. */
+const NOT_NOW = ['upgraderunning', 'dbconnectionfailed', 'sessionwaiterr'];
+
+/** How long (ms) before each further try after one of them; well inside the viewer's 45 s for an answer. */
+const AGAIN_AFTER = [3000, 8000];
+
 /**
- * Calls a web service; a native Promise (never chain .finally() onto core/ajax's jQuery promise).
+ * Calls a web service; a native Promise (never chain .finally() onto core/ajax's jQuery promise). What the site refused
+ * with "not now" it has not looked at, so it is sent again, twice at most.
  *
  * @param {string} methodname
  * @param {Object} args
+ * @param {number[]} [pauses] Before each further try
  * @returns {Promise<Object>}
  */
-const call = (methodname, args) => new Promise((resolve, reject) => {
+const call = (methodname, args, pauses = AGAIN_AFTER) => new Promise((resolve, reject) => {
     Ajax.call([{methodname, args}])[0].then(resolve).catch(reject);
+}).catch((error) => {
+    if (!pauses.length || !error || !NOT_NOW.includes(error.errorcode)) {
+        throw error;
+    }
+    return new Promise((resolve) => setTimeout(resolve, pauses[0])).then(() => call(methodname, args, pauses.slice(1)));
 });
 
 /**

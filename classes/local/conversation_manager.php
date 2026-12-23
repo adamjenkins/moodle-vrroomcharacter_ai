@@ -638,6 +638,24 @@ class conversation_manager {
     }
 
     /**
+     * Whether the site was upgraded since the AI last spoke with the student (or since the attempt began): Moodle refuses
+     * every request meanwhile, so a line said then never reached this plugin and only the browser knows that the script
+     * took over. The upgrade itself is the server's own evidence; nothing the browser says is trusted.
+     *
+     * @param \stdClass $attempt
+     * @param string $characterid
+     * @return bool
+     */
+    public static function upgraded_since(\stdClass $attempt, string $characterid): bool {
+        global $DB;
+        $spoke = $DB->get_field_sql(
+            'SELECT MAX(timemodified) FROM {' . self::CONVS . '} WHERE attemptid = ? AND characterid = ?',
+            [$attempt->id, $characterid]
+        );
+        return $DB->record_exists_select('upgrade_log', 'timemodified > ?', [max((int)$spoke, (int)$attempt->timestart)]);
+    }
+
+    /**
      * Takes the conversation's "turn pending" lock, or returns false when another request holds it. It is a lock row
      * (core's db_record_lock_factory, not the site's lock factory: MariaDB's GET_LOCK is re-entrant within a
      * connection and ignores the lifetime) that expires on its own a little after the AI call's own time limit, so a
