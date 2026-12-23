@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="mod/vrroom/character/ai/db" VERSION="20261222" COMMENT="XMLDB file for vrroomcharacter_ai"
+<XMLDB PATH="mod/vrroom/character/ai/db" VERSION="20261223" COMMENT="XMLDB file for vrroomcharacter_ai"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../../../lib/xmldb/xmldb.xsd"
 >
@@ -18,6 +18,7 @@
         <FIELD NAME="attempts" TYPE="int" LENGTH="6" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Student turns the AI judged real attempts at the task."/>
         <FIELD NAME="fallback" TYPE="char" LENGTH="20" NOTNULL="false" SEQUENCE="false" COMMENT="Why the character's script took over from the AI (aifailed, turnlimit); null while the AI talks."/>
         <FIELD NAME="opening" TYPE="char" LENGTH="64" NOTNULL="false" SEQUENCE="false" COMMENT="The line of the script the character opened with, when it opens by condition; null for its usual opening. A closed talk goes on only at the same opening."/>
+        <FIELD NAME="idle" TYPE="int" LENGTH="6" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Student turns since a goal of the list was last ticked."/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>
@@ -50,6 +51,36 @@
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
         <KEY NAME="convid" TYPE="foreign" FIELDS="convid" REFTABLE="vrroomcharacter_ai_conv" REFFIELDS="id"/>
       </KEYS>
+    </TABLE>
+    <TABLE NAME="vrroomcharacter_ai_goal" COMMENT="One row for each goal of a talk a student has begun with an AI character that has a list of goals.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="vrroomid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The VR room activity."/>
+        <FIELD NAME="attemptid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The vrroom_attempts row."/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The student (the attempt's user)."/>
+        <FIELD NAME="characterid" TYPE="char" LENGTH="64" NOTNULL="true" SEQUENCE="false" COMMENT="The character's id in the scene."/>
+        <FIELD NAME="talk" TYPE="char" LENGTH="64" NOTNULL="true" DEFAULT="*" SEQUENCE="false" COMMENT="The line the talk opens with when the list is for that opening; * for the list of every other opening."/>
+        <FIELD NAME="goalid" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false" COMMENT="The goal's id on the character's card."/>
+        <FIELD NAME="goaltext" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false" COMMENT="The goal as it read when the student last talked."/>
+        <FIELD NAME="optional" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="1 when the talk can be complete without it."/>
+        <FIELD NAME="quote" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="The student's own words the AI gave as proof, found in their message."/>
+        <FIELD NAME="turnid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="The student's line the words are in."/>
+        <FIELD NAME="timeclaimed" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="When the proof was found good; null while the goal is open."/>
+        <FIELD NAME="timemet" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="When the goal was ticked; null before."/>
+        <FIELD NAME="turns" TYPE="int" LENGTH="6" NOTNULL="false" SEQUENCE="false" COMMENT="How many lines the student had said in this talk when it was ticked."/>
+        <FIELD NAME="hints" TYPE="int" LENGTH="6" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="How often its hint was shown."/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="vrroomid" TYPE="foreign" FIELDS="vrroomid" REFTABLE="vrroom" REFFIELDS="id"/>
+        <KEY NAME="attemptid" TYPE="foreign" FIELDS="attemptid" REFTABLE="vrroom_attempts" REFFIELDS="id"/>
+        <KEY NAME="userid" TYPE="foreign" FIELDS="userid" REFTABLE="user" REFFIELDS="id"/>
+        <KEY NAME="turnid" TYPE="foreign" FIELDS="turnid" REFTABLE="vrroomcharacter_ai_turn" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="attemptid-characterid-talk-goalid" UNIQUE="true" FIELDS="attemptid, characterid, talk, goalid"/>
+      </INDEXES>
     </TABLE>
   </TABLES>
 </XMLDB>

@@ -69,5 +69,44 @@ function xmldb_vrroomcharacter_ai_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122300, 'vrroomcharacter', 'ai');
     }
 
+    if ($oldversion < 2026122301) {
+        // Lists of goals: what each student has met, and how long since the last one.
+        $table = new xmldb_table('vrroomcharacter_ai_conv');
+        $field = new xmldb_field('idle', XMLDB_TYPE_INTEGER, '6', null, XMLDB_NOTNULL, null, '0', 'opening');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $table = new xmldb_table('vrroomcharacter_ai_goal');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        foreach (['vrroomid', 'attemptid', 'userid'] as $name) {
+            $table->add_field($name, XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        }
+        $table->add_field('characterid', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('talk', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null, '*');
+        $table->add_field('goalid', XMLDB_TYPE_CHAR, '20', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('goaltext', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('optional', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('quote', XMLDB_TYPE_TEXT, null, null, null, null, null);
+        foreach (['turnid' => '10', 'timeclaimed' => '10', 'timemet' => '10', 'turns' => '6'] as $name => $length) {
+            $table->add_field($name, XMLDB_TYPE_INTEGER, $length, null, null, null, null);
+        }
+        $table->add_field('hints', XMLDB_TYPE_INTEGER, '6', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('vrroomid', XMLDB_KEY_FOREIGN, ['vrroomid'], 'vrroom', ['id']);
+        $table->add_key('attemptid', XMLDB_KEY_FOREIGN, ['attemptid'], 'vrroom_attempts', ['id']);
+        $table->add_key('userid', XMLDB_KEY_FOREIGN, ['userid'], 'user', ['id']);
+        $table->add_key('turnid', XMLDB_KEY_FOREIGN, ['turnid'], 'vrroomcharacter_ai_turn', ['id']);
+        $table->add_index(
+            'attemptid-characterid-talk-goalid',
+            XMLDB_INDEX_UNIQUE,
+            ['attemptid', 'characterid', 'talk', 'goalid']
+        );
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+        upgrade_plugin_savepoint(true, 2026122301, 'vrroomcharacter', 'ai');
+    }
+
     return true;
 }
