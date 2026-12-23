@@ -184,6 +184,28 @@ class goal_report {
     }
 
     /**
+     * How often a person went on with the author's next line because the AI had not answered in time.
+     *
+     * @param int $vrroomid
+     * @param int|null $groupid As in get()
+     * @return int
+     */
+    public static function alone_count(int $vrroomid, ?int $groupid = null): int {
+        global $DB;
+        $params = ['vrroomid' => $vrroomid, 'speaker' => 'character', 'alone' => conversation_manager::ALONE];
+        $members = '';
+        if ($groupid !== null) {
+            $members = 'AND c.userid IN (SELECT gm.userid FROM {groups_members} gm WHERE gm.groupid = :groupid)';
+            $params['groupid'] = $groupid;
+        }
+        return $DB->count_records_sql(
+            'SELECT COUNT(t.id) FROM {' . conversation_manager::TURNS . '} t JOIN {' . conversation_manager::CONVS . "} c
+                 ON c.id = t.convid WHERE c.vrroomid = :vrroomid AND t.speaker = :speaker AND t.signs = :alone $members",
+            $params
+        );
+    }
+
+    /**
      * The goals of the talk a stored conversation belongs to, in the order of the list.
      *
      * @param \stdClass $conv

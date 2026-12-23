@@ -239,6 +239,35 @@ class goals {
     }
 
     /**
+     * The claims, without those whose words only say that the student does not know: those meet no goal but one about
+     * understanding. An answer beside them that the goal names itself counts all the same: "Water? I don't know."
+     *
+     * @param array $claims {goal, quote}
+     * @param string $message The student's latest turn
+     * @param string $lost Its words that say they do not know, by the AI
+     * @return array
+     */
+    public static function without_lost(array $claims, string $message, string $lost): array {
+        if (self::normalise($lost) === '') {
+            return $claims;
+        }
+        $rest = trim(str_replace(self::normalise($lost), ' ', self::normalise($message)));
+        $kept = [];
+        foreach ($claims as $claim) {
+            $goal = (string)($claim['goal'] ?? '');
+            if (self::find((string)($claim['quote'] ?? ''), $lost) && !understanding::is_goal($goal)) {
+                $named = array_filter(explode(' ', $rest), fn($word) => \core_text::strlen($word) > 3 && self::find($word, $goal));
+                if (!$named) {
+                    continue;
+                }
+                $claim['quote'] = $rest;
+            }
+            $kept[] = $claim;
+        }
+        return $kept;
+    }
+
+    /**
      * Takes the AI's claims that hold: the goal is on the list and not claimed yet, and the quoted words are the student's own,
      * in one message, and prove no other goal. At most one more than may be ticked, so that no single answer fills the list; a
      * claim not taken can be made again from the same message.

@@ -217,6 +217,10 @@ final class card_and_prompt_test extends \advanced_testcase {
             ['reply' => 'Next please', 'mood' => 'happy', 'gesture' => '', 'point' => '', 'wayto' => '',
                 'askedway' => false, 'roleway' => false, 'progress' => 1, 'attempt' => true, 'met' => [], 'hint' => '',
                 'help' => '',
+                'sure' => '',
+                'against' => false,
+                'right' => '',
+                'lost' => '',
                 'stuck' => false],
             $r
         );

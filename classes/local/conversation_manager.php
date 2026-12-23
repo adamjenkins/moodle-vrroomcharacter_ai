@@ -64,6 +64,12 @@ class conversation_manager {
     const PRESSED = 'hint';
     /** Sign on a character's line: the student had been silent for a while. */
     const SILENCE = 'silence';
+    /** A line the author's next one was said to without the AI, which did not answer in time; and that one. */
+    const ALONE = 'alone';
+    /** Seconds the AI has for an answer while the person has a line of the author's to go on with. */
+    const GOES_ON = 25;
+    /** Times in a row the person goes on without the AI, before the script takes over. */
+    const MOST_ALONE = 2;
     /** What the AI is told the student said when they pressed Hint. */
     const SAYS_NOTHING = '(says nothing, looks at you and waits for you to go on)';
     /** Most sentences of the character's own that the AI is told not to say again. */
@@ -476,7 +482,26 @@ class conversation_manager {
                 ? $inhand : null, understanding::is_sure($signs) || (!empty($story['busy']) && understanding::asks_next($text)));
         }
 
-        $result = self::answer($card, $prompturns, $conv, $context, $places, $signs, $strategy, $story, $plan);
+        $line = $plan && $plan['leads'] && !self::is_alone($turns) ? ($plan['lead'] ?: (string)(end($inhand->lines) ?: '')) : '';
+        try {
+            $result = self::answer(
+                $card,
+                $prompturns,
+                $conv,
+                $context,
+                $places,
+                $signs,
+                $strategy,
+                $story,
+                $plan,
+                $line !== '' ? self::GOES_ON : waiting_room::PATIENCE
+            );
+        } catch (\moodle_exception $e) {
+            if ($line === '' || $e->errorcode !== 'error:aifailed') {
+                throw $e;
+            }
+            return self::goes_on($conv, $rows, $inhand, $turns, $text, $line, $cut);
+        }
         if (!$result) {
             return self::turn($conv, self::own_words('stillthinking', $card), 'thinking', '');
         }
@@ -519,7 +544,9 @@ class conversation_manager {
             }
             ksort($said);
             $said = array_diff_key($said, [0 => 1]) + [0 => $text];
-            goals::claim($rows, goal_prompt::claims($plan, $result['met']), $said, goals::setting('ticksperturn'));
+            $wrong = self::is_wrong($plan, $result) || !empty($result['unfit']);
+            $claims = $wrong ? [] : goals::without_lost(goal_prompt::claims($plan, $result['met']), $text, $result['lost']);
+            goals::claim($rows, $claims, $said, goals::setting('ticksperturn'));
             $ticked = $waits ? 0 : goals::tick($rows, goals::setting('ticksperturn'), self::lines_said($conv, $turns) + 1);
             $result = ['progress' => min(1, $ticked), 'attempt' => true] + $result;
             $conv->idle = $ticked ? 0 : (int)$conv->idle + ($waits ? 0 : 1);
@@ -557,7 +584,35 @@ class conversation_manager {
             $result['reply'] = $open === '' ? (string)(end($lines)->text ?? $result['reply']) : $open;
         }
         if ($list) {
+            // Right, but unsure: gemma3:12b said "Oh dear" to nearly every "Water? I don't know" (2026-12-24).
+            $unsure = $plan['amounts'] && $ticked && $result['stuck'];
+            if ($ending !== '' ? $plan['closing'] !== '' : $leads && goals::lead(goals::in_hand($rows)) !== '') {
+                // The author's line follows: before it the AI only takes up what was said; who is sure of an amount and got no
+                // right answer says nothing of the AI's, which may be a yes to a wrong one.
+                $result['reply'] = $unsure ? self::own_words('thatisright', $card) : $result['reply'];
+                $result['reply'] = $wrong || ($plan['amounts'] && !$ticked) ? '' : spoken::small(
+                    $result['reply'],
+                    implode(' ', [$card['persona'], $card['holds'] ?? '', $plan['wants'], $plan['closing'], ...$before,
+                        ...array_merge([], ...array_map(fn($row) => $row->lines, array_values($rows)))]),
+                    $text,
+                    self::language($card)[0]
+                );
+            } else if ($wrong || $unsure) {
+                $asks = array_filter(spoken::sentences($result['reply']), fn($sentence) => spoken::asks($sentence));
+                $result['reply'] = implode(' ', $unsure ? [self::own_words('thatisright', $card), ...$asks] : $asks);
+            }
             $result['reply'] = self::spoken($result, $plan, $rows, $before, $ending !== '', $leads, $passed);
+            $line = $inhand && !$plan['leads'] && $ending === '' ? (string)($inhand->lines[(int)$inhand->leads - 1] ?? '') : '';
+            if ($line !== '' && !spoken::asks($result['reply'])) {
+                // "Let me say it again, slower.", and then it said nothing again (Kallias, 2026-12-24).
+                $result['reply'] = spoken::leading($result['reply'], $line, $before);
+            }
+            if ($wrong) {
+                // Whole, also when the author's line says a part of it: "No, one in the morning, one in the evening. That's two."
+                // had lost its no.
+                $right = $result['right'] !== '' ? $result['right'] : self::own_words('notright', $card);
+                $result['reply'] = trim($right . ' ' . $result['reply']);
+            }
         }
         $extra = $list
             ? self::goal_extras($conv, $card, $plan, $rows, $result, $ending, $number >= $maxturns) : [];
@@ -625,6 +680,7 @@ class conversation_manager {
      * @param string $strategy
      * @param array|null $story
      * @param array|null $plan
+     * @param int $patience Seconds from the first asking to the answer
      * @return array|null ask(); null when the student's previous turn still waits for the AI (a thinking model, or Ollama serving
      *     one request at a time): nothing is stored then, and no second call queues behind the first
      * @throws \moodle_exception
@@ -638,7 +694,8 @@ class conversation_manager {
         array $signs,
         string $strategy,
         ?array $story,
-        ?array $plan
+        ?array $plan,
+        int $patience = waiting_room::PATIENCE
     ): ?array {
         global $DB;
         $preview = self::is_preview($conv);
@@ -654,7 +711,8 @@ class conversation_manager {
                 // would wait for it before reaching the check above. A preview keeps its session: it is stored there.
                 \core\session\manager::write_close();
             }
-            $place = waiting_room::enter($conv);
+            $place = waiting_room::enter($conv, $patience);
+            $asked = microtime(true);
             $result = self::ask(
                 $card,
                 $turns,
@@ -668,6 +726,8 @@ class conversation_manager {
                 $plan,
                 $place['seconds']
             );
+            $left = (int)floor($place['seconds'] - (microtime(true) - $asked));
+            $result = self::second_look($result, $plan, $card, $turns, $conv, $context, $left);
         } catch (\Throwable $e) {
             if (!$preview && ($e->errorcode ?? '') !== 'error:aibusy') {
                 $DB->update_record(
@@ -681,6 +741,128 @@ class conversation_manager {
             $lock?->release();
         }
         return $result;
+    }
+
+    /**
+     * Whether the AI itself found that the student has an amount wrong. "Water? I don't know" is no mistake.
+     *
+     * @param array|null $plan
+     * @param array $result ask()
+     * @return bool
+     */
+    private static function is_wrong(?array $plan, array $result): bool {
+        return !empty($plan['amounts']) && $result['against'] && !$result['stuck'];
+    }
+
+    /**
+     * Before somebody who is sure of an amount takes an answer for right, the AI is asked once more, and for nothing else. Judging
+     * all at once, gemma3:12b passed 2 wrong guesses of 40 about the tablets ("Two in the evening, none in the morning"); this
+     * question caught 88 of 90 (2026-12-24).
+     *
+     * @param array $result ask()
+     * @param array|null $plan
+     * @param array $card
+     * @param \stdClass[] $turns The last is the student's
+     * @param \stdClass $conv
+     * @param \context $context
+     * @param int $seconds How long it may take
+     * @return array The result; unfit when the answer goes against the facts, and no goal met when nobody could say
+     */
+    private static function second_look(
+        array $result,
+        ?array $plan,
+        array $card,
+        array $turns,
+        \stdClass $conv,
+        \context $context,
+        int $seconds
+    ): array {
+        if (empty($plan['amounts']) || !empty($plan['pressed']) || self::is_wrong($plan, $result)) {
+            return $result;
+        }
+        $open = array_column(array_filter($plan['goals'], fn($goal) => $goal['open'] && !$goal['optional']), 'text');
+        $claims = array_filter(
+            goal_prompt::claims($plan, $result['met']),
+            fn($claim) => goals::normalise((string)$claim['quote']) !== '' && in_array($claim['goal'], $open, true)
+        );
+        if (!$claims) {
+            return $result;
+        }
+        $question = goal_prompt::second_question((string)$card['holds'], $plan['before'], (string)end($turns)->text);
+        try {
+            $answer = $seconds > 0 ? ai_client::generate($question, $context, (int)$conv->userid, $seconds) : '';
+        } catch (\moodle_exception $e) {
+            $answer = '';
+        }
+        if (!preg_match('/"same"\s*:\s*"?(true|false)/i', $answer, $same)) {
+            // Better no tick now than one for a wrong answer.
+            return ['met' => []] + $result;
+        }
+        return ['unfit' => strtolower($same[1]) === 'false'] + $result;
+    }
+
+    /**
+     * Whether the person has gone on without the AI as often in a row as they may.
+     *
+     * @param \stdClass[] $turns
+     * @return bool
+     */
+    private static function is_alone(array $turns): bool {
+        $lines = array_filter($turns, fn($line) => $line->speaker !== 'student');
+        $last = array_slice(array_values($lines), -self::MOST_ALONE);
+        return count($last) === self::MOST_ALONE && !array_filter($last, fn($line) => ($line->signs ?? '') !== self::ALONE);
+    }
+
+    /**
+     * The AI did not answer in time: the person says the author's next line, nothing is ticked or counted as a try, and the talk
+     * goes on. An answer that comes later has nobody to go to.
+     *
+     * @param \stdClass $conv Updated in place
+     * @param \stdClass[] $rows
+     * @param \stdClass $inhand The goal in hand, of $rows
+     * @param \stdClass[] $turns
+     * @param string $text What the student said
+     * @param string $line What the person says now
+     * @param int|null $cut How much of the person's last line was heard, when the student cut in
+     * @return array The turn
+     */
+    private static function goes_on(
+        \stdClass $conv,
+        array $rows,
+        \stdClass $inhand,
+        array $turns,
+        string $text,
+        string $line,
+        ?int $cut
+    ): array {
+        global $DB;
+        $inhand->leads += goals::lead($inhand) !== '' ? 1 : 0;
+        $student = ['signs' => self::ALONE] + self::line('student', $text, 0, false, null);
+        $reply = ['signs' => self::ALONE] + self::line('character', $line, null, null, 'neutral');
+        $answer = self::turn($conv, $line, 'neutral', '') + self::goal_count($rows);
+        $last = end($turns) ?: null;
+        $conv->fallback = null;
+        $conv->waitsince = null;
+        $conv->waitasked = null;
+        $conv->timemodified = time();
+        if (self::is_preview($conv)) {
+            if ($cut !== null) {
+                $last->spokenchars = $cut;
+            }
+            goals::save($conv, $rows);
+            self::preview_store($conv, array_merge($turns, [(object)$student, (object)$reply]));
+            return $answer;
+        }
+        $transaction = $DB->start_delegated_transaction();
+        if ($cut !== null) {
+            $DB->set_field(self::TURNS, 'spokenchars', $cut, ['id' => $last->id]);
+        }
+        $DB->insert_record(self::TURNS, $student + ['convid' => $conv->id]);
+        $DB->insert_record(self::TURNS, $reply + ['convid' => $conv->id]);
+        goals::save($conv, $rows);
+        $DB->update_record(self::CONVS, $conv);
+        $transaction->allow_commit();
+        return $answer;
     }
 
     /**
@@ -739,7 +921,16 @@ class conversation_manager {
                 + self::lead_plan(self::plan($list, $rows, false, false), $card, $conv, $rows, $turns, $inhand, true);
             $context = \context_module::instance($cm->id);
             $silent = (object)['speaker' => 'student', 'text' => self::SAYS_NOTHING];
-            $result = self::answer($card, [...$turns, $silent], $conv, $context, [], [], '', $story, $plan);
+            $patience = $line !== '' ? self::GOES_ON : waiting_room::PATIENCE;
+            try {
+                $result = self::answer($card, [...$turns, $silent], $conv, $context, [], [], '', $story, $plan, $patience);
+            } catch (\moodle_exception $e) {
+                if ($line === '' || $e->errorcode !== 'error:aifailed') {
+                    throw $e;
+                }
+                // The author's line needs no AI.
+                $result = ['reply' => ''] + $result;
+            }
             if (!$result) {
                 return self::turn($conv, self::own_words('stillthinking', $card), 'thinking', '');
             }
@@ -1150,6 +1341,7 @@ class conversation_manager {
         $sentences = array_merge([], ...array_map(fn($line) => spoken::sentences($line), $lines));
         return [
             'wants' => goals::wants($card, $conv->opening ?? null),
+            'amounts' => (bool)spoken::amounts((string)($card['holds'] ?? ''), self::language($card)[0]),
             'before' => $turns ? self::heard(end($turns)) : '',
             'leads' => $inhand !== null,
             'now' => $inhand ? $order[$inhand->goalid] + 1 : 0,

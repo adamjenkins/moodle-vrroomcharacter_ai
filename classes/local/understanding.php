@@ -167,7 +167,8 @@ class understanding {
             return $signs;
         }
         // Asking the way is no progress and no sign of being lost: those lines are passed over.
-        $tries = array_values(array_filter($lines, fn($line) => (string)($line->signs ?? '') !== 'way'));
+        $tries = array_values(array_filter($lines, fn($line) => (string)($line->signs ?? '') !== 'way'
+            && (string)($line->signs ?? '') !== conversation_manager::ALONE));
         $stuck = fn($line) => $line && (int)$line->progress <= 0 && !self::checked($line);
         $count = count($tries);
         if ($stuck($tries[$count - 1] ?? null)) {
@@ -245,7 +246,7 @@ class understanding {
      * @return bool
      */
     public static function checked(\stdClass $line): bool {
-        return !in_array((string)($line->signs ?? ''), ['', 'way'], true);
+        return !in_array((string)($line->signs ?? ''), ['', 'way', conversation_manager::ALONE], true);
     }
 
     /**

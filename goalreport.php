@@ -52,6 +52,9 @@ if ($records) {
     echo html_writer::tag('p', get_string('goalreport_intro', 'vrroomcharacter_ai', goal_report::MIN_STUDENTS));
     $table = new \vrroomcharacter_ai\output\goals_table($cm, $records, goal_report::characters((int)$cm->instance));
     $table->out();
+    if ($alone = goal_report::alone_count((int)$cm->instance, $groupid)) {
+        echo html_writer::tag('p', get_string('goalreport_alone', 'vrroomcharacter_ai', $alone));
+    }
 } else {
     echo $OUTPUT->notification(get_string('goalreport_empty', 'vrroomcharacter_ai'), 'info', false);
 }

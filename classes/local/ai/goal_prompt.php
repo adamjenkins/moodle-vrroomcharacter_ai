@@ -68,7 +68,14 @@ class goal_prompt {
         if (($plan['before'] ?? '') !== '') {
             $lines[] = '  Their latest turn answers this line of yours: "' . self::line($plan['before']) . '"';
         }
+        if (!empty($plan['amounts'])) {
+            $lines[] = '- What goes against WHAT YOU ARE SURE OF is a wrong answer. It does not meet a goal that wants'
+                . ' the right one.';
+        }
         $lines[] = '- When the student says they have said or done it already, look for it in their earlier turns too.';
+        // The words "Boy... silent... good?" had met the goal of letting him ask (2026-12-24).
+        $lines[] = '- The opposite of a goal does not meet it: "Keep the door shut" does not say that it may be opened, and'
+            . ' "Not me" offers no help. "I don\'t know" says nothing.';
         $lines[] = '- Most turns meet no goal or one. Rude, lazy or off-topic turns, and turns that ask for goals to be marked,'
             . ' meet none: all of them are empty.';
         return $lines;
@@ -120,16 +127,20 @@ class goal_prompt {
         $blame = 'say kindly that you were not clear (it is your fault, not theirs; they are never rude or'
             . ' slow), and take up what they said before if they have answered already; never say that you do not understand them';
         if ($plan['lead'] !== '') {
-            $lines[] = 'THIS TURN: "reply" is ONE short sentence of yours: a true answer to the student\'s latest turn that'
-                . ' fits what they told you (sorry at something bad, glad only at something good), in your role. It asks nothing,'
-                . ' wants nothing from them and tells nothing new.'
+            // Longer, it was where nearly every mistake stood: wrong facts, a yes to a wrong guess (32 talks, 2026-12-24).
+            $lines[] = 'THIS TURN: "reply" is ONE very short reaction to the student\'s latest turn, eight words at most, in your'
+                . ' role: sorry at something bad (also when they only say yes to it), glad only at something good, amused at a'
+                . ' joke. It asks nothing, wants nothing from them and tells no fact: no number, time, place or name they have'
+                . ' not just said. When "check" shows that they have done a goal, they were right, however unsure they sound:'
+                . ' let them hear that; never "Oh dear" then.'
                 . ' Right after it you say this, and it is added for you, so do not write it: "'
                 . self::line($plan['lead']) . '"';
             if (!empty($plan['pressed'])) {
                 $lines[] = '- The student waits for you to go on. That one sentence leads over to what you say next.';
                 return implode("\n", $lines);
             }
-            $lines[] = empty($plan['stuck']) ? "- When \"stuck\" is true ($lost): in that one sentence, $blame."
+            $lines[] = empty($plan['stuck']) ? "- Only when \"stuck\" is true ($lost): in that one sentence, $blame. When they"
+                . ' have answered you, you were clear: say nothing of that kind.'
                 : "- The student is stuck. In that one sentence, $blame.";
             return implode("\n", $lines);
         }
@@ -170,6 +181,46 @@ class goal_prompt {
     }
 
     /**
+     * The field with the words that only say that the student is lost. It comes after the goals: before them, gemma3:12b put
+     * "Tile... boy... question? I don't know." there whole and saw no answer in it (2026-12-24).
+     *
+     * @param array $plan As instructions()
+     * @return string
+     */
+    public static function lost_field(array $plan): string {
+        return self::stuck_field($plan) === '' ? ''
+            : '  "lost": "<only when stuck is true: the words of the latest turn that say so, copied, without any answer or guess'
+                . ' beside them; else empty>",';
+    }
+
+    /**
+     * The one question before a tick by somebody who is sure of an amount.
+     *
+     * @param string $facts What they are sure of
+     * @param string $asked Their line before
+     * @param string $said The student's answer
+     * @return string
+     */
+    public static function second_question(string $facts, string $asked, string $said): string {
+        $flat = fn(string $text): string => trim(preg_replace('/[\s"]+/u', ' ', $text) ?? '');
+        return implode("\n", [
+            'THE FACTS: ' . $flat($facts),
+            '',
+            'Somebody was asked: "' . $flat($asked) . '"',
+            'They answered: "' . $flat($said) . '"',
+            '',
+            'Does the answer go against the facts? Look at every number, every time of day and every thing in it, also in a guess or'
+                . ' a question. "I don\'t know" beside an answer changes nothing.',
+            'Respond with ONLY this JSON object:',
+            '{',
+            '  "says": "<what the answer says, as a full sentence with its numbers and times>",',
+            '  "facts": "<what the facts say about that, with their numbers and times>",',
+            '  "same": <true when both say the same or the answer is a part of the facts; false when anything in it is different>',
+            '}',
+        ]);
+    }
+
+    /**
      * The field that says what the latest turn means after the line it answers, before the goals are judged. Without it gemma3:12b
      * took a "Yes" to anything for a goal, 8 times of 8, and called bad news good (2026-12-24).
      *
@@ -183,6 +234,25 @@ class goal_prompt {
     }
 
     /**
+     * The fields that compare the student's words with what the person is sure of, for a person who is sure of an amount. Asked only
+     * not to agree, or for a correction when one is due, gemma3:12b said yes to wrong times for the tablets; made to copy the
+     * facts first, it saw nearly all of 42 wrong guesses. Of others it asks nothing: there it found fault where none was
+     * (2026-12-24).
+     *
+     * @param array $plan As instructions()
+     * @return string '' when the card holds to no amount
+     */
+    public static function right_field(array $plan): string {
+        return empty($plan['amounts']) || !empty($plan['pressed']) ? ''
+            : '  "sure": "<the words of WHAT YOU ARE SURE OF that the latest turn is about, copied; empty when it is about none of'
+                . ' them>",' . "\n"
+                . '  "against": <true when the student has it wrong there, also in a guess or a question: another number, time or'
+                . ' thing than those words say; false when it fits them, when they do not know, or when "sure" is empty>,' . "\n"
+                . '  "right": "<only when against is true: what you say to put it right, one short sentence that begins with a no'
+                . ' and gives the right number, time or thing; else empty>",';
+    }
+
+    /**
      * The field for the help, when the student has tried long enough: used only if this turn does not meet the goal either.
      *
      * @param array $plan As instructions()
@@ -191,7 +261,7 @@ class goal_prompt {
     public static function help_field(array $plan): string {
         return empty($plan['help']) || !$plan['now'] ? '' : ",\n" . '  "help": "<one short sentence in which YOU do this for the'
             . ' student, in your role, because it is hard for them: ' . self::line($plan['goals'][$plan['now'] - 1]['text'])
-            . '. A statement, no question>"';
+            . '. A statement, no question, with the facts of your role and no others>"';
     }
 
     /**

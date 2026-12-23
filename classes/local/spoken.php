@@ -35,6 +35,12 @@ class spoken {
     const SHORT = 6;
     /** Words from which most of them in common tell that two sentences say the same. */
     const TELLING = 5;
+    /** Most words of the AI's own sentence in front of the author's line; letters in writing without spaces. */
+    const SMALL = 12;
+    /** The same in letters, for writing without spaces. */
+    const SMALL_LETTERS = 36;
+    /** Numbers up to this one are known in words. */
+    const SPELLED = 100;
 
     /**
      * The sentences of a text.
@@ -146,6 +152,70 @@ class spoken {
         // The author's last line is whole or not there at all; the talk never ends on nothing.
         $before = $said && goals::says((string)end($said), $closing);
         return implode(' ', $rest && $before ? $rest : [...$rest, $closing]);
+    }
+
+    /**
+     * The AI's own words in front of the author's line, as far as they can do no harm: short, and without a number or a name that
+     * nobody gave the person. The author's line alone is better than a wrong sentence (the pharmacist's "Lunchtime is good",
+     * 2026-12-24).
+     *
+     * @param string $reply
+     * @param string $facts What the person knows: their card, and what they said themselves
+     * @param string $told The student's words, for names
+     * @param string $language The language they speak, as in "en" or "en-US"
+     * @return string
+     */
+    public static function small(string $reply, string $facts, string $told, string $language): string {
+        $kept = [];
+        $known = self::amounts($facts, $language);
+        foreach (self::sentences($reply) as $sentence) {
+            $long = preg_match('/[\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}]/u', $sentence)
+                ? \core_text::strlen($sentence) > self::SMALL_LETTERS : count(self::words($sentence)) > self::SMALL;
+            preg_match_all('/(?<=[\p{Ll},;] )\p{Lu}\p{Ll}{2,}/u', $sentence, $names);
+            $new = array_diff(self::amounts($sentence, $language), $known)
+                || array_filter($names[0], fn($word) => !self::has($facts . ' ' . $told, $word));
+            if (!$long && !$new) {
+                $kept[] = $sentence;
+            }
+        }
+        return implode(' ', $kept);
+    }
+
+    /**
+     * The numbers in a text from two on, in figures or in words of the language: "one" is said of anything.
+     *
+     * @param string $text
+     * @param string $language As in "en" or "en-US"
+     * @return int[]
+     */
+    public static function amounts(string $text, string $language): array {
+        static $known = [];
+        if (!isset($known[$language])) {
+            $known[$language] = [];
+            $speller = class_exists('\NumberFormatter')
+                ? \NumberFormatter::create(str_replace('-', '_', $language), \NumberFormatter::SPELLOUT) : null;
+            for ($number = 2; $speller && $number <= self::SPELLED; $number++) {
+                $known[$language][goals::normalise((string)$speller->format($number))] = $number;
+            }
+            // The longest first: "twenty five" is not twenty and five.
+            uksort($known[$language], fn($a, $b) => strlen($b) <=> strlen($a));
+        }
+        $words = array_map(fn($word) => preg_quote((string)$word, '/'), array_keys($known[$language]));
+        $number = implode('|', ['\d+', ...$words]);
+        preg_match_all('/(?<![\p{L}\p{N}])(?:' . $number . ')(?![\p{L}\p{N}])/u', goals::normalise($text), $found);
+        $numbers = array_map(fn($word) => $known[$language][$word] ?? (int)$word, $found[0]);
+        return array_values(array_filter($numbers, fn($number) => $number > 1));
+    }
+
+    /**
+     * Whether a word stands in a text as a word of its own.
+     *
+     * @param string $text
+     * @param string $word
+     * @return bool
+     */
+    private static function has(string $text, string $word): bool {
+        return (bool)preg_match('/(?<![\p{L}\p{N}])' . preg_quote($word, '/') . '(?![\p{L}\p{N}])/u', $text);
     }
 
     /**

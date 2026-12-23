@@ -270,6 +270,183 @@ final class leading_talk_test extends \advanced_testcase {
     }
 
     /**
+     * Bug (the pharmacist, 2026-12-24: "Lunchtime, I guess?" got "Lunchtime is good."): before the author's line the AI's own
+     * sentence says no yes to what may be wrong, puts the student right, and brings no numbers or names of its own.
+     *
+     * @return void
+     */
+    public function test_the_ais_own_sentence_does_no_harm(): void {
+        $person = self::kuba();
+        $person['ai']['holds'] = 'One in the morning and one in the evening, so two tablets a day.';
+        $fx = $this->setup_room([$person]);
+        $this->fake_ai([
+            self::answer('Lunchtime is good.'),
+            self::answer('Yes, after each meal.', [1 => 'one after each meal'])
+                + ['against' => true, 'right' => 'No, only twice a day, morning and evening.'],
+            self::answer('Yes, that is right.', [1 => 'Are you OK?']) + ['against' => false, 'right' => 'No, twice.'],
+            ['same' => true],
+        ]);
+        $this->setUser($fx->student);
+        $talk = $this->open($fx, (int)$this->attempt($fx)->id);
+        $this->assertSame(self::SORRY[0], $this->say($talk, 'Lunchtime, I guess?')['text']);
+        $this->assertStringContainsString('"against": <true when', $this->prompts[0]);
+        $turn = $this->say($talk, 'So one after each meal, right?');
+        $this->assertSame('No, only twice a day, morning and evening. ' . self::SORRY[1], $turn['text']);
+        $this->assertSame(0, $turn['goals']['met'], 'a wrong amount meets no goal');
+        $this->assertSame('Yes, that is right. ' . self::WRONG[0], $this->say($talk, 'Are you OK?')['text']);
+    }
+
+    /**
+     * Bugs (2026-12-24): "Four is correct?" ticked, the pharmacist's "No" was cut off where the author's line said the same, and
+     * Kallias took "I don't know." for an answer.
+     *
+     * @return void
+     */
+    public function test_a_wrong_number_and_not_knowing_meet_nothing(): void {
+        $person = self::kuba();
+        $person['ai']['holds'] = 'One in the morning and one in the evening, so two tablets a day.';
+        $fx = $this->setup_room([$person]);
+        $no = 'No, one in the morning. ' . self::SORRY[1];
+        $this->fake_ai([
+            self::answer('Four is right.', [1 => 'Four is correct?']) + ['sure' => 'two tablets a day', 'against' => false],
+            ['says' => 'Four a day.', 'facts' => 'Two a day.', 'same' => false],
+            self::answer('Hm.') + ['sure' => 'two tablets a day', 'against' => true, 'right' => $no],
+            self::answer('Good.', [1 => 'Are you OK?']),
+            'no answer at all',
+            self::answer('Oh dear.', [1 => 'Are you OK?']) + ['against' => true, 'stuck' => true, 'lost' => "I don't know."],
+            ['same' => true],
+        ]);
+        $this->setUser($fx->student);
+        $talk = $this->open($fx, (int)$this->attempt($fx)->id);
+        $turn = $this->say($talk, 'Four is correct?');
+        $this->assertSame(0, $turn['goals']['met'], 'the second question finds it');
+        $this->assertStringContainsString('They answered: "Four is correct?"', $this->prompts[1]);
+        $this->assertSame('No, that is not right. ' . self::SORRY[0], $turn['text']);
+        $turn = $this->say($talk, 'Two in the evening, none in the morning.');
+        $this->assertStringStartsWith('No, one in the morning.', $turn['text']);
+        $this->assertCount(3, $this->prompts, 'nothing to tick, nothing to ask');
+        $this->assertSame(0, $this->say($talk, 'Are you OK?')['goals']['met'], 'nobody could say whether it is right');
+        $turn = $this->say($talk, "Are you OK? I don't know.");
+        $this->assertSame(1, $turn['goals']['met']);
+        $this->assertStringStartsWith('Yes, that is right.', $turn['text']);
+
+        $talk = $this->kuba_talks([
+            self::answer('Hm.', [1 => "I... I don't know."]) + ['stuck' => true, 'lost' => "I... I don't know."],
+            self::answer('Hm.', [1 => 'Are you OK?']) + ['stuck' => true, 'lost' => "I don't know."],
+        ]);
+        $this->assertSame(0, $this->say($talk, "Tile? I... I don't know.")['goals']['met']);
+        $this->assertSame(1, $this->say($talk, "Are you OK? I don't know.")['goals']['met'], 'an answer beside it counts');
+
+        $claims = [['goal' => 'Says what Sam drinks with them: water, or no milk', 'quote' => "I don't know."]];
+        $left = fn(string $text) => \vrroomcharacter_ai\local\goals::without_lost($claims, $text, "I... I don't know.");
+        $this->assertSame('water', $left("Water? I... I don't know.")[0]['quote']);
+        $this->assertSame([], $left("Tile? I... I don't know."));
+    }
+
+    /**
+     * Bug (2026-12-24): a call to the AI hung for two minutes and the talk was over. The person goes on with the author's next line
+     * after 25 seconds, twice in a row at most, and nothing is ticked, counted as a try or lost.
+     *
+     * @return void
+     */
+    public function test_the_talk_goes_on_without_the_ai(): void {
+        global $DB;
+        $talk = $this->kuba_talks([self::answer('Hm.')]);
+        $limit = new \stdClass();
+        \core\di::set(\core_ai\manager::class, new class ($limit) extends \core_ai\manager {
+            /**
+             * Constructor.
+             *
+             * @param \stdClass $limit Receives the seconds
+             */
+            public function __construct(
+                /** @var \stdClass Receives the seconds */
+                private \stdClass $limit
+            ) {
+            }
+
+            #[\Override]
+            public function is_action_available(string $actionclass): bool {
+                return true;
+            }
+
+            #[\Override]
+            public function process_action(\core_ai\aiactions\base $action): \core_ai\aiactions\responses\response_base {
+                $this->limit->seconds = \core\di::get(\core\http_client::class)->getConfig('timeout');
+                throw new \RuntimeException('timed out');
+            }
+        });
+        $turn = $this->say($talk, 'Are you OK?');
+        $this->assertDebuggingCalled();
+        $this->assertSame(self::SORRY[0], $turn['text']);
+        $this->assertSame(0, $turn['goals']['met']);
+        $this->assertSame(25, $limit->seconds);
+        $this->assertSame(self::SORRY[1], $this->say($talk, 'Hello?')['text']);
+        $this->assertDebuggingCalled();
+        $conv = $DB->get_record('vrroomcharacter_ai_conv', ['id' => $talk['conversationid']]);
+        $this->assertNull($conv->fallback, 'the script has not taken over');
+        $this->assertSame(0, (int)$conv->turns);
+        $count = fn(?int $group = null) => \vrroomcharacter_ai\local\goal_report::alone_count((int)$conv->vrroomid, $group);
+        $this->assertSame(2, $count(), 'the report tells the teacher');
+        $this->assertSame(0, $count(0), 'nobody of that group');
+        try {
+            $this->say($talk, 'Hello?');
+            $this->fail('Expected error:aifailed');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:aifailed', $e->errorcode, 'the script takes over the third time');
+        }
+        $this->assertDebuggingCalled();
+
+        $this->fake_ai([self::answer('Not really.', [1 => 'Are you OK?'])]);
+        $this->assertSame(1, $this->say($talk, 'Are you OK?')['goals']['met'], 'the AI is back');
+    }
+
+    /**
+     * Bug (Kallias, 2026-12-24): to "I do not understand." he said that he would say it again, and did not.
+     *
+     * @return void
+     */
+    public function test_who_promises_to_say_it_again_does(): void {
+        $talk = $this->kuba_talks([
+            self::answer('Hm.'),
+            self::answer('Let me say it again, slower.'),
+        ]);
+        $this->assertSame('Hm. ' . self::SORRY[0], $this->say($talk, 'Nice weather.')['text']);
+        $this->assertSame('Let me say it again, slower. ' . self::SORRY[0], $this->say($talk, 'I do not understand.')['text']);
+    }
+
+    /**
+     * What is left of the AI's own sentence.
+     *
+     * @param string $reply
+     * @param string $left
+     * @param string $language
+     * @return void
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('small_provider')]
+    public function test_small(string $reply, string $left, string $language = 'en'): void {
+        $facts = 'You are Hannah. Biscuit eats two times a day, since Wednesday. He weighs 580 grams.';
+        $this->assertSame($left, \vrroomcharacter_ai\local\spoken::small($reply, $facts, 'His name is Birdbrain', $language));
+    }
+
+    /**
+     * Sentences of the real AI's, and like them.
+     *
+     * @return array[]
+     */
+    public static function small_provider(): array {
+        return [
+            'a reaction' => ['Oh dear, poor bird.', 'Oh dear, poor bird.'],
+            'a number nobody gave it' => ['Oh dear. He eats three times a day.', 'Oh dear.'],
+            'a number of its card, in figures' => ['Only 2 times!', 'Only 2 times!'],
+            'in another language' => ['Pobre. Come tres veces.', 'Pobre.', 'es'],
+            'a name of the student\'s' => ['Oh, Birdbrain!', 'Oh, Birdbrain!'],
+            'a name nobody gave it' => ['That was surely Monos.', ''],
+            'long' => ['Think of the bird, who sits there all day long and waits for somebody who speaks with him.', ''],
+        ];
+    }
+
+    /**
      * No new sentence begins after "Dr."
      *
      * @return void
@@ -322,7 +499,8 @@ final class leading_talk_test extends \advanced_testcase {
     public function test_asked_to_repeat_the_person_repeats(): void {
         $talk = $this->kuba_talks([self::answer('My lab is a mess.'), self::answer('My lab is a mess.')]);
         $this->say($talk, 'Hello.');
-        $this->assertSame('My lab is a mess.', $this->say($talk, 'Can you say that again?')['text']);
+        $again = 'My lab is a mess. ' . self::SORRY[0];
+        $this->assertSame($again, $this->say($talk, 'Can you say that again?')['text'], 'the author\'s line too');
     }
 
     /**

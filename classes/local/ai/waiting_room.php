@@ -52,15 +52,16 @@ class waiting_room {
      * Lets a talk in, or not now.
      *
      * @param \stdClass $conv The conversation; waitsince and waitasked are kept in it
+     * @param int $patience Seconds from the first asking to the answer
      * @return array {lock: the place (leave()), seconds: how long the answer may take, from: when it was let in}
      * @throws \moodle_exception error:aibusy when others are first; error:aifailed when it would take too long
      */
-    public static function enter(\stdClass $conv): array {
+    public static function enter(\stdClass $conv, int $patience = self::PATIENCE): array {
         global $DB;
         $most = self::at_once();
         $now = self::now();
         if ($most <= 0) {
-            return ['lock' => null, 'seconds' => ai_client::timeout(), 'from' => $now];
+            return ['lock' => null, 'seconds' => min(ai_client::timeout(), $patience), 'from' => $now];
         }
         $preview = conversation_manager::is_preview($conv);
         $same = !$preview && !empty($conv->waitsince) && $conv->waitasked > $now - self::GONE;
@@ -71,10 +72,10 @@ class waiting_room {
             ['left' => (int)$now - self::LEFT, 'me' => $conv->id, 'since' => $since, 'same' => $since, 'mine' => $conv->id]
         );
         $waited = max(0, (int)$now - $since);
-        $usual = self::usual($most);
+        $usual = min($patience / 2, self::usual($most));
         // A place for each who comes before, and one more.
         $lock = $before < $most ? self::place($most, $before + 1) : null;
-        if ($lock && $waited > 0 && self::PATIENCE - $waited < $usual) {
+        if ($lock && $waited > 0 && $patience - $waited < $usual) {
             $lock->release();
             throw new \moodle_exception('error:aifailed', 'vrroomcharacter_ai');
         }
@@ -84,11 +85,11 @@ class waiting_room {
                 $DB->update_record(conversation_manager::CONVS, (object)['id' => $conv->id,
                     'waitsince' => $since - self::LEFT, 'waitasked' => $conv->waitasked - self::LEFT]);
             }
-            $seconds = $waited > 0 ? min(ai_client::timeout(), self::PATIENCE - $waited) : ai_client::timeout();
+            $seconds = $waited > 0 ? min(ai_client::timeout(), $patience - $waited) : min(ai_client::timeout(), $patience);
             return ['lock' => $lock, 'seconds' => $seconds, 'from' => $now];
         }
         // Those before them and one inside have to go first, then their own answer takes as long.
-        if ($waited + (($before + 1) / $most + 1) * $usual > self::PATIENCE) {
+        if ($waited + (($before + 1) / $most + 1) * $usual > $patience) {
             throw new \moodle_exception('error:aifailed', 'vrroomcharacter_ai');
         }
         if (!$preview) {
