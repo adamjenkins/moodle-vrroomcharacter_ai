@@ -17,6 +17,8 @@
 namespace vrroomcharacter_ai\external;
 
 use core_external\external_api;
+use mod_vrroom\local\attempt\attempt_manager;
+use mod_vrroom\local\instance_manager;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
@@ -36,7 +38,9 @@ require_once($CFG->dirroot . '/mod/vrroom/character/ai/tests/classes/fixtures_tr
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 #[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\external\speak::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\external\read::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\external\transcribe::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\local\speech\store::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\vrroomcharacter_ai\local\speech\server::class)]
 final class speech_test extends \advanced_testcase {
     use \vrroomcharacter_ai\fixtures_trait;
@@ -142,6 +146,147 @@ final class speech_test extends \advanced_testcase {
         $sent = json_decode((string)$this->requests[1]['request']->getBody(), true);
         $this->assertSame(['model' => 'lfm3-audio:latest', 'input' => 'Laptops out, please.', 'voice' => 'female-japanese',
             'response_format' => 'wav'], $sent);
+    }
+
+    /**
+     * A line of the script is read by its id, with the card's voice though the person is no AI character, made once for
+     * everybody; what is not a stored line, another's attempt and another activity are refused.
+     *
+     * @return void
+     */
+    public function test_read_script(): void {
+        global $DB;
+        $plain = self::ai_character([]);
+        $plain['id'] = 'c-kuba';
+        unset($plain['persona'], $plain['goal']);
+        $plain['ai'] = ['enabled' => false, 'voice' => 'male-polish'];
+        $plain['dialogue'] = ['start' => 'a', 'lines' => [
+            'a' => ['text' => 'We are here &amp; safe.', 'replies' => []],
+            'b' => ['text' => 'Who are you two?', 'glitch' => ['kind' => 'fast', 'text' => 'Who-are-you-two?'], 'replies' => []],
+            'c' => ['text' => 'Come in.', 'replies' => [],
+                'glitch' => ['kind' => 'language', 'text' => 'Komm rein.', 'lang' => 'de']],
+        ]];
+        $fx = $this->setup_room([self::ai_character(['language' => 'en']), $plain]);
+        $this->mock_server([
+            new Response(200, ['Content-Type' => 'audio/wav'], "RIFF\nWAV"),
+            new Response(200, ['Content-Type' => 'audio/wav'], 'FAST'),
+            new Response(200, ['Content-Type' => 'audio/wav'], 'GERMAN'),
+            new Response(200, ['Content-Type' => 'audio/wav'], 'CALL'),
+        ]);
+        set_config('readscript', 1, 'vrroomcharacter_ai');
+        $cmid = (int)$fx->cm->id;
+        $this->setUser($fx->student);
+        $attempt = (int)$this->attempt($fx)->id;
+        $read = fn(int $cmid, int $attempt, string $who, string $line, ...$more) => external_api::clean_returnvalue(
+            read::execute_returns(),
+            read::execute($cmid, $attempt, $who, $line, ...$more)
+        );
+        $first = $read($cmid, $attempt, 'c-kuba', 'a');
+        $this->assertSame(['We are here & safe.', 1, 'audio/wav'], [$first['text'], $first['count'], $first['mimetype']]);
+        $this->assertSame("RIFF\nWAV", base64_decode($first['audio']));
+        $sent = json_decode((string)$this->requests[0]['request']->getBody(), true);
+        $this->assertSame(['We are here & safe.', 'male-polish'], [$sent['input'], $sent['voice']]);
+
+        // For another student too: kept, not made again.
+        $other = $this->getDataGenerator()->create_and_enrol($fx->course, 'student');
+        $this->setUser($other);
+        $theirs = (int)attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$other->id)[0]->id;
+        $this->assertSame($first, $read($cmid, $theirs, 'c-kuba', 'a'));
+        $this->assertCount(1, $this->requests);
+
+        $second = $this->getDataGenerator()->create_module('vrroom', ['course' => $fx->course->id]);
+        $refused = [
+            'another\'s attempt' => [$cmid, $attempt, 'c-kuba', 'a'],
+            'another activity' => [(int)$second->cmid, $theirs, 'c-kuba', 'a'],
+            'no such line' => [$cmid, $theirs, 'c-kuba', 'zz'],
+            'nobody' => [$cmid, $theirs, 'c-nobody', 'a'],
+            'no such part' => [$cmid, $theirs, 'c-kuba', 'a', 1],
+            'a preview by a student' => [$cmid, 0, 'c-kuba', 'a'],
+        ];
+        foreach ($refused as $name => $call) {
+            try {
+                $read(...$call);
+                $this->fail($name);
+            } catch (\moodle_exception $e) {
+                $this->assertNotSame('', $e->errorcode, $name);
+            }
+        }
+        $this->assertCount(1, $this->requests);
+        // As they come through wrong: the words of a line said too fast, and another language by a voice that has it.
+        $asked = function (string $line) use ($read, $cmid, $theirs): array {
+            $read($cmid, $theirs, 'c-kuba', $line, 0, true);
+            $sent = json_decode((string)end($this->requests)['request']->getBody(), true);
+            return [$sent['input'], $sent['voice']];
+        };
+        $this->assertSame(['Who are you two?', 'male-polish'], $asked('b'));
+        $this->assertSame(['Komm rein.', 'male-german'], $asked('c'));
+        // What a rule has somebody call out: by the rule and its action, in the attempt's own version of the story.
+        $graph = instance_manager::get_graph((int)$fx->vrroom->id);
+        $graph['rules'][] = ['id' => 'r-call', 'on' => ['on' => 'start'], 'actions' => [
+            ['do' => 'say', 'text' => 'Rain.'], ['do' => 'say', 'character' => 'c-kuba', 'text' => 'Hey! You.']]];
+        $DB->insert_record('vrroom_graphs', ['vrroomid' => $fx->vrroom->id, 'version' => 99, 'graphjson' => json_encode($graph),
+            'timecreated' => time()]);
+        $call = fn(int $action) => $read($cmid, $theirs, '', '', 0, false, 'r-call', $action);
+        try {
+            $call(1);
+            $this->fail('a rule of another version');
+        } catch (\invalid_parameter_exception $e) {
+            $this->assertStringContainsString('rule', $e->debuginfo);
+        }
+        $DB->set_field('vrroom_attempts', 'graphversion', 99, ['id' => $theirs]);
+        $this->assertSame('Hey! You.', $call(1)['text']);
+        $this->assertSame('male-polish', json_decode((string)end($this->requests)['request']->getBody(), true)['voice']);
+        foreach ([0, 7] as $nobody) {
+            try {
+                $call($nobody);
+                $this->fail('nobody says it');
+            } catch (\invalid_parameter_exception $e) {
+                $this->assertStringContainsString('rule', $e->debuginfo);
+            }
+        }
+        // Switched off by the administrator: the page is told of no reader, and the service refuses.
+        $brain = new \vrroomcharacter_ai\brain();
+        $this->assertSame(['pace' => 145], $brain->reader($fx->cm)['config']);
+        set_config('readscript', 0, 'vrroomcharacter_ai');
+        $this->assertNull($brain->reader($fx->cm));
+        $this->expectExceptionMessage(get_string('error:disabled', 'vrroomcharacter_ai'));
+        $read($cmid, $theirs, 'c-kuba', 'a');
+    }
+
+    /**
+     * What is spoken of a line with noises in it, as the story writes them; "|" stands before a part that follows a silence.
+     *
+     * @param string $line
+     * @param string $spoken
+     * @return void
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('noises')]
+    public function test_noise_is_silence(string $line, string $spoken): void {
+        $parts = \vrroomcharacter_ai\local\speech\chunker::parts($line);
+        $this->assertSame($spoken, implode(' ', array_map(fn($part) => ($part['pause'] ? '|' : '') . $part['text'], $parts)));
+    }
+
+    /**
+     * Lines and what is spoken of them.
+     *
+     * @return array[]
+     */
+    public static function noises(): array {
+        return [
+            'none' => ['Mr. Peck — a well-known man — is 5 minutes late.', 'Mr. Peck — a well-known man — is 5 minutes late.'],
+            'an abbreviation' => ['A DVD, HTML and 1.5 metres.', 'A DVD, HTML and 1.5 metres.'],
+            'a press' => ['I say two words to them: — THUD — and good luck.', 'I say two words to them: |and good luck.'],
+            'the clip breaks up' => ['Out by— [kssshhh] —I\'m sorry.', 'Out by |I\'m sorry.'],
+            'without brackets' => ['Not now— kssshhh —cancelled.', 'Not now |cancelled.'],
+            'letters only' => ['Then help me with these. KXRTM PWQZA [kssshhh] LMNVB.', 'Then help me with these. |PWQZA'],
+            'at both ends' => ['[krrsh] Great minds [krrsh]', '|Great minds'],
+            'words broken off' => ['Th-- you a--! I n--d help', 'Th |you a |I n |d help'],
+            'without a breath' => ["I'm-on-the-phone-with-the-studio. A well-to-do man.",
+                "I'm on the phone with the studio. A well-to-do man."],
+            'only noise' => ['[krrsh]', ''],
+            'another language' => ['Dziękuję. Wszyscy są tutaj.', 'Dziękuję. Wszyscy są tutaj.'],
+            'Japanese' => ['うちの人、もう台所に来えへんねん。', 'うちの人、もう台所に来えへんねん。'],
+        ];
     }
 
     /**

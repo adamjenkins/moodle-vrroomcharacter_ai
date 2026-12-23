@@ -127,6 +127,20 @@ if ($hassiteconfig && $settings) {
             PARAM_TEXT
         ));
     }
+    $settings->add(new admin_setting_configtext(
+        "$c/speechpace",
+        get_string('speechpace', $c),
+        get_string('speechpace_desc', $c),
+        \vrroomcharacter_ai\local\speech\server::PACE,
+        PARAM_INT,
+        4
+    ));
+    $settings->add(new admin_setting_configcheckbox(
+        "$c/readscript",
+        get_string('readscript', $c),
+        get_string('readscript_desc', $c),
+        1
+    ));
     $formats = array_keys(\vrroomcharacter_ai\local\speech\server::OUTPUT_FORMATS);
     $settings->add(new admin_setting_configselect(
         "$c/speechformat",

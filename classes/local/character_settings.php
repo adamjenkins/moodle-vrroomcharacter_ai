@@ -123,6 +123,21 @@ class character_settings {
     }
 
     /**
+     * What a character's card says of its voice, also when the character is no AI character: its script is read aloud too.
+     *
+     * @param array $character The scene character
+     * @param array[] $others The activity's characters: without a language of its own it speaks theirs
+     * @return array {voicekind, voice, language}
+     */
+    public static function voice_card(array $character, array $others = []): array {
+        $of = fn(array $one, string $key): string => is_array($one[self::KEY] ?? null) && is_string($one[self::KEY][$key] ?? null)
+            ? trim($one[self::KEY][$key]) : '';
+        $languages = array_filter(array_map(fn($one) => $of($one, 'language'), [$character, ...$others]));
+        return ['voicekind' => $of($character, 'voicekind'), 'voice' => $of($character, 'voice'),
+            'language' => reset($languages) ?: ''];
+    }
+
+    /**
      * A character's AI card with every default filled in, or null when the character is not an AI character.
      *
      * @param array $character The scene character

@@ -53,6 +53,14 @@ $functions = [
         'ajax' => true,
         'capabilities' => 'mod/vrroom:view, mod/vrroom:attempt',
     ],
+    'vrroomcharacter_ai_read' => [
+        'classname' => \vrroomcharacter_ai\external\read::class,
+        'description' => 'Read one part of a line of a character\'s script aloud with the site\'s speech server.',
+        'type' => 'read',
+        'ajax' => true,
+        'readonlysession' => true,
+        'capabilities' => 'mod/vrroom:view, mod/vrroom:attempt',
+    ],
     'vrroomcharacter_ai_transcribe' => [
         'classname' => \vrroomcharacter_ai\external\transcribe::class,
         'description' => 'Turn a student\'s recorded words to an AI character into text with the site\'s speech server.',

@@ -34,6 +34,35 @@ class chunker {
     /** Hard cap on the number of chunks a reply is split into. */
     const MAX_CHUNKS = 12;
 
+    /** What a line shows for a noise: "[krrsh]", "— THUD —", letters no word has ("kssshhh", "KXRTM"), a word broken off ("Th--"). */
+    const NOISE = '/\[[^\]]*\]|[—–]\s*\p{Lu}{3,}\s*[—–]|(?<![\p{L}\'’])[b-df-hj-np-tv-xz]{5,}(?![\p{L}\'’])|--+/iu';
+
+    /**
+     * What is spoken of a line, chunk by chunk: a noise in it is a short silence, never read out.
+     *
+     * @param string $text The line as shown
+     * @return array[] {text: string, pause: bool, a silence comes before it}; none when there is nothing to say
+     */
+    public static function parts(string $text): array {
+        $parts = [];
+        $pause = false;
+        // Somebody who talks without a breath: "I'm-on-the-phone-with-the-studio" is spoken as words.
+        $text = preg_replace_callback('/[^\s-]+(?:-[^\s-]+){3,}/u', fn($run) => str_replace('-', ' ', $run[0]), $text);
+        foreach (preg_split(self::NOISE, $text) ?: [$text] as $i => $piece) {
+            $pause = $pause || $i > 0;
+            // Dashes that led to the noise, and the marks of a sentence whose words it swallowed.
+            $piece = preg_replace('/^(?:(?!-\d)[^\p{L}\p{N}\'"“‘¿¡(])+|[\s—–-]+$/u', '', $piece);
+            if (!preg_match('/[\p{L}\p{N}]/u', $piece)) {
+                continue;
+            }
+            foreach (self::split($piece) as $chunk) {
+                $parts[] = ['text' => $chunk, 'pause' => $pause];
+                $pause = false;
+            }
+        }
+        return $parts;
+    }
+
     /**
      * Splits text into chunks; joining them with single spaces gives the text back.
      *

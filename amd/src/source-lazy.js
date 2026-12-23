@@ -33,6 +33,7 @@ import Policy from 'core_ai/policy';
 import PolicyModal from 'core_ai/policymodal';
 import {getPolicyStatus as serverPolicyStatus} from 'core_ai/repository';
 import {getString} from 'core/str';
+import {playLine, rateFor} from 'vrroomcharacter_ai/player-lazy';
 
 /** Longest recording, in ms. */
 const MAX_RECORDING = 15000;
@@ -300,8 +301,8 @@ const recogniseInBrowser = (lang, control) => new Promise((resolve, reject) => {
  * @param {Object} config The brain's launch config (brain::launch_config())
  * @param {Object} context {cmid, attemptid (0 in a teacher's preview), characterid, sceneid, name, preview,
  *     opening? (the line its script opens with now),
- *     hold? (fn), places? (fn)}
- * @returns {Object} {start, say, repair, close, listen?, speak?}
+ *     hold? (fn), places? (fn), muted? (fn)}
+ * @returns {Object} {start, say, repair, hush, close, listen?, speak?}
  */
 export const createSource = (config, context) => {
     const speech = config.speech || {};
@@ -387,6 +388,13 @@ export const createSource = (config, context) => {
         },
 
         /**
+         * The room's sound was switched off: silent now, and the talk goes on.
+         */
+        hush() {
+            stopSpeaking();
+        },
+
+        /**
          * The bubble closed: stop speaking and listening. Never throws.
          */
         close() {
@@ -401,27 +409,9 @@ export const createSource = (config, context) => {
     };
 
     if (speech.speak === 'server' || speech.speak === 'browser') {
-        const speakOnServer = async(state) => {
-            let count = 1;
-            for (let chunk = 0; chunk < count && !state.cancelled; chunk++) {
-                const part = await call('vrroomcharacter_ai_speak', {conversationid, chunk});
-                count = part.count;
-                if (state.cancelled) {
-                    return;
-                }
-                const audio = new Audio(`data:${part.mimetype};base64,${part.audio}`);
-                state.audio = audio;
-                await new Promise((resolve, reject) => {
-                    audio.onended = resolve;
-                    audio.onpause = resolve;
-                    audio.onerror = () => reject(new Error('Audio failed'));
-                    audio.play().catch(reject);
-                });
-                if (!state.cancelled) {
-                    state.heard += part.text.length + 1;
-                }
-            }
-        };
+        const pace = Number(speech.pace) || 0;
+        const speakOnServer = (state) => playLine((chunk) => call('vrroomcharacter_ai_speak', {conversationid, chunk}),
+            state, pace, state.manner);
 
         const speakInBrowser = (state, text) => new Promise((resolve, reject) => {
             if (!window.speechSynthesis) {
@@ -431,6 +421,7 @@ export const createSource = (config, context) => {
             state.browser = true;
             const utterance = new SpeechSynthesisUtterance(text);
             utterance.lang = speech.lang || document.documentElement.lang || 'en';
+            utterance.rate = rateFor('', 0, pace, state.manner);
             utterance.onboundary = (e) => {
                 state.heard = e.charIndex;
             };
@@ -448,10 +439,12 @@ export const createSource = (config, context) => {
          */
         source.speak = async(turn) => {
             stopSpeaking();
-            if (closed || !turn?.text) {
+            if (closed || !turn?.text || (typeof context.muted === 'function' && context.muted())) {
                 return;
             }
-            const state = {heard: 0, finished: false, cancelled: false, cancel: () => {
+            // "Could you say that more slowly?": the answer is.
+            const manner = turn.counted === 'slower' ? 'slower' : '';
+            const state = {heard: 0, finished: false, cancelled: false, manner: manner, cancel: () => {
                 state.cancelled = true;
                 state.audio?.pause();
                 if (state.browser) {

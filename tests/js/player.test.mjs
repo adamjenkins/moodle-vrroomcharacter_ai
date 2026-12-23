@@ -1,0 +1,71 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Speech at a learner's pace: how fast a part is played, and that every part of a line is, until it is stopped.
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {playLine, rateFor} from 'vrroomcharacter_ai/player-lazy';
+
+globalThis.window ??= globalThis;
+const TEN = 'one two three four five six seven eight nine ten';
+
+test('a fast voice is played slower, a slow one as it is, never slower than words hold together', () => {
+    // Ten words in 3 seconds: 200 a minute.
+    assert.equal(rateFor(TEN, 3, 145), 0.73);
+    assert.equal(rateFor(TEN, 3, 145, 'slower'), 0.58);
+    assert.equal(rateFor(TEN, 5, 145), 1, '120 a minute');
+    assert.equal(rateFor(TEN, 1.5, 145), 0.65, '400 a minute');
+    assert.equal(rateFor(TEN, 3, 0), 1, 'as the voice does');
+    assert.equal(rateFor(TEN, 3, 0, 'slower'), 0.8);
+    assert.equal(rateFor('Good evening!', 1, 145), 0.85, 'too short to count');
+    assert.equal(rateFor('こんばんは。どなたですか。', 3, 145), 0.85, 'no spaces to count');
+    assert.equal(rateFor(TEN, NaN, 145), 0.85);
+    assert.equal(rateFor(TEN, 3, 145, 'fast'), 1.3, 'too fast on purpose: 260 a minute');
+    assert.equal(rateFor(TEN, 2, 145, 'fast'), 1, 'fast already');
+    assert.equal(rateFor('Who are you?', 1, 145, 'fast'), 1.5);
+});
+
+test('every part is played at its rate; a line stopped fetches no more', async() => {
+    const played = [];
+    globalThis.Audio = class {
+        constructor(src) {
+            this.src = src;
+            this.duration = 3;
+        }
+        play() {
+            played.push([this.src, this.playbackRate, this.preservesPitch]);
+            setTimeout(() => this.onended(), 1);
+            return Promise.resolve();
+        }
+    };
+    const part = (chunk) => Promise.resolve({text: TEN, count: 2, mimetype: 'audio/wav', audio: 'QUJD' + chunk});
+    const state = {cancelled: false, heard: 0};
+    await playLine(part, state, 145);
+    assert.deepEqual(played, [['data:audio/wav;base64,QUJD0', 0.73, true], ['data:audio/wav;base64,QUJD1', 0.73, true]]);
+    assert.equal(state.heard, 2 * (TEN.length + 1));
+    played.length = 0;
+    const stopped = {cancelled: false, heard: 0};
+    await playLine((chunk) => {
+        stopped.cancelled = true;
+        return part(chunk);
+    }, stopped, 145);
+    assert.deepEqual(played, []);
+});

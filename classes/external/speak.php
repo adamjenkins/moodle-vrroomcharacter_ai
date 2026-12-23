@@ -72,14 +72,15 @@ class speak extends external_api {
         if (!$line) {
             throw new \moodle_exception('error:noconversation', 'vrroomcharacter_ai');
         }
-        $chunks = chunker::split((string)$line->text);
+        $chunks = chunker::parts((string)$line->text);
         if ($chunk < 0 || $chunk >= count($chunks)) {
             throw new \invalid_parameter_exception('chunk');
         }
         rate_limiter::check('speak', (int)$USER->id);
-        $audio = server::synthesise($chunks[$chunk], server::voice_of($card), conversation_manager::language($card)[0]);
+        $audio = server::synthesise($chunks[$chunk]['text'], server::voice_of($card), conversation_manager::language($card)[0]);
         return [
-            'text' => $chunks[$chunk],
+            'text' => $chunks[$chunk]['text'],
+            'pause' => $chunks[$chunk]['pause'],
             'count' => count($chunks),
             'mimetype' => $audio['mimetype'],
             'audio' => base64_encode($audio['audio']),
@@ -94,6 +95,7 @@ class speak extends external_api {
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
             'text' => new external_value(PARAM_TEXT, 'The text of this chunk'),
+            'pause' => new external_value(PARAM_BOOL, 'Whether a short silence comes before it: a noise hid a word there'),
             'count' => new external_value(PARAM_INT, 'How many chunks the line has'),
             'mimetype' => new external_value(PARAM_RAW, 'Audio MIME type'),
             'audio' => new external_value(PARAM_RAW, 'Base64-encoded audio'),

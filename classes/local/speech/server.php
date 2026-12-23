@@ -65,6 +65,9 @@ class server {
         'sv' => 'swedish', 'tr' => 'turkish',
     ];
 
+    /** Words a minute that learners of about B1 follow; the voices measured speak 165 to 229 (2026-12-23). */
+    const PACE = 145;
+
     /** Seconds a request may take. */
     const TIMEOUT = 30;
 
@@ -98,6 +101,16 @@ class server {
     }
 
     /**
+     * How fast characters speak, in words a minute: the browser plays a faster voice slower.
+     *
+     * @return int 0 for as fast as the voice does
+     */
+    public static function pace(): int {
+        $pace = get_config('vrroomcharacter_ai', 'speechpace');
+        return $pace === false ? self::PACE : min(300, max(0, (int)$pace));
+    }
+
+    /**
      * The voice of a character: the one its card names, else the site's female or male voice when the card asks for that,
      * else the site's default voice.
      *
@@ -112,6 +125,21 @@ class server {
             }
         }
         return self::config('voice');
+    }
+
+    /**
+     * The same person's voice for words of another language, where the server's voices are named by language (Ollama).
+     *
+     * @param string $voice voice_of()
+     * @param string $language BCP 47 tag of the words
+     * @return string The voice itself when the server has none for that language
+     */
+    public static function voice_for(string $voice, string $language): string {
+        if (!preg_match('/^(female|male)(-|$)/', $voice, $m)) {
+            return $voice;
+        }
+        $other = self::voice_in($m[1], $language);
+        return $other === $m[1] ? $voice : $other;
     }
 
     /**

@@ -91,17 +91,26 @@ class conversation_manager {
      * @return array|null
      */
     public static function find_character(int $vrroomid, string $characterid): ?array {
-        if ($characterid === '') {
-            return null;
-        }
-        foreach (\mod_vrroom\local\instance_manager::get_scenes($vrroomid) as $scene) {
-            foreach (\mod_vrroom\local\scene\room_characters::of(is_array($scene) ? $scene : []) as $character) {
-                if ((string)($character['id'] ?? '') === $characterid) {
-                    return $character;
-                }
+        foreach ($characterid === '' ? [] : self::characters($vrroomid) as $character) {
+            if ((string)($character['id'] ?? '') === $characterid) {
+                return $character;
             }
         }
         return null;
+    }
+
+    /**
+     * Every character of an activity as stored in its scenes.
+     *
+     * @param int $vrroomid
+     * @return array[]
+     */
+    public static function characters(int $vrroomid): array {
+        $all = array_map(
+            fn($scene) => \mod_vrroom\local\scene\room_characters::of(is_array($scene) ? $scene : []),
+            array_values(\mod_vrroom\local\instance_manager::get_scenes($vrroomid))
+        );
+        return array_values(array_filter(array_merge(...$all), 'is_array'));
     }
 
     /**

@@ -77,9 +77,25 @@ class brain extends \mod_vrroom\local\character\brain {
                 'listen' => server::can_listen() ? 'server' : ($browser ? 'browser' : ''),
                 'browserfallback' => $browser,
                 'lang' => $lang,
+                'pace' => server::pace(),
                 'consent' => $consent === '' ? '' : format_text($consent, FORMAT_MOODLE, ['context' => $context]),
             ],
         ];
+    }
+
+    /**
+     * How a room reads its script aloud, or null when it stays silent: without a speech server the browser's own voices are for
+     * talks with the AI only, and an administrator can switch it off.
+     *
+     * @param \cm_info $cm
+     * @return array|null {module, config}
+     */
+    public function reader(\cm_info $cm): ?array {
+        $on = !empty(get_config('vrroomcharacter_ai', 'readscript'));
+        if (!$on || !conversation_manager::site_enabled() || !server::can_speak()) {
+            return null;
+        }
+        return ['module' => 'vrroomcharacter_ai/reader-lazy', 'config' => ['pace' => server::pace()]];
     }
 
     /**
