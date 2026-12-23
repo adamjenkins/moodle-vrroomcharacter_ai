@@ -20,6 +20,7 @@ use core_privacy\local\metadata\collection;
 use core_privacy\local\request\transform;
 use core_privacy\local\request\writer;
 use vrroomcharacter_ai\local\conversation_manager;
+use vrroomcharacter_ai\local\goals;
 
 /**
  * Privacy provider: students' conversations with AI characters, kept per VR room attempt. mod_vrroom finds the users
@@ -63,6 +64,23 @@ class provider implements
             'strategy' => 'privacy:metadata:turn:strategy',
             'timecreated' => 'privacy:metadata:turn:timecreated',
         ], 'privacy:metadata:turn');
+        $collection->add_database_table('vrroomcharacter_ai_goal', [
+            'vrroomid' => 'privacy:metadata:goal:vrroomid',
+            'attemptid' => 'privacy:metadata:goal:attemptid',
+            'userid' => 'privacy:metadata:goal:userid',
+            'characterid' => 'privacy:metadata:goal:characterid',
+            'talk' => 'privacy:metadata:goal:talk',
+            'goalid' => 'privacy:metadata:goal:goalid',
+            'goaltext' => 'privacy:metadata:goal:goaltext',
+            'optional' => 'privacy:metadata:goal:optional',
+            'quote' => 'privacy:metadata:goal:quote',
+            'turnid' => 'privacy:metadata:goal:turnid',
+            'timeclaimed' => 'privacy:metadata:goal:timeclaimed',
+            'timemet' => 'privacy:metadata:goal:timemet',
+            'turns' => 'privacy:metadata:goal:turns',
+            'hints' => 'privacy:metadata:goal:hints',
+            'timecreated' => 'privacy:metadata:goal:timecreated',
+        ], 'privacy:metadata:goal');
         $collection->add_subsystem_link('core_ai', [], 'privacy:metadata:core_ai');
         $collection->add_external_location_link('speechserver', [
             'text' => 'privacy:metadata:speechserver:text',
@@ -72,7 +90,7 @@ class provider implements
     }
 
     /**
-     * Exports an attempt's conversations, one folder each below the attempt's subcontext.
+     * Exports an attempt's conversations, one folder each below the attempt's subcontext, and the goals of its talks.
      *
      * @param \context_module $context
      * @param \stdClass $attempt
@@ -115,10 +133,36 @@ class provider implements
                 ]
             );
         }
+
+        $time = fn($value) => $value === null ? null : transform::datetime($value);
+        $met = [];
+        $where = ['attemptid' => $attempt->id, 'userid' => $attempt->userid];
+        foreach ($DB->get_records(goals::TABLE, $where, 'id ASC') as $goal) {
+            $met[] = [
+                'character' => $goal->characterid,
+                'talk' => $goal->talk,
+                'goalid' => $goal->goalid,
+                'goal' => $goal->goaltext,
+                'optional' => transform::yesno($goal->optional),
+                'quote' => $goal->quote,
+                'line' => $goal->turnid,
+                'timeclaimed' => $time($goal->timeclaimed),
+                'timemet' => $time($goal->timemet),
+                'turns' => $goal->turns,
+                'hints' => $goal->hints,
+                'timecreated' => $time($goal->timecreated),
+            ];
+        }
+        if ($met) {
+            writer::with_context($context)->export_data(
+                array_merge($subcontext, [get_string('privacy:goals', 'vrroomcharacter_ai')]),
+                (object)['goals' => $met]
+            );
+        }
     }
 
     /**
-     * Deletes the conversations of these attempts (also called whenever mod_vrroom deletes attempts).
+     * Deletes the conversations and the goals of these attempts (also called whenever mod_vrroom deletes attempts).
      *
      * @param int[] $attemptids
      * @return void
@@ -129,6 +173,7 @@ class provider implements
         foreach (array_chunk($attemptids, 500) as $chunk) {
             [$in, $params] = $DB->get_in_or_equal($chunk);
             conversation_manager::delete_where("attemptid $in", $params);
+            $DB->delete_records_select(goals::TABLE, "attemptid $in", $params);
         }
     }
 }

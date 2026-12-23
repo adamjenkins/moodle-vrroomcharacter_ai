@@ -69,7 +69,7 @@ function xmldb_vrroomcharacter_ai_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122300, 'vrroomcharacter', 'ai');
     }
 
-    if ($oldversion < 2026122301) {
+    if ($oldversion < 2026122302) {
         // Lists of goals: what each student has met, and how long since the last one.
         $table = new xmldb_table('vrroomcharacter_ai_conv');
         $field = new xmldb_field('idle', XMLDB_TYPE_INTEGER, '6', null, XMLDB_NOTNULL, null, '0', 'opening');
@@ -105,7 +105,7 @@ function xmldb_vrroomcharacter_ai_upgrade($oldversion) {
         if (!$dbman->table_exists($table)) {
             $dbman->create_table($table);
         }
-        upgrade_plugin_savepoint(true, 2026122301, 'vrroomcharacter', 'ai');
+        upgrade_plugin_savepoint(true, 2026122302, 'vrroomcharacter', 'ai');
     }
 
     return true;

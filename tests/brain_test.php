@@ -145,11 +145,14 @@ final class brain_test extends \advanced_testcase {
 
         $this->setUser($fx->teacher);
         $nodes = $brain->navigation_nodes($fx->cm);
-        $this->assertCount(1, $nodes);
+        $this->assertCount(2, $nodes);
         $this->assertSame('vrroomcharacter_ai_conversations', $nodes[0]['key']);
         $this->assertSame(get_string('conversations', 'vrroomcharacter_ai'), $nodes[0]['text']);
         $this->assertStringEndsWith('/mod/vrroom/character/ai/transcripts.php', $nodes[0]['url']->get_path(false));
         $this->assertEquals($fx->cm->id, $nodes[0]['url']->get_param('id'));
+        $this->assertSame('vrroomcharacter_ai_goals', $nodes[1]['key']);
+        $this->assertStringEndsWith('/mod/vrroom/character/ai/goalreport.php', $nodes[1]['url']->get_path(false));
+        $this->assertEquals($fx->cm->id, $nodes[1]['url']->get_param('id'));
 
         $this->setUser($fx->student);
         $this->assertSame([], $brain->navigation_nodes($fx->cm));

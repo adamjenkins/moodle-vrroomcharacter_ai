@@ -25,6 +25,13 @@
 defined('MOODLE_INTERNAL') || die();
 
 $definitions = [
+    // How many goals of a VR room look hard to reach, by activity and group: asked on each view of the activity page.
+    'goalproblems' => [
+        'mode' => cache_store::MODE_APPLICATION,
+        'simplekeys' => true,
+        'simpledata' => true,
+        'ttl' => 300,
+    ],
     // Each user's recent calls per service, for the per-minute rate limits.
     'rate' => [
         'mode' => cache_store::MODE_APPLICATION,

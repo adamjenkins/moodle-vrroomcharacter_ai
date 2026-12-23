@@ -70,7 +70,8 @@ final class goal_talk_test extends \advanced_testcase {
      */
     private static function answer(string $reply, array $met = [], string $hint = ''): array {
         $claims = array_map(fn($goal, $quote) => ['goal' => $goal, 'quote' => $quote], array_keys($met), $met);
-        return ['reply' => $reply, 'mood' => 'happy', 'gesture' => 'nod', 'met' => $claims] + ($hint === '' ? [] : ['hint' => $hint]);
+        return ['reply' => $reply, 'mood' => 'happy', 'gesture' => 'nod', 'met' => $claims]
+            + ($hint === '' ? [] : ['hint' => $hint]);
     }
 
     /**

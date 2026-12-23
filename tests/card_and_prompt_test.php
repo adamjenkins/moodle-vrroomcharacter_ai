@@ -202,11 +202,13 @@ final class card_and_prompt_test extends \advanced_testcase {
     public function test_parser(): void {
         $parser = new response_parser();
         // Goals claimed, in whatever loose form; what is no claim is left out. Whether they hold is checked elsewhere.
-        $loose = $parser->parse(json_encode(['reply' => 'Yes.', 'hint' => " Try *telling* them\nwhat you want. ", 'met' => [
-            ['goal' => 1, 'quote' => 'a'], ['goal' => 'Goal 2', 'quote' => 'b'], ['goal' => 3], 'x', ['goal' => 'none', 'quote' => 'c']]]));
+        $loose = $parser->parse(json_encode(['reply' => 'Yes.', 'hint' => " Try **telling** them\nwhat you want. ", 'met' => [
+            ['goal' => 1, 'quote' => 'a'], ['goal' => 'Goal 2', 'quote' => 'b'], ['goal' => 3], 'x',
+            ['goal' => 'none', 'quote' => 'c']]]));
         $this->assertSame([['goal' => 1, 'quote' => 'a'], ['goal' => 2, 'quote' => 'b']], $loose['met']);
         $this->assertSame('Try telling them what you want.', preg_replace('/\s+/', ' ', $loose['hint']));
-        $one = $parser->parse(json_encode(['reply' => 'Yes.', 'hint' => str_repeat('a', 300), 'met' => ['goal' => 1, 'quote' => 'a']]));
+        $one = $parser->parse(json_encode(['reply' => 'Yes.', 'hint' => str_repeat('a', 300),
+            'met' => ['goal' => 1, 'quote' => 'a']]));
         $this->assertSame([[['goal' => 1, 'quote' => 'a']], ''], [$one['met'], $one['hint']]);
         $fence = str_repeat(chr(96), 3);
         $r = $parser->parse($fence . "json\n{\"reply\":\"**Next** *smiles* please 😀\",\"mood\":\"HAPPY\",\"gesture\":\"dance\","
