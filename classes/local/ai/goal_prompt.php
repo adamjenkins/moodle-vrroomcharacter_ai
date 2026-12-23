@@ -89,24 +89,30 @@ class goal_prompt {
     public static function check_field(array $plan): string {
         $fields = [];
         foreach (self::asked($plan) as $number => $goal) {
-            $fields[] = '    "' . $number . '": "<the student\'s own words from the latest turn that did exactly this: '
-                . self::line($goal['text']) . '; or empty>"';
+            $fields[] = '    "' . $number . '": "<' . (empty($goal['again'])
+                ? 'the student\'s own words from the latest turn that did exactly this: ' . self::line($goal['text'])
+                // Said to be met the turn before, without words of the student's.
+                : 'you said the student did this: ' . self::line($goal['text'])
+                    . '. Copy the student\'s own words that show it, from any of their turns') . '; or empty>"';
         }
         return !$fields ? '' : "  \"check\": {\n" . implode(",\n", $fields) . "\n  },";
     }
 
     /**
-     * The goals asked about in one turn, by their number: the open ones, a few at most, for each costs time. The required ones
-     * come first.
+     * The goals asked about in one turn, by their number: the open ones, a few at most, for each costs time. The one asked about
+     * again comes first, then the required ones.
      *
      * @param array $plan As instructions()
      * @return array[] number => goal, in the list's order
      */
     private static function asked(array $plan): array {
         $open = array_filter($plan['goals'], fn($goal) => $goal['open']);
+        $again = array_filter($open, fn($goal) => !empty($goal['again']));
+        $open = array_diff_key($open, $again);
         uasort($open, fn($a, $b) => (int)$a['optional'] <=> (int)$b['optional']);
-        $open = array_slice($open, 0, self::MOST_ASKED, true);
+        $open = array_slice($open, 0, max(0, self::MOST_ASKED - count($again)), true);
         ksort($open);
+        $open = $again + $open;
         return array_combine(array_map(fn($at) => $at + 1, array_keys($open)), $open);
     }
 

@@ -847,7 +847,7 @@ class conversation_manager {
         $hinted = $hintdue && !$waits && !goals::kept($rows) ? (goals::open($rows)[0] ?? null) : null;
         return [
             'goals' => array_map(fn($row) => ['text' => $row->goaltext, 'open' => $row->timeclaimed === null,
-                'optional' => (bool)$row->optional], array_values($rows)),
+                'optional' => (bool)$row->optional, 'again' => !empty($row->again)], array_values($rows)),
             'closing' => $list['closing'],
             // A goal claimed before and kept is ticked this turn for certain; one still open only if it is met now.
             'ends' => match (true) {

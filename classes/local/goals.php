@@ -144,7 +144,7 @@ class goals {
             if (!$row) {
                 $row = (object)($where + ['vrroomid' => (int)$conv->vrroomid, 'userid' => (int)$conv->userid,
                     'goalid' => $goal['id'], 'goaltext' => $goal['text'], 'optional' => (int)$goal['optional'], 'quote' => null,
-                    'turnid' => null, 'timeclaimed' => null, 'timemet' => null, 'turns' => null, 'hints' => 0,
+                    'turnid' => null, 'timeclaimed' => null, 'timemet' => null, 'turns' => null, 'hints' => 0, 'again' => 0,
                     'timecreated' => time()]);
                 $row->id = $preview ? 0 : $DB->insert_record(self::TABLE, $row);
             }
@@ -202,6 +202,11 @@ class goals {
             }
         }
         $taken = 0;
+        // Asked for its words once: a goal asked about again this turn is not kept for another.
+        $asked = array_filter($rows, fn($row) => !empty($row->again));
+        foreach ($rows as $row) {
+            $row->again = 0;
+        }
         foreach ($met as $claim) {
             $row = self::named($rows, (string)($claim['goal'] ?? ''));
             $quote = (string)($claim['quote'] ?? '');
@@ -219,6 +224,10 @@ class goals {
                     $taken++;
                     break;
                 }
+            }
+            if ($row->timeclaimed === null && !in_array($row, $asked, true) && self::normalise($quote) !== 'empty') {
+                // Words the student never said prove nothing: the AI is asked for theirs with the next line.
+                $row->again = (int)!array_filter($messages, fn($message) => self::find($quote, $message));
             }
         }
         return $taken;

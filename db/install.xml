@@ -69,6 +69,7 @@
         <FIELD NAME="timemet" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="When the goal was ticked; null before."/>
         <FIELD NAME="turns" TYPE="int" LENGTH="6" NOTNULL="false" SEQUENCE="false" COMMENT="How many lines the student had said in this talk when it was ticked."/>
         <FIELD NAME="hints" TYPE="int" LENGTH="6" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="How often its hint was shown."/>
+        <FIELD NAME="again" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="1 when the AI said it was met without words of the student's, and is asked for them with the next line."/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>
       <KEYS>

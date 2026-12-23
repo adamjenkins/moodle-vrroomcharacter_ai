@@ -108,5 +108,15 @@ function xmldb_vrroomcharacter_ai_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122302, 'vrroomcharacter', 'ai');
     }
 
+    if ($oldversion < 2026122303) {
+        // A goal the AI is asked about again.
+        $table = new xmldb_table('vrroomcharacter_ai_goal');
+        $field = new xmldb_field('again', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'hints');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_plugin_savepoint(true, 2026122303, 'vrroomcharacter', 'ai');
+    }
+
     return true;
 }

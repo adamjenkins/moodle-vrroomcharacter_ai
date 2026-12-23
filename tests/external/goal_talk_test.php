@@ -195,6 +195,40 @@ final class goal_talk_test extends \advanced_testcase {
     }
 
     /**
+     * Bug (2026-12-23): the AI writes the goal's own words in place of the student's, and what the student did was lost. It is
+     * asked once more, with the next line; only words the student said tick the goal.
+     *
+     * @return void
+     */
+    public function test_a_claim_without_the_students_words_is_asked_again(): void {
+        global $DB;
+        $fx = $this->setup_room([self::barista()]);
+        $this->fake_ai([
+            self::answer('Yes?', [2 => 'Orders a drink']),
+            self::answer('It is.', [2 => 'could I have a latte']),
+            self::answer('Mm.', [3 => 'Says to go']),
+            self::answer('Mm.', [3 => 'Says to go']),
+            self::answer('Mm.'),
+        ]);
+        $this->setUser($fx->student);
+        $attempt = (int)$this->attempt($fx)->id;
+        $talk = $this->open($fx, $attempt);
+        $again = 'you said the student did this: ';
+        $this->assertSame(0, $this->say($talk, 'Could I have a latte?')['goals']['met']);
+        $this->assertStringNotContainsString($again, $this->prompts[0]);
+        $this->assertSame(1, $this->say($talk, 'Nice weather.')['goals']['met']);
+        $this->assertStringContainsString($again . 'Orders a drink', $this->prompts[1]);
+        $quote = $DB->get_field_select('vrroomcharacter_ai_goal', 'quote', 'attemptid = ? AND timemet IS NOT NULL', [$attempt]);
+        $this->assertSame('could I have a latte', $quote);
+        // Asked again once, not for ever, and never ticked without words.
+        $this->say($talk, 'Hm.');
+        $this->say($talk, 'Hm hm.');
+        $this->assertStringContainsString($again, $this->prompts[3]);
+        $this->assertSame(1, $this->say($talk, 'Hm hm hm.')['goals']['met']);
+        $this->assertStringNotContainsString($again, $this->prompts[4]);
+    }
+
+    /**
      * After three lines without a tick the hint comes, outside the character's words: the AI's, else the goal itself; again
      * after three more; none in a turn that ticks.
      *
