@@ -61,9 +61,12 @@ const OTHERS_QUICK = 300;
 const OTHERS_PATIENCE = 42000;
 /** How often (ms) to look whether the sound was switched off while a voice is waited for or heard. */
 const MUTE_LOOK = 500;
-/** Seconds a browser's own voice may take to begin; the letters it says at the least in a second; and seconds more, to be sure. */
+/** Seconds a browser's own voice may take to begin. */
 const BROWSER_START = 20;
+/** The letters it says at the least in a second, or the signs of a writing without spaces. */
 const BROWSER_LETTERS = 8;
+const BROWSER_SIGNS = 3;
+/** Seconds more, to be sure. */
 const BROWSER_MORE = 5;
 /** After how long (ms) the room is told that others are first. */
 const OTHERS_TOLD = 5000;
@@ -478,7 +481,8 @@ export const createSource = (config, context) => {
             utterance.rate = rateFor('', 0, pace, state.manner);
             utterance.onboundary = (e) => {
                 state.heard = e.charIndex;
-                if (++boundaries > 1) {
+                // Some voices tell of sentences only, and none makes the time given at the start any shorter.
+                if (e.name === 'word' && ++words > 1 && Date.now() > until - BROWSER_MORE * 1000) {
                     state.alive();
                 }
             };
@@ -486,9 +490,13 @@ export const createSource = (config, context) => {
             state.alive(BROWSER_START);
             utterance.onstart = () => {
                 state.sounding = true;
-                state.alive(Math.ceil(text.length / BROWSER_LETTERS) + BROWSER_MORE);
+                const letters = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(text)
+                    ? BROWSER_SIGNS : BROWSER_LETTERS;
+                until = Date.now() + (text.length / letters / utterance.rate + BROWSER_MORE) * 1000;
+                state.alive(Math.ceil((until - Date.now()) / 1000));
             };
-            let boundaries = 0;
+            let until = 0;
+            let words = 0;
             utterance.onend = resolve;
             utterance.onerror = resolve;
             window.speechSynthesis.cancel();

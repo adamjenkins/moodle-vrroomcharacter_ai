@@ -44,6 +44,8 @@ const AGAIN = 1200;
 const MOST = 2;
 /** @var {string[]} Errors that say: not now, others are before you. */
 const BUSY = ['error:speechbusy'];
+/** @var {number} Seconds the end of a wait may take to be noticed. */
+const GIVING_UP = 2;
 /** @var {number} Milliseconds between two looks at whether the line still stands. */
 const LOOK = 100;
 /** @var {number} Milliseconds to wait for a sound's length. */
@@ -199,7 +201,8 @@ export const playLine = async(fetchPart, state, pace, manner = '', wait = PATIEN
     let next = order(0);
     for (let chunk = 0; next && !state.cancelled; chunk++) {
         next.want.since = Date.now();
-        state.alive?.(wait / 1000);
+        // A little longer than the wait itself: what is done without a voice begins before the room lets go.
+        state.alive?.(wait / 1000 + GIVING_UP);
         const part = await next.coming;
         if (!part || state.cancelled) {
             return;

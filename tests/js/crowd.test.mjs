@@ -108,7 +108,7 @@ const page = async(name, server, more = {}) => {
         calls.push([methodname.slice('vrroomcharacter_ai_'.length), args]);
         return answer[methodname](args);
     }};
-    const source = create({policy: true, speech: {speak: 'server', pace: 0}}, {cmid: 1, attemptid: 1, characterid: name,
+    const source = create({policy: true, speech: {speak: 'server', pace: 0, ...more.speech}}, {cmid: 1, attemptid: 1, characterid: name,
         ...more});
     await source.start();
     return {source, calls};
@@ -317,13 +317,13 @@ test('a voice says that it is alive: while it is waited for, while it sounds, an
     }}, {sounding: (seconds) => signs.push([Date.now() - from, seconds])});
     source.speak({text: 'Hello. How are you? Good.'}).catch(() => undefined);
     // At once: so long may the first part take.
-    assert.deepEqual(signs, [[0, 20]]);
+    assert.deepEqual(signs, [[0, 22]]);
     // The room's own rule: no sign in time, and the voice is let go.
     const letgo = () => signs.findIndex(([at, seconds], i) => (signs[i + 1]?.[0] ?? Date.now() - from) - at > (seconds ?? 5) * 1000);
     await run(t, 14000);
     assert.equal(letgo(), -1, JSON.stringify(signs.slice(-3)));
     // Heard from 6 s to 9 s, and the next part comes at 15 s: waited for again.
-    assert.ok(signs.some(([at, seconds]) => at > 8900 && at < 9500 && seconds === 20));
+    assert.ok(signs.some(([at, seconds]) => at > 8900 && at < 9500 && seconds === 22));
     await run(t, 2000);
     // A sound that hangs gives no sign.
     stuck = true;
@@ -343,3 +343,99 @@ test('a voice says that it is alive: while it is waited for, while it sounds, an
     const {source: old} = await page('older room', {speak: async() => part('x')});
     await Promise.race([old.speak({text: 'Hello.'}), run(t, 5000)]);
 });
+
+/**
+ * A room that lets a voice go whose next sign does not come in time.
+ *
+ * @param {Object} speech More of the speech config
+ * @returns {Object} {more: for page(), use(source), letgo()}
+ */
+const strict = (speech) => {
+    let source = null;
+    let timer = null;
+    let count = 0;
+    return {
+        more: {speech, sounding: (seconds = 5) => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                count++;
+                source.hush();
+            }, seconds * 1000);
+        }},
+        use(one) {
+            source = one;
+        },
+        over: () => clearTimeout(timer),
+        letgo: () => count,
+    };
+};
+
+/**
+ * A browser's own voice.
+ *
+ * @param {Object} tells {letters: how many it says in a second at rate 1, boundaries: [[ms, name]]}
+ * @returns {Object[]} What it was given to say: {text, rate, ended}
+ */
+const browserVoice = (tells) => {
+    const said = [];
+    let timers = [];
+    globalThis.SpeechSynthesisUtterance = class {
+        constructor(text) {
+            this.text = text;
+        }
+    };
+    globalThis.document ??= {documentElement: {lang: 'en'}};
+    globalThis.speechSynthesis = {
+        speak(one) {
+            const line = {text: one.text, rate: one.rate, ended: false};
+            said.push(line);
+            timers = [setTimeout(() => one.onstart?.(), 100),
+                ...tells.boundaries.map(([ms, name]) => setTimeout(() => one.onboundary?.({charIndex: 1, name}), ms)),
+                setTimeout(() => {
+                    line.ended = true;
+                    one.onend?.();
+                }, 100 + one.text.length / tells.letters / one.rate * 1000)];
+        },
+        cancel() {
+            timers.forEach((timer) => clearTimeout(timer));
+        },
+    };
+    return said;
+};
+
+test('a speech server that says nothing gives way to the browser voice before the room lets go', async(t) => {
+    t.mock.timers.enable({apis: ['setTimeout', 'setInterval', 'Date']});
+    listen();
+    const said = browserVoice({letters: 14, boundaries: []});
+    const room = strict({browserfallback: true});
+    const {source} = await page('silent server', {speak: () => new Promise(() => undefined)}, room.more);
+    room.use(source);
+    source.speak({text: 'Hello. How are you today?'}).then(room.over).catch(room.over);
+    await run(t, 30000);
+    assert.equal(room.letgo(), 0);
+    assert.deepEqual(said.map(({text, ended}) => [text, ended]), [['Hello. How are you today?', true]]);
+});
+
+test('no healthy voice of a browser is cut: told by sentences only, said slowly, or written without spaces', async(t) => {
+    t.mock.timers.enable({apis: ['setTimeout', 'setInterval', 'Date']});
+    listen();
+    const english = 'This is a long sentence that takes its time. '.repeat(4);
+    const japanese = 'こちらの窓口で書類に名前と住所を書いてから'.repeat(5);
+    const cases = [
+        ['sentences', english, '', {letters: 13, boundaries: [[100, 'sentence'], [3000, 'sentence']]}],
+        ['slowly', english, 'slower', {letters: 13, boundaries: []}],
+        ['japanese', japanese, '', {letters: 4.2, boundaries: []}],
+        ['japanese slowly', japanese, 'slower', {letters: 4.2, boundaries: []}],
+        ['words', english, '', {letters: 6, boundaries: Array.from({length: 60}, (_, i) => [600 * i, 'word'])}],
+    ];
+    for (const [name, text, counted, tells] of cases) {
+        const said = browserVoice(tells);
+        const room = strict({speak: 'browser', pace: 145});
+        const {source} = await page(name, {}, room.more);
+        room.use(source);
+        source.speak({text, counted}).then(room.over).catch(room.over);
+        await run(t, 90000);
+        assert.deepEqual([name, room.letgo(), said[0].ended], [name, 0, true]);
+    }
+});
+
