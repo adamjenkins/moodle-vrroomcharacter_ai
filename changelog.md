@@ -28,6 +28,8 @@ Requires Moodle 5.3 and `mod_vrroom` 2026122100 or later (the `vrroomcharacter` 
 - `local\story` puts `\mod_vrroom\local\character\host::story()` into the prompt (tasks done, items, people met, the next
   open main task for a character with `guide`). `understanding::asks_next()`; the server makes the guide's `point`. While
   the character's own goal task is locked (`waits`) there is no progress and no ending.
+- The prompt's last reply judges first and copies the goal's words into `closing` before it speaks; the opening line tells
+  the talks of one goal apart.
 - `understanding::asks_meaning()`: "What do you mean?" is no sign of being lost; the prompt asks for a plain explanation.
   The prompt's last step quotes the goal.
 - Directions: `vrroomcharacter_ai_say` takes `places` (`{id, name, words}`, from the viewer's `context.places()`),
