@@ -69,9 +69,9 @@ final class goal_talk_test extends \advanced_testcase {
      * @return array
      */
     private static function answer(string $reply, array $met = [], string $hint = ''): array {
-        $names = [1 => 'Returns the greeting', 2 => 'Orders a drink', 3 => 'Says if it is for here or to go'];
-        $claims = array_map(fn($goal, $quote) => ['goal' => $names[$goal], 'quote' => $quote], array_keys($met), $met);
-        return ['reply' => $reply, 'mood' => 'happy', 'gesture' => 'nod', 'met' => $claims]
+        // As asked: each open goal by its number, empty when it was not met.
+        $check = $met + array_fill(1, 3, '');
+        return ['reply' => $reply, 'mood' => 'happy', 'gesture' => 'nod', 'check' => $check]
             + ($hint === '' ? [] : ['hint' => $hint]);
     }
 
@@ -143,6 +143,15 @@ final class goal_talk_test extends \advanced_testcase {
         $this->assertSame('Lovely. Here you are. Enjoy your drink!', $turn['text']);
         $this->assertStringContainsString('THE LAST REPLY', $this->prompts[1]);
         $this->assertStringContainsString('- Orders a drink [done]', $this->prompts[1]);
+        $this->assertStringContainsString(
+            '    "2": "<the student\'s own words from the latest turn that did exactly this: Orders a drink;',
+            $this->prompts[0]
+        );
+        $this->assertStringNotContainsString(
+            'did exactly this: Orders a drink',
+            $this->prompts[1],
+            'only what is open is asked about'
+        );
         $this->assertSame(1, $this->endings($attempt));
         $rows = $DB->get_records(goals::TABLE, ['attemptid' => $attempt], 'id', 'goalid, quote, turns, turnid, userid');
         $this->assertSame(['A latte, please', 1], [$rows['order']->quote, (int)$rows['order']->turns]);
@@ -171,7 +180,7 @@ final class goal_talk_test extends \advanced_testcase {
                 + ['done' => true, 'progress' => 1, 'complete' => true],
             self::answer('One latte.', [2 => 'Would you like a latte?', 3 => 'laptops out']),
             'Sorry, what was that?',
-            '{"reply": "A latte for you", "met": "all"',
+            '{"reply": "A latte for you", "check": "all"',
         ]);
         $this->setUser($fx->student);
         $attempt = (int)$this->attempt($fx)->id;

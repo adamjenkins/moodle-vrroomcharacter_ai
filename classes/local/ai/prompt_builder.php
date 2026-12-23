@@ -459,7 +459,7 @@ class prompt_builder {
                     . ' is; \'unknown\' when neither does (a toilet with no line of its own and not in your role: unknown);'
                     . ' empty when wayto is empty>",'
                 : '',
-            $plan ? goal_prompt::met_field() : '',
+            $plan ? goal_prompt::check_field($plan) : '',
             $points ? $judged[0] . "\n" . $judged[1] . ',' : '',
             $points
                 ? '  "closing": "<when progress is 1: the words the goal has you say, or what it has you agree to or ask for,'

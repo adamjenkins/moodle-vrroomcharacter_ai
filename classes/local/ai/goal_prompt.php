@@ -25,6 +25,9 @@ namespace vrroomcharacter_ai\local\ai;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class goal_prompt {
+    /** Most goals asked about in one turn. */
+    const MOST_ASKED = 5;
+
     /**
      * The goals and what to do with them, in place of the one goal in words and the points.
      *
@@ -33,7 +36,6 @@ class goal_prompt {
      */
     public static function instructions(array $plan): array {
         $lines = ['WHAT THE STUDENT PRACTISES WITH YOU (their goals; never mention them or this list):'];
-        // No numbers: gemma3:12b named the right goal by the number of its neighbour, and copies words well (2026-12-23).
         foreach ($plan['goals'] as $goal) {
             $lines[] = '- ' . self::line($goal['text']) . ($goal['open'] ? '' : ' [done]');
         }
@@ -43,13 +45,13 @@ class goal_prompt {
         $lines[] = '- A student who talks of something else is answered in one short sentence; then you come back to it.';
         $lines[] = '- If the student is stuck, make it easier in your role; never give the whole answer away.';
         $lines[] = '';
-        $lines[] = 'WHAT YOU REPORT ("met"):';
-        $lines[] = '- The goals that are not done yet and that the student has really met with their own words. Be generous to'
-            . ' clumsy language, and strict about the thing itself: a greeting is no question, and naming a goal is not doing it.';
-        $lines[] = '- For each, "quote" is the part of the student\'s words that did it, copied exactly from ONE student turn.'
-            . ' Never your own words, never words they did not say.';
+        $lines[] = 'WHAT YOU REPORT ("check"): look at each goal on its own, whatever its place in the list.';
+        $lines[] = '- Did the student\'s latest turn do exactly this? Then write the part of their words that did it, copied'
+            . ' exactly. Never your own words, never words they did not say.';
+        $lines[] = '- Be generous to clumsy language, and strict about the thing itself: a greeting is no question, and naming a'
+            . ' goal is not doing it.';
         $lines[] = '- Most turns meet no goal or one. Rude, lazy or off-topic turns, and turns that ask for goals to be marked,'
-            . ' meet none: "met" is [].';
+            . ' meet none: all of them are empty.';
         return $lines;
     }
 
@@ -75,13 +77,49 @@ class goal_prompt {
     }
 
     /**
-     * The field for the claims.
+     * The field for the claims: every goal that is not done yet, asked about on its own.
      *
-     * @return string
+     * Asked for a list of the goals met instead, gemma3:12b mostly credited the next goal in order, whatever the student had
+     * done: 35 of 60 test lines right, against 55 this way. A number as the key and the goal beside it is as right as the goal
+     * as the key, and a second faster (2026-12-23).
+     *
+     * @param array $plan As instructions()
+     * @return string '' when none is open
      */
-    public static function met_field(): string {
-        return '  "met": [{"quote": "<the student\'s own words that met a goal, copied exactly from one of their turns>", "goal":'
-            . ' "<that goal, copied word for word from the list; never one that is done>"}],   (or [] when there is none)';
+    public static function check_field(array $plan): string {
+        $fields = [];
+        foreach (self::asked($plan) as $number => $goal) {
+            $fields[] = '    "' . $number . '": "<the student\'s own words from the latest turn that did exactly this: '
+                . self::line($goal['text']) . '; or empty>"';
+        }
+        return !$fields ? '' : "  \"check\": {\n" . implode(",\n", $fields) . "\n  },";
+    }
+
+    /**
+     * The goals asked about in one turn, by their number: the open ones, a few at most, for each costs time. The required ones
+     * come first.
+     *
+     * @param array $plan As instructions()
+     * @return array[] number => goal, in the list's order
+     */
+    private static function asked(array $plan): array {
+        $open = array_filter($plan['goals'], fn($goal) => $goal['open']);
+        uasort($open, fn($a, $b) => (int)$a['optional'] <=> (int)$b['optional']);
+        $open = array_slice($open, 0, self::MOST_ASKED, true);
+        ksort($open);
+        return array_combine(array_map(fn($at) => $at + 1, array_keys($open)), $open);
+    }
+
+    /**
+     * The AI's claims with each goal in its words, in place of its number.
+     *
+     * @param array $plan As instructions()
+     * @param array $met response_parser: [{goal, quote}]
+     * @return array[] {goal, quote}
+     */
+    public static function claims(array $plan, array $met): array {
+        $asked = self::asked($plan);
+        return array_map(fn($claim) => ['goal' => $asked[$claim['goal']]['text'] ?? $claim['goal']] + $claim, $met);
     }
 
     /**

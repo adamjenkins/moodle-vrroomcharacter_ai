@@ -83,30 +83,25 @@ class response_parser {
             'roleway' => $found === 'role',
             'progress' => max(-1, min(1, $progress)),
             'attempt' => $attempt === true || $attempt === 1 || $attempt === 'true',
-            'met' => $this->claims($data['met'] ?? null),
+            'met' => $this->claims($data['check'] ?? null),
             'hint' => $this->hint($data['hint'] ?? null),
         ];
     }
 
     /**
-     * The goals the model claims, in whatever loose form it wrote them. Whether they hold is for goals::claim().
+     * The goals the model claims: those it wrote words of the student for. Whether they hold is for goals::claim().
      *
-     * @param mixed $met
-     * @return array[] {goal: string, the goal in its words, quote: string}
+     * @param mixed $check goal in its words => quote, '' for a goal not met
+     * @return array[] {goal: string, quote: string}
      */
-    private function claims($met): array {
-        if (!is_array($met)) {
-            return [];
-        }
-        // One claim written without its list.
+    private function claims($check): array {
         $claims = [];
-        foreach (array_key_exists('goal', $met) ? [$met] : $met as $claim) {
-            $quote = is_array($claim) ? ($claim['quote'] ?? null) : null;
-            if (is_string($quote) && is_scalar($claim['goal'] ?? null) && trim((string)$claim['goal']) !== '') {
-                $claims[] = ['goal' => trim((string)$claim['goal']), 'quote' => $quote];
+        foreach (is_array($check) && !array_is_list($check) ? $check : [] as $goal => $quote) {
+            if (is_string($quote) && trim($quote) !== '') {
+                $claims[] = ['goal' => trim((string)$goal), 'quote' => $quote];
             }
         }
-        return array_slice($claims, 0, \vrroomcharacter_ai\local\goals::MOST);
+        return $claims;
     }
 
     /**

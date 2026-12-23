@@ -18,6 +18,7 @@ namespace vrroomcharacter_ai\local;
 
 use mod_vrroom\local\attempt\attempt_manager;
 use vrroomcharacter_ai\local\ai\ai_client;
+use vrroomcharacter_ai\local\ai\goal_prompt;
 use vrroomcharacter_ai\local\ai\prompt_builder;
 use vrroomcharacter_ai\local\ai\response_parser;
 
@@ -469,7 +470,7 @@ class conversation_manager {
             }
             ksort($said);
             $said = array_diff_key($said, [0 => 1]) + [0 => $text];
-            goals::claim($rows, $result['met'], $said, goals::setting('ticksperturn'));
+            goals::claim($rows, goal_prompt::claims($plan, $result['met']), $said, goals::setting('ticksperturn'));
             $ticked = $waits ? 0 : goals::tick($rows, goals::setting('ticksperturn'), self::lines_said($conv, $turns) + 1);
             $result = ['progress' => min(1, $ticked), 'attempt' => true] + $result;
             $conv->idle = $ticked ? 0 : (int)$conv->idle + ($waits ? 0 : 1);
