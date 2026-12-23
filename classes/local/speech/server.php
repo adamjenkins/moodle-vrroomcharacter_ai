@@ -58,7 +58,7 @@ class server {
 
     /** Ollama's speech voices are "female" or "male", with one of these languages after it (from mod_talkwithai). */
     const LANGUAGES = [
-        'en-gb' => 'british-english', 'en-us' => 'american-english', 'en' => 'american-english',
+        'en-gb' => 'british-english', 'en-us' => 'american-english', 'en' => 'british-english',
         'ar' => 'arabic', 'zh' => 'chinese', 'da' => 'danish', 'nl' => 'dutch', 'fi' => 'finnish',
         'fr' => 'french', 'de' => 'german', 'el' => 'greek', 'he' => 'hebrew', 'it' => 'italian',
         'ja' => 'japanese', 'ko' => 'korean', 'pl' => 'polish', 'pt' => 'portuguese', 'es' => 'spanish',

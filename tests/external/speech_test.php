@@ -145,6 +145,38 @@ final class speech_test extends \advanced_testcase {
     }
 
     /**
+     * On Ollama a bare "female" or "male" speaks the talk's language, and English without a country is British.
+     *
+     * @param string $language The card's language
+     * @param string $voice The voice asked for
+     * @return void
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('accents')]
+    public function test_accent(string $language, string $voice): void {
+        $this->resetAfterTest();
+        $this->mock_server([new Response(200, ['Content-Type' => 'audio/wav'], 'sound')]);
+        set_config('speechurl', 'http://ollama.example.org:11434', 'vrroomcharacter_ai');
+        set_config('ttsmodel', 'lfm3-audio:latest', 'vrroomcharacter_ai');
+        \vrroomcharacter_ai\local\speech\server::synthesise('Hello.', 'male', $language);
+        $this->assertSame($voice, json_decode((string)$this->requests[0]['request']->getBody(), true)['voice']);
+    }
+
+    /**
+     * Languages of a talk, and the voice each has.
+     *
+     * @return array[]
+     */
+    public static function accents(): array {
+        return [
+            'English' => ['en', 'male-british-english'],
+            'British' => ['en-GB', 'male-british-english'],
+            'American' => ['en_us', 'male-american-english'],
+            'Australian, which the server lacks' => ['en-AU', 'male-british-english'],
+            'French' => ['fr', 'male-french'],
+        ];
+    }
+
+    /**
      * Whose voice speaks: the one a card names, else the site's female or male voice, else the site's default.
      *
      * @return void
