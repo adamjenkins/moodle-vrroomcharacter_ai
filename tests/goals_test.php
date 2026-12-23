@@ -267,4 +267,40 @@ final class goals_test extends \basic_testcase {
         $this->assertFalse(goals::says('What drawing?', $line));
         $this->assertTrue(goals::says('Anything.', ''));
     }
+
+    /**
+     * Bug (2026-12-23): at the end of a talk the same sentence was said twice: by the AI in its own words and then as the
+     * teacher's last line, or in the line before.
+     *
+     * @param string $reply What the AI answers
+     * @param string $before The person's line before, '' when the student asked to hear it again
+     * @param string $said What is said
+     * @return void
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('endings')]
+    public function test_the_last_line_is_said_once(string $reply, string $before, string $said): void {
+        $closing = 'One man laughed at it, in front of everyone. Go home now.';
+        $this->assertSame($said, goals::with_closing($reply, $closing, $before));
+    }
+
+    /**
+     * Replies, and what is said with the last line "One man laughed at it, in front of everyone. Go home now."
+     *
+     * @return array[]
+     */
+    public static function endings(): array {
+        $closing = 'One man laughed at it, in front of everyone. Go home now.';
+        return [
+            'nothing alike' => ['Thank you.', 'What do you want?', "Thank you. $closing"],
+            'nearly the same in the reply' => ['Yes. Then, one man laughed at it, in front of everyone.', '', "Yes. $closing"],
+            'part of it said in the line before' => ['Thank you.', 'One man laughed at it in front of everyone!',
+                "Thank you. $closing"],
+            'all of it said in the line before' => ['Thank you.', $closing, 'Thank you.'],
+            'the AI says its line before again' => ['I will bring it tomorrow. Yes.', 'Good. I will bring it tomorrow.',
+                "Yes. $closing"],
+            'nothing else to say' => ['Go home now.', $closing, $closing],
+            'the AI said it all' => ["Yes. $closing", '', "Yes. $closing"],
+            'the AI said it all, and part of it before' => ["Yes. $closing", 'Go home now.', "Yes. $closing"],
+        ];
+    }
 }

@@ -492,7 +492,10 @@ class conversation_manager {
             (bool)$list => $ticked && goals::complete($rows) ? self::GOAL : '',
             default => self::ending($conv, $card),
         };
-        $extra = $list ? self::goal_extras($conv, $card, $plan, $rows, $result, $ending, count($said) >= $maxturns) : [];
+        $lines = array_filter($turns, fn($line) => $line->speaker !== 'student');
+        $before = $strategy !== '' || !$lines ? '' : (string)end($lines)->text;
+        $extra = $list
+            ? self::goal_extras($conv, $card, $plan, $rows, $result, $ending, count($said) >= $maxturns, $before) : [];
         if ($ending !== '') {
             $conv->status = $ending;
         }
@@ -871,6 +874,7 @@ class conversation_manager {
      * @param array $result ask(); its reply gets the last words
      * @param string $ending
      * @param bool $limit Whether the student has said as many lines as a conversation may have
+     * @param string $before The person's line before this turn; '' when the student asked to hear it again
      * @return array {goals, hint?, over?}
      */
     private static function goal_extras(
@@ -880,13 +884,12 @@ class conversation_manager {
         array $rows,
         array &$result,
         string $ending,
-        bool $limit
+        bool $limit,
+        string $before
     ): array {
         $extra = self::goal_count($rows);
         if ($ending !== '') {
-            if ($plan['closing'] !== '' && !goals::says($result['reply'], $plan['closing'])) {
-                $result['reply'] = trim($result['reply'] . ' ' . $plan['closing']);
-            }
+            $result['reply'] = goals::with_closing($result['reply'], $plan['closing'], $before);
             return $extra;
         }
         if ($limit) {

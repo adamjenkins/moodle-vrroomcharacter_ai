@@ -422,4 +422,41 @@ class goals {
         $said = array_flip(explode(' ', $reply));
         return count($words) > 2 && count(array_filter($words, fn($word) => isset($said[$word]))) >= 0.8 * count($words);
     }
+
+    /**
+     * A reply with the person's last line.
+     *
+     * @param string $reply The AI's reply
+     * @param string $closing The last line, '' for none
+     * @param string $before The person's line before this one; '' when the student asked to hear it again
+     * @return string
+     */
+    public static function with_closing(string $reply, string $closing, string $before): string {
+        $sentences = fn(string $text): array => preg_split('/(?<=[.!?。！？…])\s+/u', trim($text), -1, PREG_SPLIT_NO_EMPTY);
+        $anew = fn(string $text, string $said): array => array_filter(
+            $sentences($text),
+            fn($sentence) => !array_filter($sentences($said), fn($other) => self::alike($sentence, $other))
+        );
+        $own = $anew($reply, $before);
+        $rest = $anew(implode(' ', $own), $closing);
+        if (self::says(implode(' ', $own), $closing) && count($rest) === count($own)) {
+            // No last line, or the AI has it in words of its own.
+            return implode(' ', $own) ?: $reply;
+        }
+        // The teacher's last line is whole or not there at all; the talk never ends on nothing.
+        return implode(' ', $rest && self::says($before, $closing) ? $rest : [...$rest, $closing]);
+    }
+
+    /**
+     * Whether two sentences say nearly the same: three words in four of the shorter one, and more than a "Thank you."
+     *
+     * @param string $one
+     * @param string $other
+     * @return bool
+     */
+    private static function alike(string $one, string $other): bool {
+        [$one, $other] = array_map(fn($text) => array_unique(explode(' ', self::normalise($text))), [$one, $other]);
+        $shorter = min(count($one), count($other));
+        return $shorter > 2 && 4 * count(array_intersect($one, $other)) >= 3 * $shorter;
+    }
 }
