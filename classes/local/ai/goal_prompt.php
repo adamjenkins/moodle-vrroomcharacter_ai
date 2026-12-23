@@ -46,6 +46,10 @@ class goal_prompt {
             . ' reason to do the next one. Never say its words for them, and never do it yourself.';
         $lines[] = '- A student who talks of something else is answered in one short sentence; then you come back to it.';
         $lines[] = '- If the student is stuck, make it easier in your role; never give the whole answer away.';
+        if ($plan['ends'] === '') {
+            $lines[] = '- The talk is not over while goals are open: no goodbye, no last words, and send the student nowhere yet.'
+                . ' When they answered something else than you asked, ask for it again in other words.';
+        }
         $lines[] = '';
         $lines[] = 'WHAT YOU REPORT ("check"): look at each goal on its own, whatever its place in the list.';
         $lines[] = '- Did the student\'s latest turn do exactly this? Then write the part of their words that did it, copied'
@@ -55,10 +59,12 @@ class goal_prompt {
         $lines[] = '- To ask is to ask: a goal that begins with "Asks" is met only by a question or a request for exactly that, not'
             . ' by an opinion about it. "Silence is overrated" asks nobody to say something again.';
         $lines[] = '- To say or tell something is to give its content, in any words. The student need not use the words of the'
-            . ' goal, and an answer to what you asked may be short.';
+            . ' goal, and an answer to what you asked may be short, a guess, a joke or half a question: when its content is right,'
+            . ' it counts. "Some old coin, I suppose?" says that it was a coin.';
         $lines[] = '- A short answer counts together with the question it answers. You asked "Could you talk to him?" and they say'
-            . ' "Yes, of course": then they have offered to talk to him, and "Yes, of course" is the proof. A "yes" to anything else'
-            . ' you said proves nothing.';
+            . ' "Yes, of course": then they have offered to talk to him, and "Yes, of course" is the proof. But "Yes" to'
+            . ' "Is it cold in here?" only says that it is cold: it is not kind, offers nothing and asks nothing, so it meets no'
+            . ' other goal. Look at "means" before you take a "yes" for a proof.';
         if (($plan['before'] ?? '') !== '') {
             $lines[] = '  Their latest turn answers this line of yours: "' . self::line($plan['before']) . '"';
         }
@@ -78,10 +84,12 @@ class goal_prompt {
         if ($plan['ends'] === '') {
             return '';
         }
-        $end = 'answer the student in one short sentence, then '
-            . ($plan['closing'] === '' ? 'say goodbye in your role'
-                : 'say this, in these words: "' . self::line($plan['closing']) . '"')
-            . '. Ask nothing: they cannot answer any more.';
+        // Told to say the last words itself, gemma3:12b said them in words of its own, and the author's came behind (2026-12-24).
+        $end = $plan['closing'] === ''
+            ? 'answer the student in one short sentence, then say goodbye in your role. Ask nothing: they cannot answer any more.'
+            : '"reply" is ONE short sentence that takes up what the student has just said. No question, no thanks, no goodbye.'
+                . ' Right after it you say your last words, and they are added for you, so do not write them: "'
+                . self::line($plan['closing']) . '"';
         return $plan['ends'] === 'now'
             ? 'THE LAST REPLY: the student has done all they came for, and the talk ends now: ' . $end
             : 'THE LAST STEP: only this goal is left: "' . self::line($plan['goals'][$plan['last'] - 1]['text']) . '". If the'
@@ -108,12 +116,14 @@ class goal_prompt {
             }
             $lines[] = '';
         }
-        $lost = 'they are lost, ask what you want or what to say, or say that they have answered already';
-        $blame = 'say kindly that you were not clear (it is your fault, not theirs), and take up what they said before if they'
-            . ' have answered already';
+        $lost = 'they are lost, do not know, ask what you want from them or what to say, or say that they have answered already';
+        $blame = 'say kindly that you were not clear (it is your fault, not theirs; they are never rude or'
+            . ' slow), and take up what they said before if they have answered already; never say that you do not understand them';
         if ($plan['lead'] !== '') {
-            $lines[] = 'THIS TURN: "reply" is ONE short sentence of yours: a true answer to the student\'s latest turn, in your'
-                . ' role. It asks nothing. Right after it you say this, and it is added for you, so do not write it: "'
+            $lines[] = 'THIS TURN: "reply" is ONE short sentence of yours: a true answer to the student\'s latest turn that'
+                . ' fits what they told you (sorry at something bad, glad only at something good), in your role. It asks nothing,'
+                . ' wants nothing from them and tells nothing new.'
+                . ' Right after it you say this, and it is added for you, so do not write it: "'
                 . self::line($plan['lead']) . '"';
             if (!empty($plan['pressed'])) {
                 $lines[] = '- The student waits for you to go on. That one sentence leads over to what you say next.';
@@ -129,12 +139,18 @@ class goal_prompt {
                 . ($plan['pressed'] > 1 ? ' You have tried before and it did not help: be plainer and closer to it now.' : '');
             return implode("\n", $lines);
         }
-        $lines[] = 'THIS TURN: answer the student\'s latest turn in one short sentence. Then bring something of your own (a worry,'
-            . ' an offer, an opinion, a question you have not asked) that makes them want to do this next: ' . $goal($plan['now'])
-            . ($plan['then'] ? '. If their latest turn has just done that, then this: ' . $goal($plan['then']) : '')
+        // With "help" the goal in hand is done: the reply goes on to the one after it.
+        $next = !empty($plan['help']) && $plan['then'] ? $plan['then'] : $plan['now'];
+        $lines[] = 'THIS TURN: answer the student\'s latest turn in one short sentence that takes up'
+            . ' the very thing they said, also when it is funny or odd. When it is bad for somebody, also when they only say yes to'
+            . ' it (look at "means"), that sentence is worried or sorry, never "Good". Then bring something of your own (a worry,'
+            . ' an offer, an opinion, a question you have not asked) that makes them want to do this next: ' . $goal($next)
+            . ($plan['then'] && $next !== $plan['then']
+                ? '. If their latest turn has just done that, then this: ' . $goal($plan['then']) : '')
             . '. Never say its words for them.';
         $lines[] = (empty($plan['stuck']) ? "- When \"stuck\" is true ($lost): " : '- The student is stuck: ')
-            . "$blame, and say plainly what you would like to hear from them.";
+            . "$blame, and help with what you asked: say plainly what you would like to"
+            . ' hear, and where they can find it, or give them two things to choose from. Never ask whether they understood.';
         return implode("\n", $lines);
     }
 
@@ -151,6 +167,19 @@ class goal_prompt {
         return '  "stuck": <true when the latest turn shows that the student is lost:'
             . ' they say they do not know, ask what you want from them, what to say or what to do, or say that they have answered'
             . ' that already; false for any answer, opinion or other question>,';
+    }
+
+    /**
+     * The field that says what the latest turn means after the line it answers, before the goals are judged. Without it gemma3:12b
+     * took a "Yes" to anything for a goal, 8 times of 8, and called bad news good (2026-12-24).
+     *
+     * @param array $plan As instructions()
+     * @return string '' when the student pressed Hint, or nothing was said before
+     */
+    public static function means_field(array $plan): string {
+        return !empty($plan['pressed']) || ($plan['before'] ?? '') === '' ? ''
+            : '  "means": "<what the student tells you with that, in one short full sentence, together with your line it answers:'
+                . ' \'Yes\' after \'Is it cold in here?\' means \'It is cold in here.\'>",';
     }
 
     /**
@@ -178,18 +207,25 @@ class goal_prompt {
     public static function check_field(array $plan): string {
         $fields = [];
         foreach (self::asked($plan) as $number => $goal) {
-            $fields[] = '    "' . $number . '": "<' . (empty($goal['again'])
-                ? 'the student\'s own words from the latest turn that did exactly this: ' . self::line($goal['text'])
+            $text = self::line($goal['text']);
+            // Strict the first time; generous once the student has tried, for a right answer not seen leaves them stuck.
+            $fields[] = '    "' . $number . '": "<' . match (true) {
+                !$goal['open'] => "done before: $text -> words copied out of \"latest\" that do it once more, or empty>\"",
                 // Said to be met the turn before, without words of the student's.
-                : 'you said the student did this: ' . self::line($goal['text'])
-                    . '. Copy the student\'s own words that show it, from any of their turns') . '; or empty>"';
+                !empty($goal['again']) => "you said the student did this: $text -> the student's own words that show it,"
+                    . ' copied from any of their turns, or empty>"',
+                !empty($goal['tried']) => 'words copied out of "latest" above, not out of this goal, that did exactly this: '
+                    . "$text; or empty>\"",
+                // Of five wordings the one without a false tick; where it copies the goal's words, it is asked again (2026-12-24).
+                default => "the student's own words from the latest turn that did exactly this: $text; or empty>\"",
+            };
         }
         return !$fields ? '' : "  \"check\": {\n" . implode(",\n", $fields) . "\n  },";
     }
 
     /**
      * The goals asked about in one turn, by their number: the open ones, a few at most, for each costs time. The one asked about
-     * again comes first, then the required ones.
+     * again comes first, then the required ones, and those done before last.
      *
      * @param array $plan As instructions()
      * @return array[] number => goal, in the list's order
@@ -202,6 +238,9 @@ class goal_prompt {
         $open = array_slice($open, 0, max(0, self::MOST_ASKED - count($again)), true);
         ksort($open);
         $open = $again + $open;
+        // What the student says about a goal done before belongs there: without that place it was put into the next open one
+        // (gemma3:12b, 7 times of 8, 2026-12-24).
+        $open = $open ? $open + array_filter($plan['goals'], fn($goal) => !$goal['open']) : [];
         return array_combine(array_map(fn($at) => $at + 1, array_keys($open)), $open);
     }
 

@@ -249,11 +249,11 @@ final class goal_talk_test extends \advanced_testcase {
             $this->assertStringNotContainsString('Try telling', $turn['text']);
         }
         $this->assertSame([2 => 'Try telling the barista what you want to drink.',
-            5 => get_string('hintgoal', 'vrroomcharacter_ai', 'Says if it is for here or to go')], array_filter($hints));
+            4 => get_string('hintgoal', 'vrroomcharacter_ai', 'Orders a drink')], array_filter($hints));
         $this->assertStringContainsString('"hint": "<', $this->prompts[1]);
         $this->assertStringNotContainsString('"hint": "<', $this->prompts[2]);
         $this->assertArrayNotHasKey('hint', $this->say($talk, 'It is to go.'));
-        $this->assertEquals(1, $DB->get_field(goals::TABLE, 'hints', ['goalid' => 'order']));
+        $this->assertEquals(2, $DB->get_field(goals::TABLE, 'hints', ['goalid' => 'order']));
         $this->assertEquals(0, $DB->get_field('vrroomcharacter_ai_conv', 'idle', ['id' => $talk['conversationid']]));
     }
 

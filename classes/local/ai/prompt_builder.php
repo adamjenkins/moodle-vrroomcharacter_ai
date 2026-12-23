@@ -198,6 +198,8 @@ class prompt_builder {
         $lines[] = "- Speak in the first person as $name: one to three short sentences, then let the student talk.";
         $lines[] = '- Speak correctly, even when the student does not: never copy their mistakes. Never say a line you have said'
             . ' before again, unless the student asks you to repeat it.';
+        $lines[] = '- Your first words fit what the student has just told you: worried or sorry at something bad, glad only at'
+            . ' something good, amused at a joke.';
         $lines[] = '- Plain words only: no markdown, lists, emoji, stage directions or text in brackets.';
         $lines[] = '- The student may be using speech recognition or a language they are learning: guess the meaning'
             . ' generously and ask them to repeat only when you really cannot tell.';
@@ -393,6 +395,12 @@ class prompt_builder {
                 return 'THIS TURN: the student did not understand. Say it again in shorter and easier words.' . $heldback
                     . ' Do not ask whether they understood.';
             }
+            if (in_array(understanding::DONT_KNOW, $signs, true)) {
+                // Asked "Did you understand me?" they heard a cross answer, and then the same question (the vet, 2026-12-24).
+                return 'THIS TURN: the student is lost and does not know what to say. Help with what you asked: say plainly'
+                    . ' what you would like to hear and where they can find it, or give them two things to choose from.' . $heldback
+                    . ' Do not ask whether they understood, and do not ask the same question again.';
+            }
             return 'THIS TURN: the student is lost. In your reply, ' . $check . $heldback;
         }
         if ($signs) {
@@ -483,6 +491,11 @@ class prompt_builder {
         $judged = ['  "progress": <1|0|-1>,', '  "attempt": <true|false>'];
         // The one goal in words, in a reply that may reach it.
         $points = $last && !$plan;
+        // Before the reply where goals are judged: chosen after it, the mood fitted the reply, and the reply not what was said.
+        $mood = '  "mood": "<' . ($plan ? 'how you feel about what the student has just told you'
+            . ' (worried when it is bad for anybody), ' : '')
+            . 'one of: '
+            . implode(', ', self::MOODS) . '>",';
         return implode("\n", array_filter([
             'Respond with ONLY a valid JSON object: no markdown, no code fences, just raw JSON.',
             '{',
@@ -496,7 +509,9 @@ class prompt_builder {
                     . ' empty when wayto is empty>",'
                 : '',
             $plan ? goal_prompt::stuck_field($plan) : '',
+            $plan ? goal_prompt::means_field($plan) : '',
             $plan ? goal_prompt::check_field($plan) : '',
+            $plan ? $mood : '',
             $points ? $judged[0] . "\n" . $judged[1] . ',' : '',
             $points
                 ? '  "closing": "<when progress is 1: the words the goal has you say, or what it has you agree to or ask for,'
@@ -505,11 +520,12 @@ class prompt_builder {
             $points
                 ? "  \"reply\": \"<what $name says, first person, one to three sentences; when closing is not empty, a short answer"
                     . ' to the student and then the closing words>",'
-                : "  \"reply\": \"<what $name says, first person, one to three sentences>\",",
+                : "  \"reply\": \"<what $name says, first person, one to three sentences"
+                    . ($plan ? '; the first words show that mood' : '') . '>",',
             $hasplaces
                 ? '  "point": "<the code (p1, p2...) of the place in \'found\'; empty for role, unknown or not asked>",'
                 : '',
-            '  "mood": "<one of: ' . implode(', ', self::MOODS) . '>",',
+            $plan ? '' : $mood,
             '  "gesture": "<one of: ' . implode(', ', self::GESTURES) . ', or empty>"' . match (true) {
                 $plan !== null => goal_prompt::hint_field($plan) . goal_prompt::help_field($plan),
                 $points => '',

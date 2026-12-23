@@ -464,13 +464,15 @@ class conversation_manager {
         $prompturns = $turns;
         if ($cut !== null) {
             $prompturns[count($prompturns) - 1] = (object)(['spokenchars' => $cut] + (array)$last);
+            goals::unsaid($rows, (string)$last->text, $cut);
         }
+        $heard = $prompturns;
         $prompturns[] = (object)['speaker' => 'student', 'text' => $text];
 
         $strategy = understanding::strategy($text);
         $signs = $card['check'] && !$asksnext ? understanding::signs($text, $turns, self::language($card)[0]) : [];
         if ($plan) {
-            $plan = self::lead_plan($plan, $card, $conv, $rows, $turns, $inhand && !$asksnext && !self::asks_first($text, $turns)
+            $plan = self::lead_plan($plan, $card, $conv, $rows, $heard, $inhand && !$asksnext && !self::asks_first($text, $turns)
                 ? $inhand : null, understanding::is_sure($signs) || (!empty($story['busy']) && understanding::asks_next($text)));
         }
 
@@ -522,8 +524,8 @@ class conversation_manager {
             $result = ['progress' => min(1, $ticked), 'attempt' => true] + $result;
             $conv->idle = $ticked ? 0 : (int)$conv->idle + ($waits ? 0 : 1);
             // Asking the way comes first too, unless the person was only taken to be asked for it.
-            $leads = $plan['leads'] && !($result['wayto'] !== '' && $result['point'] !== '');
-            $passed = $leads && !$ticked && $inhand->timeclaimed === null && goals::tried($inhand);
+            $leads = ($plan['leads'] || $ticked) && !($result['wayto'] !== '' && $result['point'] !== '');
+            $passed = $plan['leads'] && $leads && !$ticked && $inhand->timeclaimed === null && goals::tried($inhand);
             // The next goal's hint has its own time.
             $conv->idle = $passed ? 0 : $conv->idle;
         } else if ($waits) {
@@ -544,10 +546,16 @@ class conversation_manager {
             (bool)$list => ($ticked || $passed) && goals::complete($rows) ? self::GOAL : '',
             default => self::ending($conv, $card),
         };
-        $lines = array_values(array_filter($turns, fn($line) => $line->speaker !== 'student'));
+        $lines = array_values(array_filter($heard, fn($line) => $line->speaker !== 'student'));
         $number = count($turns) - count($lines) + 1;
         // Who asked to hear it again may.
         $before = self::said($strategy === '' ? $lines : array_slice($lines, 0, -1));
+        if ($list && $ending === '') {
+            // The last words send the student on to what opens only when the goals are done.
+            $open = spoken::unfinished($result['reply'], $plan['closing']);
+            $result['cut'] = $open !== $result['reply'];
+            $result['reply'] = $open === '' ? (string)(end($lines)->text ?? $result['reply']) : $open;
+        }
         if ($list) {
             $result['reply'] = self::spoken($result, $plan, $rows, $before, $ending !== '', $leads, $passed);
         }
@@ -1081,9 +1089,12 @@ class conversation_manager {
         $limit = goals::setting('ticksperturn');
         $done = goals::complete($rows) || $waits;
         $hinted = $hintdue && !$waits && !goals::kept($rows) ? (goals::open($rows)[0] ?? null) : null;
+        // A line that leads there is the hint: one beside it drew the student away from it (the first talks, 2026-12-24).
+        $hinted = $hinted && empty($hinted->lines) ? $hinted : null;
         return [
             'goals' => array_map(fn($row) => ['text' => $row->goaltext, 'open' => $row->timeclaimed === null,
-                'optional' => (bool)$row->optional, 'again' => !empty($row->again)], array_values($rows)),
+                'optional' => (bool)$row->optional, 'again' => !empty($row->again),
+                'tried' => (int)$row->tries > 0], array_values($rows)),
             'closing' => $list['closing'],
             // A goal claimed before and kept is ticked this turn for certain; one still open only if it is met now.
             'ends' => match (true) {
@@ -1139,12 +1150,12 @@ class conversation_manager {
         $sentences = array_merge([], ...array_map(fn($line) => spoken::sentences($line), $lines));
         return [
             'wants' => goals::wants($card, $conv->opening ?? null),
-            'before' => (string)(end($turns)->text ?? ''),
+            'before' => $turns ? self::heard(end($turns)) : '',
             'leads' => $inhand !== null,
             'now' => $inhand ? $order[$inhand->goalid] + 1 : 0,
             'then' => $then ? $order[$then->goalid] + 1 : 0,
             'lead' => goals::lead($inhand),
-            'help' => $inhand && goals::lead($inhand) === '' && (int)$inhand->tries + 1 >= goals::TRIES,
+            'help' => goals::helps($inhand),
             'stuck' => $stuck,
             'said' => array_slice(array_values(array_unique($sentences)), -self::MOST_SAID),
         ] + $plan;
@@ -1158,7 +1169,18 @@ class conversation_manager {
      */
     private static function said(array $lines): array {
         $own = array_filter($lines, fn($line) => $line->mood !== self::BACK);
-        return array_values(array_map(fn($line) => (string)$line->text, $own));
+        return array_values(array_map(fn($line) => self::heard($line), $own));
+    }
+
+    /**
+     * What the student heard of a line: up to where they cut in.
+     *
+     * @param \stdClass $line
+     * @return string
+     */
+    private static function heard(\stdClass $line): string {
+        $cut = $line->spokenchars ?? null;
+        return $cut === null ? (string)$line->text : \core_text::substr((string)$line->text, 0, (int)$cut);
     }
 
     /**
@@ -1182,17 +1204,26 @@ class conversation_manager {
         bool $leads,
         bool $passed
     ): string {
-        $reply = $passed && $result['help'] !== '' ? $result['help'] : $result['reply'];
+        $next = goals::in_hand($rows);
+        $line = goals::lead($next);
+        $reply = $result['reply'];
+        if ($passed && $result['help'] !== '') {
+            // Without a line of the author's the reply itself goes on to the next goal.
+            $reply = $result['help'] . ($ends || $line !== '' ? '' : ' ' . $reply);
+        }
+        // The line it was told to leave to us: said all the same, it does not belong in front of another goal's.
+        $reply = $ends || $leads ? spoken::without($reply, $plan['lead']) : $reply;
         if ($ends) {
             return spoken::closing($reply, $plan['closing'], $said);
         }
         if (!$leads) {
             return $reply;
         }
-        $next = goals::in_hand($rows);
-        $line = goals::lead($next);
         if ($line === '') {
-            return spoken::once($reply, $said);
+            $once = spoken::once($reply, $said);
+            // Who is lost may hear the question again: without it nothing would be left that they could answer.
+            $lost = $plan['stuck'] || !empty($result['stuck']);
+            return $lost && str_contains($reply, '?') && !str_contains($once, '?') ? $reply : $once;
         }
         $next->leads++;
         return spoken::leading($reply, $line, $said);
@@ -1230,6 +1261,10 @@ class conversation_manager {
             return $extra + ['over' => true];
         }
         $hinted = $result['progress'] === 0 ? (array_values($rows)[$plan['hint'] - 1] ?? null) : null;
+        if (!empty($result['cut']) && !str_contains($result['reply'], '?')) {
+            // Without its last words the reply leaves nothing to answer.
+            $hinted = goals::in_hand($rows);
+        }
         if ($hinted && $hinted->timeclaimed === null && $hinted->timepassed === null) {
             $hinted->hints++;
             // The goal copied is no hint: it speaks about the student, not to them.

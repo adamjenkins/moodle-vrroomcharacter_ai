@@ -53,7 +53,11 @@ class goals {
     /** Longest lead line, in characters. */
     const MAX_LEAD = 200;
     /** Lines a student may say with a goal in hand and not meet it; after them, and the last lead line, the person helps. */
-    const TRIES = 3;
+    const TRIES = 2;
+    /** The same for a goal without lead lines, where the AI leads alone. */
+    const TRIES_ALONE = 5;
+    /** Words up to which the student's words need the line they answer to prove anything ("Yes, of course"). */
+    const BARE = 3;
     /** Longest text of what a person wants from a talk, in characters. */
     const MAX_WANTS = 300;
     /** How near (0 to 1) the words of a claim must be to a goal's. */
@@ -255,6 +259,16 @@ class goals {
                 }
             }
         }
+        $taught = [];
+        foreach ($met as $claim) {
+            // Words that do a goal of before once more prove no other one now: the AI is asked about that one again.
+            $row = self::named($rows, (string)($claim['goal'] ?? ''));
+            $place = $row && $row->timeclaimed !== null
+                ? self::find((string)($claim['quote'] ?? ''), $messages[0] ?? '', $used[0] ?? []) : null;
+            if ($place) {
+                $used[0][] = $taught[] = $place;
+            }
+        }
         $taken = 0;
         // Asked for its words once: a goal asked about again this turn is not kept for another.
         $asked = array_filter($rows, fn($row) => !empty($row->again));
@@ -270,6 +284,10 @@ class goals {
             // The newest message first: that is the one the AI was asked about.
             foreach (array_reverse($messages, true) as $id => $message) {
                 $place = self::find($quote, $message, $used[$id] ?? []);
+                if ($place && $id !== 0 && !in_array($row, $asked, true) && !self::stands_alone($quote, $message)) {
+                    // An old "Yes" answered an old line.
+                    continue;
+                }
                 if ($place) {
                     $used[$id][] = $place;
                     $row->quote = \core_text::substr(trim($quote), 0, conversation_manager::MAX_TEXT);
@@ -281,10 +299,28 @@ class goals {
             }
             if ($row->timeclaimed === null && !in_array($row, $asked, true) && self::normalise($quote) !== 'empty') {
                 // Words the student never said prove nothing: the AI is asked for theirs with the next line.
-                $row->again = (int)!array_filter($messages, fn($message) => self::find($quote, $message));
+                $row->again = (int)(!array_filter($messages, fn($message) => self::find($quote, $message))
+                    || ($taught && self::find($quote, $messages[0]) && !self::find($quote, $messages[0], $taught)));
             }
         }
         return $taken;
+    }
+
+    /**
+     * Whether words of an earlier line prove something without the line they answered: more than a few, or a question.
+     *
+     * @param string $quote
+     * @param string $message
+     * @return bool
+     */
+    private static function stands_alone(string $quote, string $message): bool {
+        $plain = self::normalise($quote);
+        $few = preg_match('/[' . self::SPACELESS . ']/u', $plain) ? mb_strlen($plain, 'UTF-8') <= 2 * self::BARE
+            : count(explode(' ', $plain)) <= self::BARE;
+        return !$few || (bool)array_filter(
+            spoken::sentences($message),
+            fn($sentence) => spoken::asks($sentence) && self::find($quote, $sentence)
+        );
     }
 
     /**
@@ -380,19 +416,50 @@ class goals {
     }
 
     /**
-     * Counts a line of the student's that did not meet the goal in hand. When the lead lines are used up and they have tried often
-     * enough, the goal is passed over: nobody stays stuck. It is never ticked for that.
+     * Whether the person helps when the student's next line does not meet the goal either: its lead lines are all said, and the
+     * student had enough tries; more of them where the author wrote no such lines.
+     *
+     * @param \stdClass|null $row
+     * @return bool
+     */
+    public static function helps(?\stdClass $row): bool {
+        if (!$row || empty($row->lines)) {
+            return $row && (int)$row->tries + 1 >= self::TRIES_ALONE;
+        }
+        return self::lead($row) === '' && max((int)$row->tries + 1, (int)$row->leads) >= self::TRIES;
+    }
+
+    /**
+     * Counts a line of the student's that did not meet the goal in hand. With enough of them the goal is passed over: nobody stays
+     * stuck. It is never ticked for that.
      *
      * @param \stdClass $row
      * @return bool Whether it is passed over now
      */
     public static function tried(\stdClass $row): bool {
+        $helps = self::helps($row);
         $row->tries++;
-        if ((int)$row->tries < self::TRIES || self::lead($row) !== '') {
-            return false;
+        $row->timepassed = $helps ? time() : null;
+        return $helps;
+    }
+
+    /**
+     * The student cut in before they had heard the lead line at the end of what was said: it comes again.
+     *
+     * @param \stdClass[] $rows Its count goes back
+     * @param string $text What the person said last
+     * @param int $heard How many characters of it the student heard
+     * @return void
+     */
+    public static function unsaid(array $rows, string $text, int $heard): void {
+        foreach ($rows as $row) {
+            $line = (string)($row->lines[(int)$row->leads - 1] ?? '');
+            if ($line !== '' && str_ends_with($text, $line)) {
+                $length = \core_text::strlen($line);
+                $row->leads -= (int)($heard < \core_text::strlen($text) - intdiv($length, 2));
+                return;
+            }
         }
-        $row->timepassed = time();
-        return true;
     }
 
     /**

@@ -27,12 +27,14 @@ namespace vrroomcharacter_ai\local;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class spoken {
-    /** Most of the AI's sentences in front of a line of the author's. */
+    /** Most of the AI's sentences in front of a line of the author's, the first a very short one. */
     const MOST_BEFORE = 2;
-    /** Words of a question that only echoes what the student said ("The square?"). */
+    /** Words of a question that only echoes what the student said ("The square?"), or of an exclamation. */
     const ECHO = 3;
     /** Words up to which only the very same sentence counts as said before: short ones differ in one word that matters. */
     const SHORT = 6;
+    /** Words from which most of them in common tell that two sentences say the same. */
+    const TELLING = 5;
 
     /**
      * The sentences of a text.
@@ -41,7 +43,8 @@ class spoken {
      * @return string[]
      */
     public static function sentences(string $text): array {
-        return preg_split('/(?<=[.!?。！？…])(?:(?<=[。！？])|\s+)/u', trim($text), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $end = '(?<=[.!?。！？…])(?<!\bDr\.|\bMr\.|\bMrs\.|\bMs\.|\bSt\.|\bProf\.)';
+        return preg_split('/' . $end . '(?:(?<=[。！？])|\s+)/u', trim($text), -1, PREG_SPLIT_NO_EMPTY) ?: [];
     }
 
     /**
@@ -75,6 +78,35 @@ class spoken {
     }
 
     /**
+     * A reply without the sentences that say what a line says.
+     *
+     * @param string $reply
+     * @param string $line '' for none
+     * @return string '' when nothing else is in it
+     */
+    public static function without(string $reply, string $line): string {
+        return $line === '' ? $reply
+            : implode(' ', array_filter(self::sentences($reply), fn($sentence) => !self::part_of($sentence, $line)));
+    }
+
+    /**
+     * A reply without the person's last line, while the talk is not over. A last line of short cries only ("Biscuit for Biscuit!")
+     * is how that person speaks, and stays.
+     *
+     * @param string $reply
+     * @param string $closing
+     * @return string
+     */
+    public static function unfinished(string $reply, string $closing): string {
+        foreach (self::sentences($closing) as $line) {
+            if (count(self::words($line)) >= self::TELLING && self::without($reply, $line) !== $reply) {
+                return self::without($reply, $closing);
+            }
+        }
+        return $reply;
+    }
+
+    /**
      * The AI's answer to the student and then a line of the author's: that one whole, once and last. What the AI asks goes, for
      * two questions at once lead nowhere.
      *
@@ -86,7 +118,15 @@ class spoken {
     public static function leading(string $reply, string $line, array $said): string {
         $own = array_filter(self::anew($reply, $said), fn($sentence) => !self::part_of($sentence, $line)
             && (!self::asks($sentence) || count(self::words($sentence)) <= self::ECHO));
-        return implode(' ', [...array_slice(array_values($own), 0, self::MOST_BEFORE), $line]);
+        $before = [];
+        foreach ($own as $sentence) {
+            $before[] = $sentence;
+            // An "Oh dear." may stand before the one sentence.
+            if (count($before) === self::MOST_BEFORE || count(self::words($sentence)) > self::ECHO) {
+                break;
+            }
+        }
+        return implode(' ', [...$before, $line]);
     }
 
     /**
@@ -133,7 +173,7 @@ class spoken {
             if (self::same($sentence, $other) || goals::find($sentence, $other) && count($words) > 1) {
                 return true;
             }
-            if ($shorter > 2 && 4 * count(array_intersect($words, $have)) >= 3 * $shorter) {
+            if ($shorter >= self::TELLING && 4 * count(array_intersect($words, $have)) >= 3 * $shorter) {
                 return true;
             }
         }
@@ -141,7 +181,7 @@ class spoken {
     }
 
     /**
-     * Whether two sentences are the same, or a long one nearly.
+     * Whether two sentences are the same, or a long one but for a word: a train to Paris is none to London.
      *
      * @param string $one
      * @param string $other
@@ -154,7 +194,7 @@ class spoken {
         }
         $longer = max(count($one), count($other));
         return min(count($one), count($other)) > self::SHORT
-            && 5 * count(array_intersect(array_unique($one), array_unique($other))) >= 4 * $longer;
+            && 10 * count(array_intersect(array_unique($one), array_unique($other))) >= 9 * $longer;
     }
 
     /**

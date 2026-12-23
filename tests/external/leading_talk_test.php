@@ -149,6 +149,35 @@ final class leading_talk_test extends \advanced_testcase {
     }
 
     /**
+     * Bug (the first talk with the real AI, 2026-12-24): told which line comes after its answer, the AI said it itself; the goal
+     * was met, and the next goal's line stood behind it.
+     *
+     * @return void
+     */
+    public function test_a_line_of_a_goal_just_met_is_not_said(): void {
+        $talk = $this->kuba_talks([
+            self::answer('Thank you. I keep hearing how I shouted at him.', [1 => 'Are you OK?']),
+            self::answer(self::WRONG[0], [2 => 'what went wrong']),
+        ]);
+        $this->assertSame('Thank you. ' . self::WRONG[0], $this->say($talk, 'Are you OK?')['text']);
+        $this->assertSame(self::CLOSING, $this->say($talk, 'So what went wrong?')['text']);
+    }
+
+    /**
+     * "I don't know" is helped, never answered with "Did you understand me?", where the author has written no lines either.
+     *
+     * @return void
+     */
+    public function test_i_do_not_know_is_helped(): void {
+        $talk = $this->kuba_talks([self::answer('Look at me.')], false);
+        $this->say($talk, 'I don\'t know');
+        $this->assertStringContainsString('The student is stuck: ', $this->prompts[0]);
+        $this->assertStringContainsString('two things to choose from', $this->prompts[0]);
+        $this->assertStringNotContainsString('"check_understanding"', $this->prompts[0]);
+        $this->assertStringNotContainsString('CHECK THAT', $this->prompts[0]);
+    }
+
+    /**
      * Without lines of the author's the AI is told which goal it leads to, and which comes after it.
      *
      * @return void
@@ -158,6 +187,114 @@ final class leading_talk_test extends \advanced_testcase {
         $this->assertSame('It feels like a dream.', $this->say($talk, 'Were we ever really gone?')['text']);
         $this->assertStringContainsString('makes them want to do this next: "Asks Kuba if he is OK"', $this->prompts[0]);
         $this->assertStringContainsString('then this: "Asks Kuba what went wrong with Pythagoras"', $this->prompts[0]);
+    }
+
+    /**
+     * Bug (the first try with the real AI, 2026-12-24): the help was the question once more, that went as said before, and "Let me
+     * explain." was all a lost student heard.
+     *
+     * @return void
+     */
+    public function test_a_lost_student_is_left_with_a_question(): void {
+        $talk = $this->kuba_talks([
+            self::answer('How do you think I feel about all of this tonight?'),
+            self::answer('Let me explain. How do you think I feel about all of this tonight?')
+                + ['stuck' => true],
+            self::answer('I see. How do you think I feel about all of this tonight?') + ['stuck' => false],
+        ], false);
+        $this->say($talk, 'Hello');
+        $text = $this->say($talk, 'No idea')['text'];
+        $this->assertSame('Let me explain. How do you think I feel about all of this tonight?', $text);
+        $this->assertSame('I see.', $this->say($talk, 'It is late')['text']);
+    }
+
+    /**
+     * Where the author wrote no lines the person helps too, after five tries; the AI's own reply then goes on to the next goal.
+     *
+     * @return void
+     */
+    public function test_without_lines_the_person_helps_later(): void {
+        $talk = $this->kuba_talks(array_map(fn($n) => self::answer("That is thing number $n of mine.")
+            + ['help' => "I will tell you, for the $n. time."], range(1, 10)), false);
+        $turns = array_map(fn($n) => $this->say($talk, "Well, whatever $n"), range(1, 10));
+        $this->assertSame('That is thing number 4 of mine.', $turns[3]['text']);
+        $this->assertSame('I will tell you, for the 5. time. That is thing number 5 of mine.', $turns[4]['text']);
+        $this->assertStringContainsString('makes them want to do this next: "Asks Kuba what went wrong', $this->prompts[4]);
+        $this->assertSame(['', 'goal', 0], [$turns[8]['done'], $turns[9]['done'], $turns[9]['goals']['met']]);
+    }
+
+    /**
+     * Bug (read by VR Assign, 2026-12-24): the line that leads stands last, so a student who cuts in has not heard it. It counted
+     * as said, never came again, and their "Yes" was taken for an answer to it.
+     *
+     * @return void
+     */
+    public function test_a_line_cut_off_comes_again(): void {
+        $talk = $this->kuba_talks([self::answer('It feels like a dream.'), self::answer('Wait.'), self::answer('Good.')]);
+        $this->say($talk, 'Hello.');
+        $turn = fn(string $text, int $heard) => \core_external\external_api::clean_returnvalue(
+            say::execute_returns(),
+            say::execute($talk['conversationid'], $text, $heard)
+        )['text'];
+        $this->assertSame('Wait. ' . self::SORRY[0], $turn('Yes', 25));
+        $this->assertStringContainsString('answers this line of yours: "It feels like a dream. I"', $this->prompts[1]);
+        $all = strlen('Wait. ' . self::SORRY[0]);
+        $this->assertSame('Good. ' . self::SORRY[1], $turn('Yes', $all - 2), 'nearly all of it was heard');
+    }
+
+    /**
+     * Bug (read by VR Assign, 2026-12-24): an old "Yes" ticked a goal of now. A few old words prove nothing without the line they
+     * answered; a question proves itself.
+     *
+     * @return void
+     */
+    public function test_an_old_yes_proves_nothing(): void {
+        $talk = $this->kuba_talks([
+            self::answer('Good.'),
+            self::answer('Nice, yes.', [2 => 'Yes']),
+            self::answer('You did.', [1 => 'Are you OK?']),
+        ]);
+        $this->say($talk, 'Yes. Are you OK?');
+        $this->assertSame(0, $this->say($talk, 'Nice weather today.')['goals']['met']);
+        $this->assertSame(1, $this->say($talk, 'I just did')['goals']['met']);
+    }
+
+    /**
+     * Who met a goal by asking to hear it again is led on as well.
+     *
+     * @return void
+     */
+    public function test_a_tick_leads_on_after_a_repeat(): void {
+        $talk = $this->kuba_talks([self::answer('My lab is a mess.', [1 => 'Can you say that again?'])]);
+        $this->assertSame('My lab is a mess. ' . self::WRONG[0], $this->say($talk, 'Can you say that again?')['text']);
+    }
+
+    /**
+     * No new sentence begins after "Dr."
+     *
+     * @return void
+     */
+    public function test_a_title_ends_no_sentence(): void {
+        $this->assertSame(
+            ['Good morning.', 'Dr. Koch is busy.', 'はい。', 'どうぞ。'],
+            \vrroomcharacter_ai\local\spoken::sentences('Good morning. Dr. Koch is busy. はい。どうぞ。')
+        );
+    }
+
+    /**
+     * Bug (the vet's, 2026-12-24): the AI said the last words in its own way, and the author's came behind them. It is told that
+     * they are added.
+     *
+     * @return void
+     */
+    public function test_the_last_words_are_not_left_to_the_ai(): void {
+        $talk = $this->kuba_talks([
+            self::answer('Thank you.', [1 => 'Are you OK?']),
+            self::answer('I was too loud.', [2 => 'what went wrong']),
+        ]);
+        $this->say($talk, 'Are you OK?');
+        $this->assertSame('I was too loud. ' . self::CLOSING, $this->say($talk, 'So what went wrong?')['text']);
+        $this->assertStringContainsString('they are added for you, so do not write them: "' . self::CLOSING, $this->prompts[1]);
     }
 
     /**
@@ -230,19 +367,90 @@ final class leading_talk_test extends \advanced_testcase {
         $talk = $this->kuba_talks([
             self::answer('Hm.'), self::answer('Yes.'),
             self::answer('Well.') + ['help' => 'You look worried about me, but I am all right.'],
-            self::answer('Maybe.'), self::answer('Who knows?'),
+            self::answer('Maybe.'),
             self::answer('Right. What do you think?') + ['help' => 'I told him a rule that he had not found yet.'],
         ]);
-        $texts = array_map(fn($n) => $this->say($talk, "Line $n."), range(1, 6));
+        $texts = array_map(fn($n) => $this->say($talk, "Line $n."), range(1, 5));
         $this->assertStringNotContainsString('"help": "<', $this->prompts[1]);
         $this->assertStringContainsString('"help": "<', $this->prompts[2]);
         $this->assertSame('You look worried about me, but I am all right. ' . self::WRONG[0], $texts[2]['text']);
-        $this->assertSame('', $texts[4]['done']);
-        $this->assertSame('goal', $texts[5]['done']);
-        $this->assertSame('I told him a rule that he had not found yet. ' . self::CLOSING, $texts[5]['text']);
-        $this->assertSame(['met' => 0, 'total' => 3], $texts[5]['goals']);
+        $this->assertSame('', $texts[3]['done']);
+        $this->assertSame('goal', $texts[4]['done']);
+        $this->assertSame('I told him a rule that he had not found yet. ' . self::CLOSING, $texts[4]['text']);
+        $this->assertSame(['met' => 0, 'total' => 3], $texts[4]['goals']);
         $this->assertSame(0, $DB->count_records_select(goals::TABLE, 'timemet IS NOT NULL OR timeclaimed IS NOT NULL'));
         $this->assertSame(2, $DB->count_records_select(goals::TABLE, 'timepassed IS NOT NULL'));
+    }
+
+    /**
+     * Bug (the first talks with the real AI, 2026-12-24): a line that came with the tick before it left the student without one for
+     * two turns; and a hint beside the lines drew them away from it.
+     *
+     * @return void
+     */
+    public function test_after_the_last_line_the_person_helps(): void {
+        $talk = $this->kuba_talks([
+            self::answer('Hm.'), self::answer('Thank you.', [2 => 'what went wrong'], 'Try to watch me.'),
+            self::answer('Yes.', [], 'Try to watch me.') + ['help' => 'I am tired, but I am all right.'],
+        ]);
+        $this->say($talk, 'Hello.');
+        $turns = [$this->say($talk, 'So what went wrong?'), $this->say($talk, 'It is late.')];
+        $this->assertSame('Thank you. ' . self::SORRY[1], $turns[0]['text']);
+        $this->assertSame(['goal', 'I am tired, but I am all right. ' . self::CLOSING], [$turns[1]['done'], $turns[1]['text']]);
+        $this->assertSame([], array_column($turns, 'hint'));
+        $this->assertStringNotContainsString('"hint": "<', implode('', $this->prompts));
+    }
+
+    /**
+     * Bug (the vet's, 2026-12-24): "He talks all the time", said again, was taken for how often he eats. Goals done before keep
+     * their place in what is asked, and words that do one of them again tick no other.
+     *
+     * @return void
+     */
+    public function test_a_goal_done_again_ticks_no_other(): void {
+        $talk = $this->kuba_talks([
+            self::answer('I was too loud.', [2 => 'what went wrong']),
+            self::answer('Yes, I was.', [1 => 'what went wrong', 2 => 'So what went wrong?']),
+            self::answer('I am.', [1 => 'So what went wrong?']),
+        ]);
+        $this->assertSame(1, $this->say($talk, 'So what went wrong?')['goals']['met']);
+        $this->assertSame(1, $this->say($talk, 'So what went wrong?')['goals']['met']);
+        $this->assertStringNotContainsString('you said the student did this', $this->prompts[1]);
+        $this->say($talk, 'Well?');
+        $this->assertStringContainsString('you said the student did this: Asks Kuba if he is OK', $this->prompts[2]);
+        $this->assertStringNotContainsString('done before: ', $this->prompts[0]);
+        $this->assertStringContainsString('"2": "<done before: Asks Kuba what', $this->prompts[1]);
+    }
+
+    /**
+     * The goal's own words are no proof: taken for one, they ticked "A drawing in the sand" for a question (2026-12-24).
+     *
+     * @return void
+     */
+    public function test_the_goals_own_words_prove_nothing(): void {
+        $talk = $this->kuba_talks([self::answer('Yes.', [2 => 'what went wrong with Pythagoras'])]);
+        $this->assertSame(0, $this->say($talk, 'A drawing in the sand.')['goals']['met']);
+        $this->assertStringContainsString('latest turn that did exactly this: Asks Kuba what', $this->prompts[0]);
+    }
+
+    /**
+     * Bug (the vet's, 2026-12-24): Hannah said her last words, which send the student on, with a goal still open. They wait for the
+     * end; the student is told what is open when nothing else is left to answer.
+     *
+     * @return void
+     */
+    public function test_no_last_words_while_a_goal_is_open(): void {
+        $talk = $this->kuba_talks([
+            self::answer('I was too loud. Come on. We have work to do now.', [2 => 'what went wrong']),
+            self::answer('Come on, we have work to do.'),
+            self::answer('I am.', [1 => 'Are you OK?']),
+        ], false);
+        $turn = $this->say($talk, 'So what went wrong?');
+        $this->assertSame('I was too loud.', $turn['text']);
+        $this->assertSame(get_string('hintgoal', 'vrroomcharacter_ai', 'Asks Kuba if he is OK'), $turn['hint']);
+        $this->assertSame('I was too loud.', $this->say($talk, 'And now?')['text'], 'better that than silence');
+        $this->assertSame('I am. ' . self::CLOSING, $this->say($talk, 'Are you OK?')['text']);
+        $this->assertStringContainsString('send the student nowhere yet', $this->prompts[0]);
     }
 
     /**
@@ -344,6 +552,9 @@ final class leading_talk_test extends \advanced_testcase {
      */
     public function test_hint_pressed(): void {
         global $DB;
+        if (!$DB->get_manager()->field_exists('vrroom', 'characterhint')) {
+            $this->markTestSkipped('This mod_vrroom has no Hint button');
+        }
         $talk = $this->kuba_talks([
             self::answer('Come closer.', [1 => 'waits']),
             self::answer('Look at me.'),
