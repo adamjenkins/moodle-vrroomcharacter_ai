@@ -42,6 +42,8 @@ class character_settings {
     const MAX_EFFORT = 50;
     /** The kinds of voice a card may ask for; the site's settings name the voice of each. */
     const VOICE_KINDS = ['female', 'male'];
+    /** Ages a voice may be given: how much smaller (over 1) or larger the speaker sounds than the server's voice (server::aged()). */
+    const VOICE_AGES = ['child' => 1.32, 'youth' => 1.18, 'old' => 0.94];
     /** What a voice name may look like. */
     const VOICE_PATTERN = '/^[A-Za-z0-9_.:-]{1,60}$/';
     /** What a language code may look like (ISO 639, as core lists them). */
@@ -49,7 +51,7 @@ class character_settings {
     /** The keys of the ai object. */
     const KEYS = ['enabled', 'level', 'language', 'steps', 'effort', 'effortcounts', 'voicekind', 'voice',
         'opening', 'check',
-        'glitches', 'glitchfirst', 'glitchevery', 'goals', 'closing', 'holds', 'knowsstory'];
+        'glitches', 'glitchfirst', 'glitchevery', 'goals', 'closing', 'holds', 'knowsstory', 'voiceage'];
 
     /**
      * Problems with a character's AI card, for the scene validator and the room editor.
@@ -101,6 +103,9 @@ class character_settings {
         if (!in_array($ai['voicekind'] ?? '', ['', ...self::VOICE_KINDS], true)) {
             $bad('voicekind');
         }
+        if (!in_array($ai['voiceage'] ?? '', ['', ...array_keys(self::VOICE_AGES)], true)) {
+            $bad('voiceage');
+        }
         if (array_key_exists('voice', $ai) && $ai['voice'] !== '' && !preg_match(self::VOICE_PATTERN, (string)$ai['voice'])) {
             $bad('voice');
         }
@@ -132,13 +137,14 @@ class character_settings {
      *
      * @param array $character The scene character
      * @param array[] $others The activity's characters: without a language of its own it speaks theirs
-     * @return array {voicekind, voice, language}
+     * @return array {voicekind, voice, voiceage, language}
      */
     public static function voice_card(array $character, array $others = []): array {
         $of = fn(array $one, string $key): string => is_array($one[self::KEY] ?? null) && is_string($one[self::KEY][$key] ?? null)
             ? trim($one[self::KEY][$key]) : '';
         $languages = array_filter(array_map(fn($one) => $of($one, 'language'), [$character, ...$others]));
         return ['voicekind' => $of($character, 'voicekind'), 'voice' => $of($character, 'voice'),
+            'voiceage' => $of($character, 'voiceage'),
             'language' => reset($languages) ?: ''];
     }
 
@@ -147,7 +153,7 @@ class character_settings {
      *
      * @param array $character The scene character
      * @return array|null {enabled: true, persona, goal, name, level, language, steps, effort, effortcounts, voicekind, voice,
-     *     opening,
+     *     voiceage, opening,
      *     check, glitches, glitchfirst, glitchevery, goals, closing, usualline, holds}
      */
     public static function of(array $character): ?array {
@@ -173,6 +179,7 @@ class character_settings {
             'effortcounts' => !empty($ai['effortcounts']),
             'voicekind' => (string)($ai['voicekind'] ?? ''),
             'voice' => trim((string)($ai['voice'] ?? '')),
+            'voiceage' => (string)($ai['voiceage'] ?? ''),
             'opening' => trim((string)($ai['opening'] ?? '')),
             'check' => $ai['check'] ?? true,
             'glitches' => trim((string)($ai['glitches'] ?? '')),

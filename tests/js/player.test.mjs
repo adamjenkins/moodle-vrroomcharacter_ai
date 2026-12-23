@@ -38,6 +38,10 @@ test('a fast voice is played slower, a slow one as it is, never slower than word
     assert.equal(rateFor('Good evening!', 1, 145), 0.85, 'too short to count');
     assert.equal(rateFor('こんばんは。どなたですか。', 3, 145), 0.85, 'no spaces to count');
     assert.equal(rateFor(TEN, NaN, 145), 0.85);
+    // A boy's voice, made 1.32 times quicker: it may be played as much slower.
+    assert.equal(rateFor(TEN, 2, 145, '', 1.32), 0.49);
+    assert.equal(rateFor(TEN, 1, 145, '', 1.32), 0.49);
+    assert.equal(rateFor('Yes.', 1, 145, '', 1.32), 0.64);
     assert.equal(rateFor(TEN, 3, 145, 'fast'), 1.3, 'too fast on purpose: 260 a minute');
     assert.equal(rateFor(TEN, 2, 145, 'fast'), 1, 'fast already');
     assert.equal(rateFor('Who are you?', 1, 145, 'fast'), 1.5);

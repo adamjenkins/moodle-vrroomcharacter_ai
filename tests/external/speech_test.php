@@ -19,6 +19,9 @@ namespace vrroomcharacter_ai\external;
 use core_external\external_api;
 use mod_vrroom\local\attempt\attempt_manager;
 use mod_vrroom\local\instance_manager;
+use vrroomcharacter_ai\local\character_settings;
+use vrroomcharacter_ai\local\speech\server;
+use vrroomcharacter_ai\local\speech\store;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
@@ -251,6 +254,38 @@ final class speech_test extends \advanced_testcase {
         $this->assertNull($brain->reader($fx->cm));
         $this->expectExceptionMessage(get_string('error:disabled', 'vrroomcharacter_ai'));
         $read($cmid, $theirs, 'c-kuba', 'a');
+    }
+
+    /**
+     * A boy speaks with the server's voice set higher: the same samples, more of them a second; the kept sound is his, and an
+     * adult's with the same words another. What is no WAV stays as it is.
+     *
+     * @return void
+     */
+    public function test_voice_age(): void {
+        $this->resetAfterTest();
+        $wav = fn(int $rate) => 'RIFF' . pack('V', 136) . 'WAVEfmt ' . pack('VvvVVvv', 16, 1, 1, $rate, 2 * $rate, 2, 16)
+            . 'data' . pack('V', 100) . str_repeat('ab', 50);
+        $lift = fn(array $card) => server::lift_of($card);
+        $this->assertSame([1.32, 1.18, 0.94, 1.0, 1.0], array_map(
+            $lift,
+            [['voiceage' => 'child'], ['voiceage' => 'youth'], ['voiceage' => 'old'], ['voiceage' => ''], []]
+        ));
+        $sound = ['mimetype' => 'audio/wav', 'audio' => $wav(24000)];
+        $this->assertSame(['audio' => $wav(31680), 'mimetype' => 'audio/wav'], server::aged($sound, 1.32));
+        $this->assertSame($sound, server::aged($sound, 1.0));
+        $this->assertSame(['audio' => 'MP3BYTES'], server::aged(['audio' => 'MP3BYTES'], 1.32));
+
+        $this->mock_server(array_fill(0, 2, new Response(200, ['Content-Type' => 'audio/wav'], $wav(24000))));
+        $this->assertSame($wav(31680), store::speak('Hello.', 'male-greek', 'en', 1.32)['audio']);
+        $this->assertSame($wav(24000), store::speak('Hello.', 'male-greek', 'en')['audio']);
+        $this->assertSame($wav(31680), store::speak('Hello.', 'male-greek', 'en', 1.32)['audio']);
+        $this->assertCount(2, $this->requests);
+
+        $character = self::ai_character(['voiceage' => 'youth']);
+        $this->assertSame('youth', character_settings::voice_card($character)['voiceage']);
+        $this->assertSame([], character_settings::validate($character));
+        $this->assertCount(1, character_settings::validate(self::ai_character(['voiceage' => 'baby'])));
     }
 
     /**

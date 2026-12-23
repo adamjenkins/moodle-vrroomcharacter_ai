@@ -143,6 +143,34 @@ class server {
     }
 
     /**
+     * How much smaller or larger than the server's voice a character sounds.
+     *
+     * @param array $card
+     * @return float 1 for the voice as it is
+     */
+    public static function lift_of(array $card): float {
+        return character_settings::VOICE_AGES[$card['voiceage'] ?? ''] ?? 1.0;
+    }
+
+    /**
+     * The same words by a younger or an older speaker: a WAV said to have more samples a second is higher in pitch and in the
+     * resonances of the throat, as a small speaker is. It is quicker too, which the browser makes up for (player-lazy).
+     *
+     * @param array $sound {mimetype, audio}
+     * @param float $lift lift_of()
+     * @return array The sound; one that is no WAV as it was
+     */
+    public static function aged(array $sound, float $lift): array {
+        $wav = $sound['audio'];
+        if ($lift === 1.0 || strlen($wav) < 44 || substr($wav, 0, 4) !== 'RIFF' || substr($wav, 8, 8) !== 'WAVEfmt ') {
+            return $sound;
+        }
+        ['rate' => $rate, 'block' => $block] = unpack('Vrate/Vbytes/vblock', substr($wav, 24, 10));
+        $rate = (int)round($rate * $lift);
+        return ['audio' => substr_replace($wav, pack('VV', $rate, $rate * $block), 24, 8)] + $sound;
+    }
+
+    /**
      * Turns text into audio.
      *
      * @param string $text

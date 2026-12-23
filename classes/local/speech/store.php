@@ -35,15 +35,16 @@ class store {
      * @param string $text
      * @param string $voice As server::synthesise()
      * @param string $language BCP 47 tag
+     * @param float $lift As server::aged()
      * @return array {mimetype: string, audio: string (binary)}
      * @throws \moodle_exception as server::synthesise()
      */
-    public static function speak(string $text, string $voice, string $language): array {
+    public static function speak(string $text, string $voice, string $language, float $lift = 1.0): array {
         $setup = array_map(
             fn($name) => (string)get_config('vrroomcharacter_ai', $name),
             ['speechurl', 'ttsmodel', 'speechformat']
         );
-        $key = sha1(json_encode([$setup, $voice, $language, $text]));
+        $key = sha1(json_encode([$setup, $voice, $language, $text, ...($lift === 1.0 ? [] : [$lift])]));
         $file = make_cache_directory('vrroomcharacter_ai/speech/' . substr($key, 0, 2)) . '/' . $key;
         if ($kept = self::kept($file)) {
             return $kept;
@@ -54,7 +55,7 @@ class store {
             if ($kept = self::kept($file)) {
                 return $kept;
             }
-            $made = server::synthesise($text, $voice, $language);
+            $made = server::aged(server::synthesise($text, $voice, $language), $lift);
             // Whole or not at all, for whoever reads it meanwhile.
             $new = $file . '.' . random_string(8);
             if (file_put_contents($new, $made['mimetype'] . "\n" . $made['audio']) !== false) {

@@ -126,10 +126,12 @@ class read extends external_api {
         if (($wrong['kind'] ?? '') === 'language') {
             $voice = server::voice_for($voice, (string)($wrong['lang'] ?? ''));
         }
-        $audio = store::speak($chunks[$chunk]['text'], $voice, conversation_manager::language($card)[0]);
+        $lift = server::lift_of($card);
+        $audio = store::speak($chunks[$chunk]['text'], $voice, conversation_manager::language($card)[0], $lift);
         return [
             'text' => $chunks[$chunk]['text'],
             'pause' => $chunks[$chunk]['pause'],
+            'lift' => $lift,
             'count' => count($chunks),
             'mimetype' => $audio['mimetype'],
             'audio' => base64_encode($audio['audio']),

@@ -22,7 +22,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-/** @var {number} Never played slower than this: the words would come apart. */
+/** @var {number} Never played slower than this (of the speed the voice spoke at): the words would come apart. */
 const SLOWEST = 0.65;
 /** @var {number} The rate of a part too short to count its words a minute, and of writing without spaces. */
 const PLAIN = 0.85;
@@ -44,9 +44,10 @@ const LENGTH_WAIT = 2000;
  * @param {number} seconds How long it is as made
  * @param {number} pace Words a minute wanted, 0 for as made
  * @param {string} [manner] 'slower': the student asked for it more slowly; 'fast': somebody who speaks too fast
+ * @param {number} [lift] How much quicker a voice age made the part
  * @returns {number} The playback rate
  */
-export const rateFor = (text, seconds, pace, manner = '') => {
+export const rateFor = (text, seconds, pace, manner = '', lift = 1) => {
     const words = String(text).split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
     const own = words / (seconds / 60);
     let rate = 1;
@@ -55,9 +56,9 @@ export const rateFor = (text, seconds, pace, manner = '') => {
         return Math.round(Math.min(FASTEST, Math.max(1, rate)) * 100) / 100;
     }
     if (pace > 0 && (words < 4 || !Number.isFinite(own) || own <= 0)) {
-        rate = PLAIN;
+        rate = Math.min(1, PLAIN / lift);
     } else if (pace > 0) {
-        rate = Math.min(1, Math.max(SLOWEST, pace / own));
+        rate = Math.min(1, Math.max(SLOWEST / lift, pace / own));
     }
     return Math.round(rate * (manner === 'slower' ? SLOWER : 1) * 100) / 100;
 };
@@ -65,7 +66,7 @@ export const rateFor = (text, seconds, pace, manner = '') => {
 /**
  * Plays one part to its end, or until state.cancelled.
  *
- * @param {Object} part {text, pause (a silence comes before it), mimetype, audio (base64)}
+ * @param {Object} part {text, pause (a silence comes before it), lift (rateFor()), mimetype, audio (base64)}
  * @param {Object} state {cancelled, volume (0..1, optional)}; gets `audio`, the element, to pause it by
  * @param {number} pace As rateFor()
  * @param {string} [manner] As rateFor()
@@ -84,7 +85,7 @@ const playPart = async(part, state, pace, manner) => {
             });
         }
         audio.preservesPitch = true;
-        audio.playbackRate = rateFor(part.text, audio.duration, pace, manner);
+        audio.playbackRate = rateFor(part.text, audio.duration, pace, manner, part.lift || 1);
     }
     if (part.pause) {
         await new Promise((resolve) => window.setTimeout(resolve, PAUSE));

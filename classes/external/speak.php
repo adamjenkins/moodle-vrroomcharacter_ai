@@ -77,10 +77,15 @@ class speak extends external_api {
             throw new \invalid_parameter_exception('chunk');
         }
         rate_limiter::check('speak', (int)$USER->id);
-        $audio = server::synthesise($chunks[$chunk]['text'], server::voice_of($card), conversation_manager::language($card)[0]);
+        $lift = server::lift_of($card);
+        $audio = server::aged(
+            server::synthesise($chunks[$chunk]['text'], server::voice_of($card), conversation_manager::language($card)[0]),
+            $lift
+        );
         return [
             'text' => $chunks[$chunk]['text'],
             'pause' => $chunks[$chunk]['pause'],
+            'lift' => $lift,
             'count' => count($chunks),
             'mimetype' => $audio['mimetype'],
             'audio' => base64_encode($audio['audio']),
@@ -96,6 +101,7 @@ class speak extends external_api {
         return new external_single_structure([
             'text' => new external_value(PARAM_TEXT, 'The text of this chunk'),
             'pause' => new external_value(PARAM_BOOL, 'Whether a short silence comes before it: a noise hid a word there'),
+            'lift' => new external_value(PARAM_FLOAT, 'How much higher than made, and so quicker, the voice was set (voice age)'),
             'count' => new external_value(PARAM_INT, 'How many chunks the line has'),
             'mimetype' => new external_value(PARAM_RAW, 'Audio MIME type'),
             'audio' => new external_value(PARAM_RAW, 'Base64-encoded audio'),
