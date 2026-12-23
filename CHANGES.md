@@ -6,6 +6,13 @@ First version. Needs Moodle 5.3 and VR room (`mod_vrroom`) 2026122100 or later.
 
 - **AI characters.** A room character with its AI card switched on talks freely in role through the site's AI
   (Moodle's AI subsystem, *Generate text*), steering towards its goal. Its persona and goal stay on the server.
+- **Goals.** Write what the student does in the talk, one thing each ("Asks how much something costs"), and tick
+  *Optional* where a talk can do without it. That is all a teacher sets. The AI reports a goal only with the student's own
+  words as proof; Moodle checks the words, ticks one goal for each line, keeps the ticks, and ends the talk when every
+  required goal is met. The AI never decides that. After three lines without progress the student sees a hint on the screen.
+  Characters with one goal in words work as before until you write a list. Needs a VR room version with goal lists.
+- **Which goals are hard?** A report shows for each goal how many students meet it, after how many lines, and how often its
+  hint came; the activity page warns teachers when a goal looks hard to reach.
 - **Progress, not pass or fail.** Each turn the AI judges −1, 0 or +1 and whether it was a real attempt; the server
   keeps the count and decides the ending itself: the goal, or a kind "that's enough" after a number of turns with
   progress and real attempts. The ending is recorded in the student's VR room attempt, so objectives, grades and

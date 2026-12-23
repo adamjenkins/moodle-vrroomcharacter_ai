@@ -25,6 +25,10 @@ Requires Moodle 5.3 and `mod_vrroom` 2026122100 or later (the `vrroomcharacter` 
 - The prompt (adapted from mod_talkwithai): persona and goal in the activity's instructions, the student's words
   fenced by a random code and neutralised. The JSON reply `{reply, mood, gesture, progress, attempt}` is clamped; the
   server decides `goal` or `effort` and calls `\mod_vrroom\local\character\host::record_ending()`.
+- Goal lists: `ai.goals` [{id, text, optional, opening}] and `ai.closing`; table `vrroomcharacter_ai_goal`, column
+  `vrroomcharacter_ai_conv.idle`; `local\goals` (claims, evidence, ticks), `local\ai\goal_prompt`, `local\goal_report`,
+  `goalreport.php`, `brain::activity_notice()`, cache `goalproblems`, settings `ticksperturn`, `goalturns`, `hintafter`. The
+  `start` and `say` turns may have `goals` {met, total}, `hint` and `over`.
 - `local\story` puts `\mod_vrroom\local\character\host::story()` into the prompt (tasks done, items, people met, the next
   open main task for a character with `guide`). `understanding::asks_next()`; the server makes the guide's `point`. While
   the character's own goal task is locked (`waits`) there is no progress and no ending.
