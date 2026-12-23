@@ -229,8 +229,8 @@ final class goal_talk_test extends \advanced_testcase {
     }
 
     /**
-     * After three lines without a tick the hint comes, outside the character's words: the AI's, else the goal itself; again
-     * after three more; none in a turn that ticks.
+     * After two lines without a tick the hint comes, outside the character's words: the AI's, else the goal itself; none in a turn
+     * that ticks. A goal passed over gives the next one its own two lines.
      *
      * @return void
      */
@@ -238,22 +238,22 @@ final class goal_talk_test extends \advanced_testcase {
         global $DB;
         $fx = $this->setup_room([self::barista()]);
         $plain = self::answer('It is a fine day.');
-        $this->fake_ai([$plain, $plain, self::answer('Yes?', [], 'Try telling the barista what you want to drink.'), $plain, $plain,
-            self::answer('Yes?', [], 'Orders a drink.'), $plain, $plain, self::answer('A tea!', [2 => 'tea'], 'Not needed.')]);
+        $this->fake_ai([$plain, self::answer('Yes?', [], 'Try telling the barista what you want to drink.'), $plain, $plain,
+            self::answer('Yes?', [], 'Says if it is for here or to go.'), self::answer('To go!', [3 => 'to go'], 'Not needed.')]);
         $this->setUser($fx->student);
         $talk = $this->open($fx, (int)$this->attempt($fx)->id);
         $hints = [];
-        foreach (range(1, 8) as $n) {
+        foreach (range(1, 5) as $n) {
             $turn = $this->say($talk, "Line $n.");
             $hints[$n] = $turn['hint'] ?? '';
             $this->assertStringNotContainsString('Try telling', $turn['text']);
         }
-        $this->assertSame([3 => 'Try telling the barista what you want to drink.',
-            6 => get_string('hintgoal', 'vrroomcharacter_ai', 'Orders a drink')], array_filter($hints));
-        $this->assertStringContainsString('"hint": "<', $this->prompts[2]);
-        $this->assertStringNotContainsString('"hint": "<', $this->prompts[3]);
-        $this->assertArrayNotHasKey('hint', $this->say($talk, 'A tea.'));
-        $this->assertEquals(2, $DB->get_field(goals::TABLE, 'hints', ['goalid' => 'order']));
+        $this->assertSame([2 => 'Try telling the barista what you want to drink.',
+            5 => get_string('hintgoal', 'vrroomcharacter_ai', 'Says if it is for here or to go')], array_filter($hints));
+        $this->assertStringContainsString('"hint": "<', $this->prompts[1]);
+        $this->assertStringNotContainsString('"hint": "<', $this->prompts[2]);
+        $this->assertArrayNotHasKey('hint', $this->say($talk, 'It is to go.'));
+        $this->assertEquals(1, $DB->get_field(goals::TABLE, 'hints', ['goalid' => 'order']));
         $this->assertEquals(0, $DB->get_field('vrroomcharacter_ai_conv', 'idle', ['id' => $talk['conversationid']]));
     }
 

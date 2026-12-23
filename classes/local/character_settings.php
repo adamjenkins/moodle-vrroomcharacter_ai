@@ -51,7 +51,7 @@ class character_settings {
     /** The keys of the ai object. */
     const KEYS = ['enabled', 'level', 'language', 'steps', 'effort', 'effortcounts', 'voicekind', 'voice',
         'opening', 'check',
-        'glitches', 'glitchfirst', 'glitchevery', 'goals', 'closing', 'holds', 'knowsstory', 'voiceage'];
+        'glitches', 'glitchfirst', 'glitchevery', 'goals', 'closing', 'holds', 'wants', 'knowsstory', 'voiceage'];
 
     /**
      * Problems with a character's AI card, for the scene validator and the room editor.
@@ -86,6 +86,9 @@ class character_settings {
         }
         if (array_key_exists('holds', $ai) && !self::text_up_to($ai['holds'], self::MAX_HOLDS)) {
             $bad('holds');
+        }
+        if (array_key_exists('wants', $ai) && !goals::good_wants($ai['wants'])) {
+            $bad('wants');
         }
         $language = $ai['language'] ?? '';
         if ($language !== '' && (!is_string($language) || !preg_match(self::LANGUAGE_PATTERN, $language))) {
@@ -154,7 +157,7 @@ class character_settings {
      * @param array $character The scene character
      * @return array|null {enabled: true, persona, goal, name, level, language, steps, effort, effortcounts, voicekind, voice,
      *     voiceage, opening,
-     *     check, glitches, glitchfirst, glitchevery, goals, closing, usualline, holds}
+     *     check, glitches, glitchfirst, glitchevery, goals, closing, usualline, holds, wants}
      */
     public static function of(array $character): ?array {
         $ai = $character[self::KEY] ?? null;
@@ -189,6 +192,7 @@ class character_settings {
             'closing' => $ai['closing'] ?? [],
             'usualline' => self::usual_line($character),
             'holds' => trim((string)($ai['holds'] ?? '')),
+            'wants' => $ai['wants'] ?? [],
         ];
     }
 

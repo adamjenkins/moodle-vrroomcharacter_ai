@@ -60,6 +60,15 @@ class conversation_manager {
     /** Most communication strategies counted with one character in an attempt. */
     const MAX_STRATEGIES = 5;
 
+    /** Sign on a character's line: the student had pressed Hint. */
+    const PRESSED = 'hint';
+    /** Sign on a character's line: the student had been silent for a while. */
+    const SILENCE = 'silence';
+    /** What the AI is told the student said when they pressed Hint. */
+    const SAYS_NOTHING = '(says nothing, looks at you and waits for you to go on)';
+    /** Most sentences of the character's own that the AI is told not to say again. */
+    const MOST_SAID = 12;
+
     /** Turn table. */
     const TURNS = 'vrroomcharacter_ai_turn';
     /** Conversation table. */
@@ -350,12 +359,22 @@ class conversation_manager {
             return null;
         }
         // Closed again before saying anything: the same line, not one on top of it.
-        $text = $last->mood === self::BACK ? $last->text : self::own_words('welcomeback', $card, $last->text);
+        $list = goals::for_talk($card, $conv->opening);
+        $rows = $list ? goals::rows($conv, $list) : [];
+        $text = (string)$last->text;
         if ($last->mood !== self::BACK) {
+            // A short way in, not the whole old line: the next lead line, else what was said last of all.
+            $inhand = goals::in_hand($rows);
+            $line = goals::lead($inhand);
+            if ($line !== '') {
+                $inhand->leads++;
+                goals::save($conv, $rows);
+            }
+            $sentences = spoken::sentences($text);
+            $text = self::own_words('welcomeback', $card, $line !== '' ? $line : (string)end($sentences));
             $DB->insert_record(self::TURNS, self::line('character', $text, null, null, self::BACK) + ['convid' => $conv->id]);
         }
-        $list = goals::for_talk($card, $conv->opening);
-        return [$conv, self::turn($conv, $text, 'neutral', 'wave') + self::goal_count($list ? goals::rows($conv, $list) : [])];
+        return [$conv, self::turn($conv, $text, 'neutral', 'wave') + self::goal_count($rows)];
     }
 
     /**
@@ -412,8 +431,14 @@ class conversation_manager {
         [, $cm] = get_course_and_cm_from_instance($vrroom->id, 'vrroom', $vrroom->course);
         $context = \context_module::instance($cm->id);
         $story = self::story($cm, $attempt, $conv);
+        $rows = $list ? goals::rows($conv, $list) : [];
+        $inhand = empty($story['waits']) ? goals::in_hand($rows) : null;
+        if ($story && $inhand && (!$story['guide'] || !$story['next'] || $story['next']['self'])) {
+            // This talk is what the student is to do now: "What should I do?" is a question to this person.
+            $story['busy'] = true;
+        }
         // Asked what to do now, a guide says it; the others say who the guide is.
-        $asksnext = understanding::asks_next($text) && story::answer($story) !== '';
+        $asksnext = empty($story['busy']) && understanding::asks_next($text) && story::answer($story) !== '';
         $target = $asksnext ? ($story['next'] ?? null) : null;
         if ($places) {
             $finder = \core\di::get(places::class);
@@ -425,7 +450,6 @@ class conversation_manager {
             // No kind close after many tries either: mod_vrroom does not take an ending whose task is still locked.
             $card['effort'] = 0;
         }
-        $rows = $list ? goals::rows($conv, $list) : [];
         $plan = $list ? self::plan($list, $rows, $waits, (int)$conv->idle + 1 >= goals::setting('hintafter')
             && ((int)$conv->idle + 1) % goals::setting('hintafter') === 0) : null;
 
@@ -445,47 +469,14 @@ class conversation_manager {
 
         $strategy = understanding::strategy($text);
         $signs = $card['check'] && !$asksnext ? understanding::signs($text, $turns, self::language($card)[0]) : [];
-
-        $preview = self::is_preview($conv);
-        $lock = $preview ? null : self::pending_lock($conv);
-        if ($lock === false) {
-            // The student's previous turn is still waiting on the AI (a thinking model, or Ollama serving one request
-            // at a time): answer at once instead of queueing a second call behind it. Nothing is stored.
-            return self::turn($conv, self::own_words('stillthinking', $card), 'thinking', '');
+        if ($plan) {
+            $plan = self::lead_plan($plan, $card, $conv, $rows, $turns, $inhand && !$asksnext && !self::asks_first($text, $turns)
+                ? $inhand : null, understanding::is_sure($signs) || (!empty($story['busy']) && understanding::asks_next($text)));
         }
-        $place = null;
-        $result = null;
-        try {
-            if (!$preview) {
-                // A turn the viewer gave up on must not hold the student's session lock either, or the next turn
-                // would wait for it before reaching the check above. A preview keeps its session: it is stored there.
-                \core\session\manager::write_close();
-            }
-            $place = waiting_room::enter($conv);
-            $result = self::ask(
-                $card,
-                $prompturns,
-                $conv,
-                $context,
-                (int)$conv->userid,
-                $places,
-                $signs,
-                $strategy,
-                $story,
-                $plan,
-                $place['seconds']
-            );
-        } catch (\Throwable $e) {
-            if (!$preview && ($e->errorcode ?? '') !== 'error:aibusy') {
-                $DB->update_record(
-                    self::CONVS,
-                    (object)['id' => $conv->id, 'fallback' => 'aifailed', 'waitsince' => null, 'waitasked' => null]
-                );
-            }
-            throw $e;
-        } finally {
-            waiting_room::leave($place, $result !== null);
-            $lock?->release();
+
+        $result = self::answer($card, $prompturns, $conv, $context, $places, $signs, $strategy, $story, $plan);
+        if (!$result) {
+            return self::turn($conv, self::own_words('stillthinking', $card), 'thinking', '');
         }
 
         $pointed = array_values(array_filter($places, fn($p) => $p['id'] === $result['point']))[0] ?? null;
@@ -530,6 +521,11 @@ class conversation_manager {
             $ticked = $waits ? 0 : goals::tick($rows, goals::setting('ticksperturn'), self::lines_said($conv, $turns) + 1);
             $result = ['progress' => min(1, $ticked), 'attempt' => true] + $result;
             $conv->idle = $ticked ? 0 : (int)$conv->idle + ($waits ? 0 : 1);
+            // Asking the way comes first too, unless the person was only taken to be asked for it.
+            $leads = $plan['leads'] && !($result['wayto'] !== '' && $result['point'] !== '');
+            $passed = $leads && !$ticked && $inhand->timeclaimed === null && goals::tried($inhand);
+            // The next goal's hint has its own time.
+            $conv->idle = $passed ? 0 : $conv->idle;
         } else if ($waits) {
             // The goal belongs to a task the story has not come to: nothing the student says can reach it yet.
             $result['progress'] = min(0, $result['progress']);
@@ -545,13 +541,18 @@ class conversation_manager {
         $ending = match (true) {
             $waits => '',
             // Complete by a tick of this turn: a talk opened again after its end does not end a second time.
-            (bool)$list => $ticked && goals::complete($rows) ? self::GOAL : '',
+            (bool)$list => ($ticked || $passed) && goals::complete($rows) ? self::GOAL : '',
             default => self::ending($conv, $card),
         };
-        $lines = array_filter($turns, fn($line) => $line->speaker !== 'student');
-        $before = $strategy !== '' || !$lines ? '' : (string)end($lines)->text;
+        $lines = array_values(array_filter($turns, fn($line) => $line->speaker !== 'student'));
+        $number = count($turns) - count($lines) + 1;
+        // Who asked to hear it again may.
+        $before = self::said($strategy === '' ? $lines : array_slice($lines, 0, -1));
+        if ($list) {
+            $result['reply'] = self::spoken($result, $plan, $rows, $before, $ending !== '', $leads, $passed);
+        }
         $extra = $list
-            ? self::goal_extras($conv, $card, $plan, $rows, $result, $ending, count($said) >= $maxturns, $before) : [];
+            ? self::goal_extras($conv, $card, $plan, $rows, $result, $ending, $number >= $maxturns) : [];
         if ($ending !== '') {
             $conv->status = $ending;
         }
@@ -569,7 +570,6 @@ class conversation_manager {
         $reply = self::line('character', $result['reply'], null, null, $result['mood']);
         // The author's glitch in front of the reply: never on the last one, nor for a student who is lost or has just asked
         // for a repeat.
-        $number = count(array_filter($turns, fn($t) => $t->speaker === 'student')) + 1;
         $glitch = $ending === '' && !$over && !$signs && $strategy === '' ? glitches::before($card, $number) : null;
         $reply['glitch'] = $glitch['kind'] ?? null;
         $answer = self::turn($conv, $result['reply'], $result['mood'], $result['gesture'], $result['point'])
@@ -602,6 +602,162 @@ class conversation_manager {
                 self::record_ending($attempt, (string)$conv->characterid, self::GOAL);
             }
         }
+        return $answer;
+    }
+
+    /**
+     * The AI's answer, once it is this conversation's turn: one call at a time for a conversation, a few for the site.
+     *
+     * @param array $card
+     * @param \stdClass[] $turns
+     * @param \stdClass $conv
+     * @param \context $context
+     * @param array[] $places
+     * @param string[] $signs
+     * @param string $strategy
+     * @param array|null $story
+     * @param array|null $plan
+     * @return array|null ask(); null when the student's previous turn still waits for the AI (a thinking model, or Ollama serving
+     *     one request at a time): nothing is stored then, and no second call queues behind the first
+     * @throws \moodle_exception
+     */
+    private static function answer(
+        array $card,
+        array $turns,
+        \stdClass $conv,
+        \context $context,
+        array $places,
+        array $signs,
+        string $strategy,
+        ?array $story,
+        ?array $plan
+    ): ?array {
+        global $DB;
+        $preview = self::is_preview($conv);
+        $lock = $preview ? null : self::pending_lock($conv);
+        if ($lock === false) {
+            return null;
+        }
+        $place = null;
+        $result = null;
+        try {
+            if (!$preview) {
+                // A turn the viewer gave up on must not hold the student's session lock either, or the next turn
+                // would wait for it before reaching the check above. A preview keeps its session: it is stored there.
+                \core\session\manager::write_close();
+            }
+            $place = waiting_room::enter($conv);
+            $result = self::ask(
+                $card,
+                $turns,
+                $conv,
+                $context,
+                (int)$conv->userid,
+                $places,
+                $signs,
+                $strategy,
+                $story,
+                $plan,
+                $place['seconds']
+            );
+        } catch (\Throwable $e) {
+            if (!$preview && ($e->errorcode ?? '') !== 'error:aibusy') {
+                $DB->update_record(
+                    self::CONVS,
+                    (object)['id' => $conv->id, 'fallback' => 'aifailed', 'waitsince' => null, 'waitasked' => null]
+                );
+            }
+            throw $e;
+        } finally {
+            waiting_room::leave($place, $result !== null);
+            $lock?->release();
+        }
+        return $result;
+    }
+
+    /**
+     * Whether the activity shows the Hint button in a talk with goals.
+     *
+     * @param int $vrroomid
+     * @return bool False with an older mod_vrroom, which has no such option, nor the button
+     */
+    public static function has_hint(int $vrroomid): bool {
+        global $DB;
+        return !empty($DB->get_record('vrroom', ['id' => $vrroomid], '*', MUST_EXIST)->characterhint);
+    }
+
+    /**
+     * The person brings up the next goal by themselves: because the student pressed Hint, or has been silent for a while. It is not
+     * a line of the student's, and nothing is ever ticked by it.
+     *
+     * @param \stdClass $conv The open conversation (updated in place)
+     * @param \stdClass|null $attempt
+     * @param array $card
+     * @param bool $pressed Whether the student pressed Hint: one answer of the AI's. In a silence the author's next line comes
+     *     without the AI, once until the student speaks again
+     * @return array The turn; its text is '' when there is nothing to say
+     * @throws \moodle_exception As say()
+     */
+    public static function bring(\stdClass $conv, ?\stdClass $attempt, array $card, bool $pressed): array {
+        global $DB;
+        if ($conv->status !== self::OPEN) {
+            throw new \moodle_exception('error:ended', 'vrroomcharacter_ai');
+        }
+        $vrroom = $DB->get_record('vrroom', ['id' => $conv->vrroomid], 'id, course', MUST_EXIST);
+        if ($pressed && !self::has_hint((int)$vrroom->id)) {
+            throw new \moodle_exception('error:nohint', 'vrroomcharacter_ai');
+        }
+        $list = goals::for_talk($card, $conv->opening ?? null);
+        [, $cm] = get_course_and_cm_from_instance($vrroom->id, 'vrroom', $vrroom->course);
+        $story = $list ? self::story($cm, $attempt, $conv) : null;
+        $rows = $list ? goals::rows($conv, $list) : [];
+        $inhand = empty($story['waits']) ? goals::in_hand($rows) : null;
+        $turns = self::turns($conv);
+        $last = end($turns) ?: null;
+        $line = goals::lead($inhand);
+        if (!$inhand || (!$pressed && ($line === '' || ($last->signs ?? '') === self::SILENCE))) {
+            return self::turn($conv, '', 'neutral', '') + self::goal_count($rows);
+        }
+        $result = ['reply' => $line, 'mood' => 'neutral', 'gesture' => ''];
+        if ($pressed) {
+            if (!rate_limiter::allows('talk', (int)$conv->userid)) {
+                return self::turn($conv, self::own_words('onemoment', $card), 'thinking', '');
+            }
+            if ($story) {
+                $story['busy'] = true;
+            }
+            $lines = array_filter($turns, fn($turn) => $turn->speaker !== 'student');
+            $plan = ['help' => false, 'ends' => '', 'pressed' => (int)$inhand->asked + 1]
+                + self::lead_plan(self::plan($list, $rows, false, false), $card, $conv, $rows, $turns, $inhand, true);
+            $context = \context_module::instance($cm->id);
+            $silent = (object)['speaker' => 'student', 'text' => self::SAYS_NOTHING];
+            $result = self::answer($card, [...$turns, $silent], $conv, $context, [], [], '', $story, $plan);
+            if (!$result) {
+                return self::turn($conv, self::own_words('stillthinking', $card), 'thinking', '');
+            }
+            $said = self::said($lines);
+            $result['reply'] = $line !== '' ? spoken::leading($result['reply'], $line, $said)
+                : spoken::once($result['reply'], $said);
+            $inhand->asked++;
+        }
+        $inhand->leads += $line !== '' ? 1 : 0;
+        $reply = self::line('character', $result['reply'], null, null, $result['mood']);
+        $reply['signs'] = $pressed ? self::PRESSED : self::SILENCE;
+        $answer = self::turn($conv, $result['reply'], $result['mood'], $result['gesture']) + self::goal_count($rows);
+        $conv->timemodified = time();
+        $conv->fallback = null;
+        $conv->waitsince = null;
+        $conv->waitasked = null;
+        if (self::is_preview($conv)) {
+            goals::save($conv, $rows);
+            self::preview_store($conv, array_merge($turns, [(object)$reply]));
+            return $answer;
+        }
+        $transaction = $DB->start_delegated_transaction();
+        $DB->insert_record(self::TURNS, $reply + ['convid' => $conv->id]);
+        goals::save($conv, $rows);
+        $DB->update_record(self::CONVS, $conv);
+        $transaction->allow_commit();
         return $answer;
     }
 
@@ -905,7 +1061,7 @@ class conversation_manager {
             1
         );
         $line = $said ? prompt_builder::neutralise((string)reset($said)->text, '') : '';
-        return ['said' => \core_text::substr($line, 0, story::MAX_LINE)] + $story;
+        return ['said' => prompt_builder::cut($line, story::MAX_LINE)] + $story;
     }
 
     /**
@@ -942,6 +1098,107 @@ class conversation_manager {
     }
 
     /**
+     * Whether the student asks for something that comes before all else: to hear it again, in easier words, or what it means. Asked
+     * twice running, that is no way on any more.
+     *
+     * @param string $text
+     * @param \stdClass[] $turns The conversation before it
+     * @return bool
+     */
+    private static function asks_first(string $text, array $turns): bool {
+        $asks = fn(string $line): bool => understanding::strategy($line) !== '' || understanding::asks_word($line)
+            || understanding::asks_meaning($line);
+        $lines = array_filter($turns, fn($line) => $line->speaker === 'student');
+        return $asks($text) && !($lines && $asks((string)end($lines)->text));
+    }
+
+    /**
+     * plan() with what the person does to lead the talk on.
+     *
+     * @param array $plan
+     * @param array $card
+     * @param \stdClass $conv
+     * @param \stdClass[] $rows
+     * @param \stdClass[] $turns
+     * @param \stdClass|null $inhand The goal in hand; null when something else comes first
+     * @param bool $stuck Whether the student is lost for certain
+     * @return array goal_prompt::instructions()
+     */
+    private static function lead_plan(
+        array $plan,
+        array $card,
+        \stdClass $conv,
+        array $rows,
+        array $turns,
+        ?\stdClass $inhand,
+        bool $stuck
+    ): array {
+        $order = array_flip(array_keys($rows));
+        $then = goals::open($rows, true)[1] ?? null;
+        $lines = self::said(array_filter($turns, fn($line) => $line->speaker !== 'student'));
+        $sentences = array_merge([], ...array_map(fn($line) => spoken::sentences($line), $lines));
+        return [
+            'wants' => goals::wants($card, $conv->opening ?? null),
+            'before' => (string)(end($turns)->text ?? ''),
+            'leads' => $inhand !== null,
+            'now' => $inhand ? $order[$inhand->goalid] + 1 : 0,
+            'then' => $then ? $order[$then->goalid] + 1 : 0,
+            'lead' => goals::lead($inhand),
+            'help' => $inhand && goals::lead($inhand) === '' && (int)$inhand->tries + 1 >= goals::TRIES,
+            'stuck' => $stuck,
+            'said' => array_slice(array_values(array_unique($sentences)), -self::MOST_SAID),
+        ] + $plan;
+    }
+
+    /**
+     * What the character has said, without the words that only took a talk up again.
+     *
+     * @param \stdClass[] $lines
+     * @return string[]
+     */
+    private static function said(array $lines): array {
+        $own = array_filter($lines, fn($line) => $line->mood !== self::BACK);
+        return array_values(array_map(fn($line) => (string)$line->text, $own));
+    }
+
+    /**
+     * What the person says in the end: the AI's answer and, for the goal now in hand, the author's next line; or the last line.
+     *
+     * @param array $result ask()
+     * @param array $plan lead_plan() before the turn
+     * @param \stdClass[] $rows After the turn; the line said is counted
+     * @param string[] $said What the person said before
+     * @param bool $ends Whether the talk ends with it
+     * @param bool $leads Whether the person leads on; false when the student asked for something that comes first
+     * @param bool $passed Whether the goal has just been passed over
+     * @return string
+     */
+    private static function spoken(
+        array $result,
+        array $plan,
+        array $rows,
+        array $said,
+        bool $ends,
+        bool $leads,
+        bool $passed
+    ): string {
+        $reply = $passed && $result['help'] !== '' ? $result['help'] : $result['reply'];
+        if ($ends) {
+            return spoken::closing($reply, $plan['closing'], $said);
+        }
+        if (!$leads) {
+            return $reply;
+        }
+        $next = goals::in_hand($rows);
+        $line = goals::lead($next);
+        if ($line === '') {
+            return spoken::once($reply, $said);
+        }
+        $next->leads++;
+        return spoken::leading($reply, $line, $said);
+    }
+
+    /**
      * What a turn with a list of goals adds: the count, the hint, the person's last line, and the end at the turn limit.
      *
      * @param \stdClass $conv Closed in place at the limit
@@ -951,7 +1208,6 @@ class conversation_manager {
      * @param array $result ask(); its reply gets the last words
      * @param string $ending
      * @param bool $limit Whether the student has said as many lines as a conversation may have
-     * @param string $before The person's line before this turn; '' when the student asked to hear it again
      * @return array {goals, hint?, over?}
      */
     private static function goal_extras(
@@ -961,12 +1217,10 @@ class conversation_manager {
         array $rows,
         array &$result,
         string $ending,
-        bool $limit,
-        string $before
+        bool $limit
     ): array {
         $extra = self::goal_count($rows);
         if ($ending !== '') {
-            $result['reply'] = goals::with_closing($result['reply'], $plan['closing'], $before);
             return $extra;
         }
         if ($limit) {
@@ -976,7 +1230,7 @@ class conversation_manager {
             return $extra + ['over' => true];
         }
         $hinted = $result['progress'] === 0 ? (array_values($rows)[$plan['hint'] - 1] ?? null) : null;
-        if ($hinted && $hinted->timeclaimed === null) {
+        if ($hinted && $hinted->timeclaimed === null && $hinted->timepassed === null) {
             $hinted->hints++;
             // The goal copied is no hint: it speaks about the student, not to them.
             $own = $result['hint'] !== '' && !goals::find($hinted->goaltext, $result['hint']);

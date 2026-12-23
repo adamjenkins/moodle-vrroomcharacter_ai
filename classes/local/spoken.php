@@ -1,0 +1,171 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace vrroomcharacter_ai\local;
+
+/**
+ * What a character says in the end: the AI's sentences, without those said before, and the author's own line behind them.
+ *
+ * The AI is asked to say things once, to ask nothing at the end and to leave the author's line alone; a small model does not
+ * keep to it (the owner's talks, 2026-12-24: "It is the way of things" in seven of eight answers). So the code does.
+ *
+ * @package    vrroomcharacter_ai
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class spoken {
+    /** Most of the AI's sentences in front of a line of the author's. */
+    const MOST_BEFORE = 2;
+    /** Words of a question that only echoes what the student said ("The square?"). */
+    const ECHO = 3;
+    /** Words up to which only the very same sentence counts as said before: short ones differ in one word that matters. */
+    const SHORT = 6;
+
+    /**
+     * The sentences of a text.
+     *
+     * @param string $text
+     * @return string[]
+     */
+    public static function sentences(string $text): array {
+        return preg_split('/(?<=[.!?。！？…])(?:(?<=[。！？])|\s+)/u', trim($text), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+    }
+
+    /**
+     * The sentences not said before, each once. A single word ("Yes.", "Oh!") may come again.
+     *
+     * @param string $reply
+     * @param string[] $said What was said before
+     * @return string[]
+     */
+    public static function anew(string $reply, array $said): array {
+        $had = array_merge([], ...array_map(fn($text) => self::sentences($text), array_values($said)));
+        $new = [];
+        foreach (self::sentences($reply) as $sentence) {
+            if (count(self::words($sentence)) < 2 || !array_filter($had, fn($other) => self::same($sentence, $other))) {
+                $new[] = $sentence;
+                $had[] = $sentence;
+            }
+        }
+        return $new;
+    }
+
+    /**
+     * A reply without what was said before. When it was all said before, it is left as it is: better that than silence.
+     *
+     * @param string $reply
+     * @param string[] $said
+     * @return string
+     */
+    public static function once(string $reply, array $said): string {
+        return implode(' ', self::anew($reply, $said)) ?: $reply;
+    }
+
+    /**
+     * The AI's answer to the student and then a line of the author's: that one whole, once and last. What the AI asks goes, for
+     * two questions at once lead nowhere.
+     *
+     * @param string $reply
+     * @param string $line
+     * @param string[] $said What was said before
+     * @return string
+     */
+    public static function leading(string $reply, string $line, array $said): string {
+        $own = array_filter(self::anew($reply, $said), fn($sentence) => !self::part_of($sentence, $line)
+            && (!self::asks($sentence) || count(self::words($sentence)) <= self::ECHO));
+        return implode(' ', [...array_slice(array_values($own), 0, self::MOST_BEFORE), $line]);
+    }
+
+    /**
+     * A reply with the person's last line: nothing is asked any more, and nothing said twice.
+     *
+     * @param string $reply The AI's reply
+     * @param string $closing The last line, '' for none
+     * @param string[] $said What was said before; without the line before this one when the student asked to hear that again
+     * @return string
+     */
+    public static function closing(string $reply, string $closing, array $said): string {
+        $own = array_values(array_filter(self::anew($reply, $said), fn($sentence) => !self::asks($sentence)));
+        if ($closing === '') {
+            return implode(' ', $own) ?: $reply;
+        }
+        $rest = array_values(array_filter($own, fn($sentence) => !self::part_of($sentence, $closing)));
+        // The author's last line is whole or not there at all; the talk never ends on nothing.
+        $before = $said && goals::says((string)end($said), $closing);
+        return implode(' ', $rest && $before ? $rest : [...$rest, $closing]);
+    }
+
+    /**
+     * Whether a sentence asks something.
+     *
+     * @param string $sentence
+     * @return bool
+     */
+    public static function asks(string $sentence): bool {
+        return (bool)preg_match('/[?？]["”’\')\s]*$/u', $sentence);
+    }
+
+    /**
+     * Whether a sentence says what one of a line's sentences says, or a piece of it.
+     *
+     * @param string $sentence
+     * @param string $line
+     * @return bool
+     */
+    private static function part_of(string $sentence, string $line): bool {
+        $words = array_unique(self::words($sentence));
+        foreach (self::sentences($line) as $other) {
+            $have = array_unique(self::words($other));
+            $shorter = min(count($words), count($have));
+            if (self::same($sentence, $other) || goals::find($sentence, $other) && count($words) > 1) {
+                return true;
+            }
+            if ($shorter > 2 && 4 * count(array_intersect($words, $have)) >= 3 * $shorter) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether two sentences are the same, or a long one nearly.
+     *
+     * @param string $one
+     * @param string $other
+     * @return bool
+     */
+    private static function same(string $one, string $other): bool {
+        [$one, $other] = [self::words($one), self::words($other)];
+        if ($one === $other) {
+            return true;
+        }
+        $longer = max(count($one), count($other));
+        return min(count($one), count($other)) > self::SHORT
+            && 5 * count(array_intersect(array_unique($one), array_unique($other))) >= 4 * $longer;
+    }
+
+    /**
+     * The words of a sentence, for comparing.
+     *
+     * @param string $sentence
+     * @return string[]
+     */
+    private static function words(string $sentence): array {
+        $plain = goals::normalise($sentence);
+        return $plain === '' ? [] : (preg_match('/[' . goals::SPACELESS . ']/u', $plain)
+            ? mb_str_split(str_replace(' ', '', $plain), 1, 'UTF-8') : explode(' ', $plain));
+    }
+}

@@ -85,6 +85,8 @@ class response_parser {
             'attempt' => $attempt === true || $attempt === 1 || $attempt === 'true',
             'met' => $this->claims($data['check'] ?? null),
             'hint' => $this->hint($data['hint'] ?? null),
+            'help' => is_string($data['help'] ?? null) && trim($data['help']) !== '' ? $this->clean_for_speech($data['help']) : '',
+            'stuck' => in_array($data['stuck'] ?? false, [true, 1, 'true'], true),
         ];
     }
 
@@ -161,6 +163,7 @@ class response_parser {
     private function fallback(string $text): array {
         return ['reply' => $this->clean_for_speech($text), 'mood' => 'neutral', 'gesture' => '', 'point' => '',
             'wayto' => '',
-            'askedway' => false, 'roleway' => false, 'progress' => 0, 'attempt' => false, 'met' => [], 'hint' => ''];
+            'askedway' => false, 'roleway' => false, 'progress' => 0, 'attempt' => false, 'met' => [], 'hint' => '',
+            'help' => '', 'stuck' => false];
     }
 }

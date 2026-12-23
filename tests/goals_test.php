@@ -18,6 +18,7 @@ namespace vrroomcharacter_ai;
 
 use vrroomcharacter_ai\local\character_settings;
 use vrroomcharacter_ai\local\goals;
+use vrroomcharacter_ai\local\spoken;
 
 /**
  * What counts as a goal met: the student's own words, whole words, one message, one goal for the same words, few at a time.
@@ -81,7 +82,8 @@ final class goals_test extends \basic_testcase {
         foreach ($goals as $i => $text) {
             $rows["g$i"] = (object)['goalid' => "g$i", 'goaltext' => ltrim($text, '?'),
                 'optional' => (int)str_starts_with($text, '?'), 'quote' => null, 'turnid' => null,
-                'timeclaimed' => null, 'timemet' => null, 'turns' => null, 'hints' => 0];
+                'timeclaimed' => null, 'timemet' => null, 'turns' => null, 'hints' => 0, 'timepassed' => null,
+                'leads' => 0, 'tries' => 0, 'lines' => []];
         }
         return $rows;
     }
@@ -280,7 +282,7 @@ final class goals_test extends \basic_testcase {
     #[\PHPUnit\Framework\Attributes\DataProvider('endings')]
     public function test_the_last_line_is_said_once(string $reply, string $before, string $said): void {
         $closing = 'One man laughed at it, in front of everyone. Go home now.';
-        $this->assertSame($said, goals::with_closing($reply, $closing, $before));
+        $this->assertSame($said, spoken::closing($reply, $closing, array_filter([$before])));
     }
 
     /**

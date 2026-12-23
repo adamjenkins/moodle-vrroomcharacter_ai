@@ -72,6 +72,7 @@ class brain extends \mod_vrroom\local\character\brain {
             'userid' => (int)$USER->id,
             'policy' => ai_client::policy_accepted((int)$USER->id, $context),
             'maxlength' => conversation_manager::MAX_TEXT,
+            'hint' => goals::for_talk($card, null) !== null && conversation_manager::has_hint((int)$cm->instance),
             'speech' => [
                 'speak' => server::can_speak() ? 'server' : ($browser ? 'browser' : ''),
                 'listen' => server::can_listen() ? 'server' : ($browser ? 'browser' : ''),

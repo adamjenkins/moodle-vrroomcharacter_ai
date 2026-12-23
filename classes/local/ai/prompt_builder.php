@@ -91,13 +91,14 @@ class prompt_builder {
             default => $this->last_step($card, $conv, $turns),
         };
         $next = understanding::asks_next($latest) ? story::answer($story) : '';
-        $parts[] = $next !== '' ? $next : $this->this_turn($signs, $strategy, $latest, $last !== '');
+        $leading = $plan !== null && $next === '' ? goal_prompt::next_step($plan) : '';
+        $parts[] = $next . $leading ?: $this->this_turn($signs, $strategy, $latest, $last !== '');
         $parts[] = $last;
         $parts[] = $this->holds($card);
         $parts[] = $this->format(
             $name,
             (bool)$places,
-            $signs && !understanding::is_sure($signs),
+            $leading === '' && $signs && !understanding::is_sure($signs),
             $last !== '',
             $plan
         );
@@ -151,6 +152,12 @@ class prompt_builder {
         $lines[] = 'WHO YOU ARE AND HOW YOU BEHAVE:';
         $lines[] = trim(strip_tags($card['persona']));
         $lines[] = '';
+        if (($plan['wants'] ?? '') !== '') {
+            $lines[] = 'WHAT YOU WANT FROM THIS TALK (your own wish; it shows in all you say, but you never explain it):';
+            $lines[] = trim(strip_tags($plan['wants']));
+            $lines[] = 'You are no servant who waits for orders: you worry, offer, disagree, get impatient, and change your mind.';
+            $lines[] = '';
+        }
         if ($plan) {
             $lines = array_merge($lines, goal_prompt::instructions($plan));
         } else {
@@ -304,7 +311,7 @@ class prompt_builder {
                 $spoken = $turn->spokenchars ?? null;
                 $wasinterrupted = $spoken !== null && (int)$spoken < \core_text::strlen($text);
                 if ($wasinterrupted) {
-                    $text = rtrim(\core_text::substr($text, 0, (int)$spoken)) . ' —';
+                    $text = self::cut($text, (int)$spoken) . ' —';
                 }
                 $lines[] = $name . ': ' . self::neutralise($text, $name);
             } else {
@@ -316,6 +323,19 @@ class prompt_builder {
             }
         }
         return implode("\n\n", $lines);
+    }
+
+    /**
+     * The beginning of a text, in whole words: half a name ("Kalli") was taken for the name (the owner's talk, 2026-12-24).
+     *
+     * @param string $text
+     * @param int $most Characters
+     * @return string
+     */
+    public static function cut(string $text, int $most): string {
+        $start = \core_text::substr($text, 0, max(0, $most));
+        $spaced = preg_match('/^[\p{L}\p{N}]/u', \core_text::substr($text, max(0, $most))) && preg_match('/\s/u', $start);
+        return rtrim($spaced ? preg_replace('/[\p{L}\p{M}\p{N}\'’-]+$/u', '', $start) : $start);
     }
 
     /**
@@ -475,6 +495,7 @@ class prompt_builder {
                     . ' is; \'unknown\' when neither does (a toilet with no line of its own and not in your role: unknown);'
                     . ' empty when wayto is empty>",'
                 : '',
+            $plan ? goal_prompt::stuck_field($plan) : '',
             $plan ? goal_prompt::check_field($plan) : '',
             $points ? $judged[0] . "\n" . $judged[1] . ',' : '',
             $points
@@ -490,7 +511,7 @@ class prompt_builder {
                 : '',
             '  "mood": "<one of: ' . implode(', ', self::MOODS) . '>",',
             '  "gesture": "<one of: ' . implode(', ', self::GESTURES) . ', or empty>"' . match (true) {
-                $plan !== null => goal_prompt::hint_field($plan),
+                $plan !== null => goal_prompt::hint_field($plan) . goal_prompt::help_field($plan),
                 $points => '',
                 default => ",\n" . implode("\n", $judged),
             },

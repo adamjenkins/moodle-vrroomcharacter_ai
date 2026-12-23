@@ -215,7 +215,9 @@ final class card_and_prompt_test extends \advanced_testcase {
             . "\"progress\":7,\"attempt\":true}\n" . $fence);
         $this->assertSame(
             ['reply' => 'Next please', 'mood' => 'happy', 'gesture' => '', 'point' => '', 'wayto' => '',
-                'askedway' => false, 'roleway' => false, 'progress' => 1, 'attempt' => true, 'met' => [], 'hint' => ''],
+                'askedway' => false, 'roleway' => false, 'progress' => 1, 'attempt' => true, 'met' => [], 'hint' => '',
+                'help' => '',
+                'stuck' => false],
             $r
         );
         $r = $parser->parse('Sure! {"reply":"Go on.","progress":-3,"attempt":"no"} Hope that helps');

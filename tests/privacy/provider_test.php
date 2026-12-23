@@ -96,7 +96,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $goal = ['vrroomid' => $fx->vrroom->id, 'attemptid' => $attempt->id, 'userid' => $fx->student->id,
             'characterid' => 'c-officer', 'talk' => '*', 'goalid' => 'g1', 'goaltext' => 'Shows the laptop', 'optional' => 0,
             'quote' => 'here is my laptop', 'turnid' => 5, 'timeclaimed' => 100, 'timemet' => 100, 'turns' => 2, 'hints' => 1,
-            'timecreated' => 50];
+            'again' => 0, 'tries' => 2, 'leads' => 1, 'asked' => 3, 'timepassed' => null, 'timecreated' => 50];
         $DB->insert_record('vrroomcharacter_ai_goal', $goal);
         $DB->insert_record('vrroomcharacter_ai_goal', ['goalid' => 'g2', 'goaltext' => 'Says thanks', 'quote' => null,
             'turnid' => null, 'timeclaimed' => null, 'timemet' => null, 'turns' => null, 'hints' => 0] + $goal);

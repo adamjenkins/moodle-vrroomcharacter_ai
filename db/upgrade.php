@@ -134,5 +134,25 @@ function xmldb_vrroomcharacter_ai_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122306, 'vrroomcharacter', 'ai');
     }
 
+    if ($oldversion < 2026122401) {
+        // Talks that lead: what the character has said to bring the student to a goal, and a goal passed over.
+        $table = new xmldb_table('vrroomcharacter_ai_goal');
+        foreach (['tries' => 'again', 'leads' => 'tries', 'asked' => 'leads'] as $name => $after) {
+            $field = new xmldb_field($name, XMLDB_TYPE_INTEGER, '6', null, XMLDB_NOTNULL, null, '0', $after);
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        $field = new xmldb_field('timepassed', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'asked');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        if ((int)get_config('vrroomcharacter_ai', 'hintafter') === 3) {
+            // The old default, which the settings page had stored.
+            set_config('hintafter', 2, 'vrroomcharacter_ai');
+        }
+        upgrade_plugin_savepoint(true, 2026122401, 'vrroomcharacter', 'ai');
+    }
+
     return true;
 }

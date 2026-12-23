@@ -47,7 +47,15 @@ class goals {
     /** Student lines in one conversation when the site says nothing. */
     const TURNS = 30;
     /** Student turns without a tick before a hint, when the site says nothing. */
-    const HINT_AFTER = 3;
+    const HINT_AFTER = 2;
+    /** Most lead lines of a goal: what the person says to bring the student to it, from gentle to plain. */
+    const MOST_LEADS = 3;
+    /** Longest lead line, in characters. */
+    const MAX_LEAD = 200;
+    /** Lines a student may say with a goal in hand and not meet it; after them, and the last lead line, the person helps. */
+    const TRIES = 3;
+    /** Longest text of what a person wants from a talk, in characters. */
+    const MAX_WANTS = 300;
     /** How near (0 to 1) the words of a claim must be to a goal's. */
     const NEAR = 0.8;
     /** Letters of writing without spaces between words. */
@@ -70,10 +78,11 @@ class goals {
         $lists = [];
         foreach ($goals as $goal) {
             if (
-                !is_array($goal) || array_diff(array_keys($goal), ['id', 'text', 'optional', 'opening']) || !$lineid($goal)
+                !is_array($goal) || array_diff(array_keys($goal), ['id', 'text', 'optional', 'opening', 'leads']) || !$lineid($goal)
                     || !is_string($goal['id'] ?? null) || !preg_match(self::ID_PATTERN, $goal['id'])
                     || !is_string($goal['text'] ?? null) || trim($goal['text']) === ''
                     || \core_text::strlen($goal['text']) > self::MAX_TEXT || !is_bool($goal['optional'] ?? false)
+                    || !self::good_leads($goal)
             ) {
                 return $wrong;
             }
@@ -103,11 +112,53 @@ class goals {
     }
 
     /**
+     * Whether a goal's lead lines are right: none, or a few with words in them.
+     *
+     * @param array $goal
+     * @return bool
+     */
+    private static function good_leads(array $goal): bool {
+        $leads = $goal['leads'] ?? null;
+        return !array_key_exists('leads', $goal) || (is_array($leads) && array_is_list($leads) && $leads
+            && count($leads) <= self::MOST_LEADS && !array_filter($leads, fn($line) => !is_string($line) || trim($line) === ''
+                || \core_text::strlen($line) > self::MAX_LEAD));
+    }
+
+    /**
+     * What is wrong with what a person wants from the talks.
+     *
+     * @param mixed $wants [{text, opening?}]
+     * @return bool Whether it is right
+     */
+    public static function good_wants($wants): bool {
+        return is_array($wants) && array_is_list($wants) && !array_filter($wants, fn($one) => !is_array($one)
+            || array_diff(array_keys($one), ['text', 'opening']) || !is_string($one['text'] ?? null)
+            || trim($one['text']) === '' || \core_text::strlen($one['text']) > self::MAX_WANTS
+            || (array_key_exists('opening', $one)
+                && !(is_string($one['opening']) && preg_match('/^[A-Za-z0-9_-]{1,64}$/D', $one['opening']))));
+    }
+
+    /**
+     * What the person wants from the talk with this opening.
+     *
+     * @param array $card
+     * @param string|null $opening As for_talk()
+     * @return string '' when the card says nothing
+     */
+    public static function wants(array $card, ?string $opening): string {
+        $texts = [];
+        foreach ($card['wants'] ?? [] as $one) {
+            $texts[$one['opening'] ?? self::EVERY] = $one['text'];
+        }
+        return trim($texts[$opening ?? $card['usualline'] ?? ''] ?? $texts[self::EVERY] ?? '');
+    }
+
+    /**
      * The list of one talk: the one for the line it opens with, else the one for every other opening.
      *
      * @param array $card The character's card (character_settings::of())
      * @param string|null $opening The line it opened with, when by condition
-     * @return array|null {talk, goals: [{id, text, optional}], closing}; null for a card without a list
+     * @return array|null {talk, goals: [{id, text, optional, leads}], closing}; null for a card without a list
      */
     public static function for_talk(array $card, ?string $opening): ?array {
         foreach ([$opening ?? $card['usualline'] ?? '', null] as $line) {
@@ -118,7 +169,8 @@ class goals {
                 return [
                     'talk' => $line ?? self::EVERY,
                     'goals' => array_map(fn($goal) => ['id' => $goal['id'], 'text' => trim($goal['text']),
-                        'optional' => !empty($goal['optional'])], $goals),
+                        'optional' => !empty($goal['optional']),
+                        'leads' => array_map('trim', $goal['leads'] ?? [])], $goals),
                     'closing' => trim((string)($closing[0]['text'] ?? '')),
                 ];
             }
@@ -145,12 +197,14 @@ class goals {
                 $row = (object)($where + ['vrroomid' => (int)$conv->vrroomid, 'userid' => (int)$conv->userid,
                     'goalid' => $goal['id'], 'goaltext' => $goal['text'], 'optional' => (int)$goal['optional'], 'quote' => null,
                     'turnid' => null, 'timeclaimed' => null, 'timemet' => null, 'turns' => null, 'hints' => 0, 'again' => 0,
+                    'tries' => 0, 'leads' => 0, 'asked' => 0, 'timepassed' => null,
                     'timecreated' => time()]);
                 $row->id = $preview ? 0 : $DB->insert_record(self::TABLE, $row);
             }
             // The teacher's list as it is now decides what is required and how it reads.
             $row->goaltext = $goal['text'];
             $row->optional = (int)$goal['optional'];
+            $row->lines = $goal['leads'] ?? [];
             $rows[$goal['id']] = $row;
         }
         return $rows;
@@ -292,26 +346,64 @@ class goals {
     }
 
     /**
-     * Goals the student has still to meet: not claimed, the required ones first.
+     * Goals the student has still to meet: not claimed nor passed over, the required ones first.
      *
      * @param \stdClass[] $rows
      * @param bool $required Only those
      * @return \stdClass[]
      */
     public static function open(array $rows, bool $required = false): array {
-        $open = array_values(array_filter($rows, fn($row) => $row->timeclaimed === null && !($required && $row->optional)));
+        $open = array_values(array_filter($rows, fn($row) => $row->timeclaimed === null
+            && $row->timepassed === null && !($required && $row->optional)));
         usort($open, fn($a, $b) => (int)$a->optional <=> (int)$b->optional);
         return $open;
     }
 
     /**
-     * Whether every required goal is ticked.
+     * The goal in hand: the first required one that is still open, in the order of the list. What the person says leads to it.
+     *
+     * @param \stdClass[] $rows
+     * @return \stdClass|null
+     */
+    public static function in_hand(array $rows): ?\stdClass {
+        return self::open($rows, true)[0] ?? null;
+    }
+
+    /**
+     * The next lead line of a goal, not said yet.
+     *
+     * @param \stdClass|null $row
+     * @return string '' when it has none left
+     */
+    public static function lead(?\stdClass $row): string {
+        return $row ? (string)($row->lines[(int)$row->leads] ?? '') : '';
+    }
+
+    /**
+     * Counts a line of the student's that did not meet the goal in hand. When the lead lines are used up and they have tried often
+     * enough, the goal is passed over: nobody stays stuck. It is never ticked for that.
+     *
+     * @param \stdClass $row
+     * @return bool Whether it is passed over now
+     */
+    public static function tried(\stdClass $row): bool {
+        $row->tries++;
+        if ((int)$row->tries < self::TRIES || self::lead($row) !== '') {
+            return false;
+        }
+        $row->timepassed = time();
+        return true;
+    }
+
+    /**
+     * Whether nothing required is left: every such goal is ticked, or the person has helped with it.
      *
      * @param \stdClass[] $rows
      * @return bool
      */
     public static function complete(array $rows): bool {
-        return $rows && !array_filter($rows, fn($row) => !$row->optional && $row->timemet === null);
+        return $rows && !array_filter($rows, fn($row) => !$row->optional && $row->timemet === null
+            && $row->timepassed === null);
     }
 
     /**
@@ -421,42 +513,5 @@ class goals {
         $words = explode(' ', $line);
         $said = array_flip(explode(' ', $reply));
         return count($words) > 2 && count(array_filter($words, fn($word) => isset($said[$word]))) >= 0.8 * count($words);
-    }
-
-    /**
-     * A reply with the person's last line.
-     *
-     * @param string $reply The AI's reply
-     * @param string $closing The last line, '' for none
-     * @param string $before The person's line before this one; '' when the student asked to hear it again
-     * @return string
-     */
-    public static function with_closing(string $reply, string $closing, string $before): string {
-        $sentences = fn(string $text): array => preg_split('/(?<=[.!?。！？…])\s+/u', trim($text), -1, PREG_SPLIT_NO_EMPTY);
-        $anew = fn(string $text, string $said): array => array_filter(
-            $sentences($text),
-            fn($sentence) => !array_filter($sentences($said), fn($other) => self::alike($sentence, $other))
-        );
-        $own = $anew($reply, $before);
-        $rest = $anew(implode(' ', $own), $closing);
-        if (self::says(implode(' ', $own), $closing) && count($rest) === count($own)) {
-            // No last line, or the AI has it in words of its own.
-            return implode(' ', $own) ?: $reply;
-        }
-        // The teacher's last line is whole or not there at all; the talk never ends on nothing.
-        return implode(' ', $rest && self::says($before, $closing) ? $rest : [...$rest, $closing]);
-    }
-
-    /**
-     * Whether two sentences say nearly the same: three words in four of the shorter one, and more than a "Thank you."
-     *
-     * @param string $one
-     * @param string $other
-     * @return bool
-     */
-    private static function alike(string $one, string $other): bool {
-        [$one, $other] = array_map(fn($text) => array_unique(explode(' ', self::normalise($text))), [$one, $other]);
-        $shorter = min(count($one), count($other));
-        return $shorter > 2 && 4 * count(array_intersect($one, $other)) >= 3 * $shorter;
     }
 }

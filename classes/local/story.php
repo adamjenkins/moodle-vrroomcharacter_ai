@@ -157,7 +157,7 @@ class story {
             $lines[] = '- Of that task you know only what stands here and in your role. Never make up a detail, a thing or a'
                 . ' question for it.'
                 . ($next['name'] === '' || $next['self'] ? '' : ' Asked for more, you say: ask ' . $next['name'] . '.');
-        } else if (!$story['guide'] && $story['guides']) {
+        } else if (!$story['guide'] && $story['guides'] && empty($story['busy'])) {
             $lines[] = 'WHEN THE STUDENT ASKS WHAT TO DO NEXT: you do not know it. Send them to '
                 . implode(' or ', $story['guides']) . ', who does.';
         }

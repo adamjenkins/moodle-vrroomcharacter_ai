@@ -81,6 +81,11 @@ class provider implements
             'timemet' => 'privacy:metadata:goal:timemet',
             'turns' => 'privacy:metadata:goal:turns',
             'hints' => 'privacy:metadata:goal:hints',
+            'again' => 'privacy:metadata:goal:again',
+            'tries' => 'privacy:metadata:goal:tries',
+            'leads' => 'privacy:metadata:goal:leads',
+            'asked' => 'privacy:metadata:goal:asked',
+            'timepassed' => 'privacy:metadata:goal:timepassed',
             'timecreated' => 'privacy:metadata:goal:timecreated',
         ], 'privacy:metadata:goal');
         $collection->add_subsystem_link('core_ai', [], 'privacy:metadata:core_ai');
@@ -154,6 +159,11 @@ class provider implements
                 'timemet' => $time($goal->timemet),
                 'turns' => $goal->turns,
                 'hints' => $goal->hints,
+                'again' => transform::yesno($goal->again),
+                'tries' => $goal->tries,
+                'leads' => $goal->leads,
+                'asked' => $goal->asked,
+                'timepassed' => $time($goal->timepassed),
                 'timecreated' => $time($goal->timecreated),
             ];
         }
