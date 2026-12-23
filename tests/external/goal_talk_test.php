@@ -69,7 +69,8 @@ final class goal_talk_test extends \advanced_testcase {
      * @return array
      */
     private static function answer(string $reply, array $met = [], string $hint = ''): array {
-        $claims = array_map(fn($goal, $quote) => ['goal' => $goal, 'quote' => $quote], array_keys($met), $met);
+        $names = [1 => 'Returns the greeting', 2 => 'Orders a drink', 3 => 'Says if it is for here or to go'];
+        $claims = array_map(fn($goal, $quote) => ['goal' => $names[$goal], 'quote' => $quote], array_keys($met), $met);
         return ['reply' => $reply, 'mood' => 'happy', 'gesture' => 'nod', 'met' => $claims]
             + ($hint === '' ? [] : ['hint' => $hint]);
     }
@@ -133,7 +134,7 @@ final class goal_talk_test extends \advanced_testcase {
         $turn = $this->say($talk, 'A latte, please, to go.');
         $this->assertSame(['met' => 1, 'total' => 3], $turn['goals'], 'both were met; one line ticks one');
         $this->assertSame('', $turn['done']);
-        $this->assertStringContainsString('2. Orders a drink', $this->prompts[0]);
+        $this->assertStringContainsString('- Orders a drink', $this->prompts[0]);
         $this->assertStringNotContainsString('Progress needed', $this->prompts[0]);
         $this->assertSame(0, $this->endings($attempt));
 
@@ -141,7 +142,7 @@ final class goal_talk_test extends \advanced_testcase {
         $this->assertSame(['goal', ['met' => 2, 'total' => 3]], [$turn['done'], $turn['goals']]);
         $this->assertSame('Lovely. Here you are. Enjoy your drink!', $turn['text']);
         $this->assertStringContainsString('THE LAST REPLY', $this->prompts[1]);
-        $this->assertStringContainsString('2. Orders a drink [done]', $this->prompts[1]);
+        $this->assertStringContainsString('- Orders a drink [done]', $this->prompts[1]);
         $this->assertSame(1, $this->endings($attempt));
         $rows = $DB->get_records(goals::TABLE, ['attemptid' => $attempt], 'id', 'goalid, quote, turns, turnid, userid');
         $this->assertSame(['A latte, please', 1], [$rows['order']->quote, (int)$rows['order']->turns]);

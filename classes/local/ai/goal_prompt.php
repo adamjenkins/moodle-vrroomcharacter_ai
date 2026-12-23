@@ -32,10 +32,12 @@ class goal_prompt {
      * @return string[] Lines
      */
     public static function instructions(array $plan): array {
-        $lines = ['WHAT THE STUDENT PRACTISES WITH YOU (their goals; never mention them, the numbers or this list):'];
-        foreach ($plan['goals'] as $i => $goal) {
-            $lines[] = ($i + 1) . '. ' . self::line($goal['text']) . ($goal['open'] ? '' : ' [done]');
+        $lines = ['WHAT THE STUDENT PRACTISES WITH YOU (their goals; never mention them or this list):'];
+        // No numbers: gemma3:12b named the right goal by the number of its neighbour, and copies words well (2026-12-23).
+        foreach ($plan['goals'] as $goal) {
+            $lines[] = '- ' . self::line($goal['text']) . ($goal['open'] ? '' : ' [done]');
         }
+        $lines[] = 'What you do about them:';
         $lines[] = '- Lead the talk, in your role, to the goals that are not done: say or ask what gives the student a natural'
             . ' reason to do the next one. Never say its words for them, and never do it yourself.';
         $lines[] = '- A student who talks of something else is answered in one short sentence; then you come back to it.';
@@ -67,8 +69,9 @@ class goal_prompt {
             . '. Ask nothing: they cannot answer any more.';
         return $plan['ends'] === 'now'
             ? 'THE LAST REPLY: the student has done all they came for, and the talk ends now: ' . $end
-            : 'THE LAST STEP: only goal ' . $plan['last'] . ' is left. If the student\'s latest turn meets it, the talk ends with'
-                . ' this reply: ' . $end . ' If it does not, go on as usual and do not say that yet.';
+            : 'THE LAST STEP: only this goal is left: "' . self::line($plan['goals'][$plan['last'] - 1]['text']) . '". If the'
+                . ' student\'s latest turn meets it, the talk ends with this reply: ' . $end
+                . ' If it does not, go on as usual and do not say that yet.';
     }
 
     /**
@@ -77,8 +80,8 @@ class goal_prompt {
      * @return string
      */
     public static function met_field(): string {
-        return '  "met": [{"goal": <number of a goal not done yet that the student has met>, "quote": "<the student\'s own words'
-            . ' that did it, copied exactly from one of their turns>"}],   (or [] when there is none)';
+        return '  "met": [{"quote": "<the student\'s own words that met a goal, copied exactly from one of their turns>", "goal":'
+            . ' "<that goal, copied word for word from the list; never one that is done>"}],   (or [] when there is none)';
     }
 
     /**

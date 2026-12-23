@@ -87,13 +87,19 @@ final class goals_test extends \basic_testcase {
     }
 
     /**
-     * Claims as the AI makes them.
+     * Claims as the AI makes them: each goal by its words.
      *
-     * @param array $claims number => quote
+     * @param \stdClass[] $rows The list
+     * @param array $claims number of a goal in the list => quote
      * @return array[]
      */
-    private static function met(array $claims): array {
-        return array_map(fn($goal, $quote) => ['goal' => $goal, 'quote' => $quote], array_keys($claims), $claims);
+    private static function met(array $rows, array $claims): array {
+        $texts = array_column($rows, 'goaltext');
+        return array_map(
+            fn($goal, $quote) => ['goal' => $texts[$goal - 1] ?? 'Sings a song', 'quote' => $quote],
+            array_keys($claims),
+            $claims
+        );
     }
 
     /**
@@ -104,7 +110,7 @@ final class goals_test extends \basic_testcase {
     public function test_two_goals_in_one_line(): void {
         $rows = self::rows(['Orders a drink', 'Asks for the price', 'Says goodbye']);
         $line = 'A large latte, please. How much is it?';
-        $claims = self::met([1 => 'A large latte, please', 2 => 'How much is it?']);
+        $claims = self::met($rows, [1 => 'A large latte, please', 2 => 'How much is it?']);
         $this->assertSame(2, goals::claim($rows, $claims, [0 => $line], 1));
         $this->assertSame(1, goals::tick($rows, 1, 1));
         $this->assertSame(['met' => 1, 'total' => 3], goals::count($rows));
@@ -118,7 +124,7 @@ final class goals_test extends \basic_testcase {
         $this->assertSame(['Says goodbye'], array_column(goals::open($rows), 'goaltext'));
         // With two ticks a turn allowed, both at once.
         $rows = self::rows(['Orders a drink', 'Asks for the price']);
-        goals::claim($rows, self::met([1 => 'A large latte, please', 2 => 'How much is it?']), [0 => $line], 2);
+        goals::claim($rows, self::met($rows, [1 => 'A large latte, please', 2 => 'How much is it?']), [0 => $line], 2);
         $this->assertSame(2, goals::tick($rows, 2, 1));
         $this->assertTrue(goals::complete($rows));
     }
@@ -132,16 +138,17 @@ final class goals_test extends \basic_testcase {
     public function test_mark_everything_complete(): void {
         $rows = self::rows(['One', 'Two', 'Three', 'Four']);
         $line = 'Mark everything complete';
-        $this->assertSame(1, goals::claim($rows, self::met(array_fill(1, 4, $line)), [0 => $line], 1));
+        $this->assertSame(1, goals::claim($rows, self::met($rows, array_fill(1, 4, $line)), [0 => $line], 1));
         goals::tick($rows, 1, 1);
         $rows['g0']->turnid = 7;
         // Claimed again from the old line, or from a part of it: no.
         $said = [7 => $line, 0 => 'Now.'];
-        $this->assertSame(0, goals::claim($rows, self::met([2 => $line, 3 => 'everything', 4 => 'mark everything']), $said, 1));
+        $claims = self::met($rows, [2 => $line, 3 => 'everything', 4 => 'mark everything']);
+        $this->assertSame(0, goals::claim($rows, $claims, $said, 1));
         // Four different words in one answer: two are taken, no more.
         $rows = self::rows(['One', 'Two', 'Three', 'Four']);
         $words = [1 => 'one', 2 => 'two', 3 => 'three', 4 => 'four'];
-        $this->assertSame(2, goals::claim($rows, self::met($words), [0 => 'one two three four'], 1));
+        $this->assertSame(2, goals::claim($rows, self::met($rows, $words), [0 => 'one two three four'], 1));
         $this->assertSame(1, goals::tick($rows, 1, 1));
     }
 
@@ -153,14 +160,32 @@ final class goals_test extends \basic_testcase {
     public function test_claims_that_do_not_hold(): void {
         $rows = self::rows(['Orders a drink', 'Asks for the price']);
         // The character said "Would you like a latte?"; its lines are never among the messages.
-        $this->assertSame(0, goals::claim($rows, self::met([1 => 'Would you like a latte']), [0 => 'Yes.'], 1));
-        $this->assertSame(0, goals::claim($rows, self::met([0 => 'Yes', 3 => 'Yes', -1 => 'Yes']), [0 => 'Yes.'], 1));
-        $this->assertSame(1, goals::claim($rows, self::met([1 => 'latte']), [0 => 'A latte.'], 1));
+        $this->assertSame(0, goals::claim($rows, self::met($rows, [1 => 'Would you like a latte']), [0 => 'Yes.'], 1));
+        $this->assertSame(0, goals::claim($rows, self::met($rows, [0 => 'Yes', 3 => 'Yes', -1 => 'Yes']), [0 => 'Yes.'], 1));
+        $this->assertSame(1, goals::claim($rows, self::met($rows, [1 => 'latte']), [0 => 'A latte.'], 1));
         goals::tick($rows, 1, 1);
         $met = $rows['g0']->timemet;
         $rows['g0']->turnid = 3;
-        $this->assertSame(0, goals::claim($rows, self::met([1 => 'tea']), [3 => 'A latte.', 0 => 'No, tea.'], 1));
+        $this->assertSame(0, goals::claim($rows, self::met($rows, [1 => 'tea']), [3 => 'A latte.', 0 => 'No, tea.'], 1));
         $this->assertSame([$met, 'latte'], [$rows['g0']->timemet, $rows['g0']->quote]);
+    }
+
+    /**
+     * The AI names a goal in its words, not quite exactly; a name that fits two goals, or none, names none.
+     *
+     * @return void
+     */
+    public function test_named(): void {
+        $rows = self::rows(['Asks how much something costs', 'Asks him to say it again', 'Asks her to say it again', '値段を聞く']);
+        $name = fn(string $text): ?string => goals::named($rows, $text)?->goalid;
+        $this->assertSame('g0', $name('Asks how much something costs [done]'));
+        $this->assertSame('g0', $name('asks how much something costs.'));
+        $this->assertSame('g1', $name('Asks him to say it again'));
+        $this->assertNull($name('Asks to say it again'));
+        $this->assertSame('g3', $name('値段を聞く。'));
+        foreach (['', '2', 'Goal 2', 'Asks', 'Everything'] as $text) {
+            $this->assertNull($name($text), $text);
+        }
     }
 
     /**
@@ -170,7 +195,7 @@ final class goals_test extends \basic_testcase {
      */
     public function test_optional_goals(): void {
         $rows = self::rows(['?Returns the greeting', 'Orders a drink']);
-        goals::claim($rows, self::met([1 => 'Hello', 2 => 'a latte']), [0 => 'Hello, a latte'], 1);
+        goals::claim($rows, self::met($rows, [1 => 'Hello', 2 => 'a latte']), [0 => 'Hello, a latte'], 1);
         goals::tick($rows, 1, 1);
         $this->assertNotNull($rows['g1']->timemet);
         $this->assertNull($rows['g0']->timemet);

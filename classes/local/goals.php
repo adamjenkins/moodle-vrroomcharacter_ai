@@ -48,6 +48,8 @@ class goals {
     const TURNS = 30;
     /** Student turns without a tick before a hint, when the site says nothing. */
     const HINT_AFTER = 3;
+    /** How near (0 to 1) the words of a claim must be to a goal's. */
+    const NEAR = 0.8;
     /** Letters of writing without spaces between words. */
     const SPACELESS = '\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}\p{Lao}\p{Khmer}\p{Myanmar}ー';
 
@@ -184,13 +186,12 @@ class goals {
      * claim not taken can be made again from the same message.
      *
      * @param \stdClass[] $rows rows(), changed in place
-     * @param array $met The claims, [{goal: its number from 1, quote}]
+     * @param array $met The claims, [{goal: its words, quote}]
      * @param string[] $messages The student's messages in this conversation, line id => text; this turn's under 0
      * @param int $limit Ticks allowed in a turn
      * @return int How many were taken
      */
     public static function claim(array $rows, array $met, array $messages, int $limit): int {
-        $byorder = array_values($rows);
         $used = [];
         foreach ($rows as $row) {
             if ($row->timeclaimed !== null && isset($messages[(int)$row->turnid])) {
@@ -202,7 +203,7 @@ class goals {
         }
         $taken = 0;
         foreach ($met as $claim) {
-            $row = $byorder[(int)($claim['goal'] ?? 0) - 1] ?? null;
+            $row = self::named($rows, (string)($claim['goal'] ?? ''));
             $quote = (string)($claim['quote'] ?? '');
             if ($taken > $limit || !$row || $row->timeclaimed !== null) {
                 continue;
@@ -221,6 +222,35 @@ class goals {
             }
         }
         return $taken;
+    }
+
+    /**
+     * The goal the AI named: its words, or nearly (it drops a word, or adds "[done]"), when no other goal is as near.
+     *
+     * @param \stdClass[] $rows
+     * @param string $name
+     * @return \stdClass|null
+     */
+    public static function named(array $rows, string $name): ?\stdClass {
+        // Writing without spaces is compared letter by letter.
+        $parts = fn(string $text): array => array_values(array_unique(preg_match('/[' . self::SPACELESS . ']/u', $text)
+            ? mb_str_split(str_replace(' ', '', $text), 1, 'UTF-8') : explode(' ', $text)));
+        $name = self::normalise($name);
+        if ($name === '') {
+            return null;
+        }
+        $best = [];
+        foreach ($rows as $row) {
+            $goal = self::normalise($row->goaltext);
+            if ($goal === $name) {
+                return $row;
+            }
+            [$own, $said] = [$parts($goal), $parts($name)];
+            $best[$row->goalid] = 2 * count(array_intersect($own, $said)) / (count($own) + count($said));
+        }
+        arsort($best);
+        [$first, $second] = array_values($best) + [0, 0];
+        return $first >= self::NEAR && $first > $second ? $rows[array_key_first($best)] : null;
     }
 
     /**

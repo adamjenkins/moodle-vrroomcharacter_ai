@@ -43,7 +43,7 @@ class response_parser {
      *     roleway: bool, progress: int, attempt: bool, met: array[], hint: string}. The gesture is
      *     "point" when there is a point, and only then.
      *     wayto: what the student's turn asked where to find, else ''; askedway: whether it asked that; roleway: whether
-     *     the character's role told it (an empty or odd "found" says nothing). met: the goals it claims, {goal: number,
+     *     the character's role told it (an empty or odd "found" says nothing). met: the goals it claims, {goal: its words,
      *     quote}, as it said them, unchecked; hint: its hint for the student, one line of plain text.
      */
     public function parse(string $text, array $placeids = []): array {
@@ -92,7 +92,7 @@ class response_parser {
      * The goals the model claims, in whatever loose form it wrote them. Whether they hold is for goals::claim().
      *
      * @param mixed $met
-     * @return array[] {goal: int, quote: string}
+     * @return array[] {goal: string, the goal in its words, quote: string}
      */
     private function claims($met): array {
         if (!is_array($met)) {
@@ -102,8 +102,8 @@ class response_parser {
         $claims = [];
         foreach (array_key_exists('goal', $met) ? [$met] : $met as $claim) {
             $quote = is_array($claim) ? ($claim['quote'] ?? null) : null;
-            if (is_string($quote) && is_scalar($claim['goal'] ?? null) && preg_match('/\d+/', (string)$claim['goal'], $m)) {
-                $claims[] = ['goal' => (int)$m[0], 'quote' => $quote];
+            if (is_string($quote) && is_scalar($claim['goal'] ?? null) && trim((string)$claim['goal']) !== '') {
+                $claims[] = ['goal' => trim((string)$claim['goal']), 'quote' => $quote];
             }
         }
         return array_slice($claims, 0, \vrroomcharacter_ai\local\goals::MOST);
