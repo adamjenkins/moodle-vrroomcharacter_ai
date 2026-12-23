@@ -20,6 +20,7 @@ use vrroomcharacter_ai\local\ai\ai_client;
 use vrroomcharacter_ai\local\character_settings;
 use vrroomcharacter_ai\local\conversation_manager;
 use vrroomcharacter_ai\local\glitches;
+use vrroomcharacter_ai\local\goals;
 use vrroomcharacter_ai\local\speech\server;
 
 /**
@@ -112,14 +113,11 @@ class brain extends \mod_vrroom\local\character\brain {
     public function editor_fields(): array {
         $str = fn(string $id) => get_string($id, 'vrroomcharacter_ai');
         $config = get_config('vrroomcharacter_ai');
-        return [
-            ['name' => 'enabled', 'type' => 'checkbox', 'label' => $str('field_enabled'), 'help' => $str('field_enabled_help'),
-                'default' => false],
-            ['name' => 'level', 'type' => 'text', 'label' => $str('field_level'), 'help' => $str('field_level_help'),
-                'default' => '', 'maxlength' => character_settings::MAX_LEVEL],
-            ['name' => 'language', 'type' => 'select', 'label' => $str('field_language'),
-                'help' => $str('field_language_help'), 'default' => '',
-                'options' => ['' => $str('field_language_student')] + get_string_manager()->get_list_of_languages()],
+        // A list of goals is all a teacher sets; a room version that cannot draw one still gets the points.
+        $aim = in_array('goals', \mod_vrroom\local\character\host::FIELD_TYPES, true) ? [
+            ['name' => 'goals', 'type' => 'goals', 'label' => $str('field_goals'), 'help' => $str('field_goals_help'),
+                'max' => goals::MOST, 'maxlength' => goals::MAX_TEXT],
+        ] : [
             ['name' => 'steps', 'type' => 'number', 'label' => $str('field_steps'), 'help' => $str('field_steps_help'),
                 'default' => max(1, min(character_settings::MAX_STEPS, (int)($config->defaultsteps ?? 3))),
                 'min' => 1, 'max' => character_settings::MAX_STEPS],
@@ -128,6 +126,16 @@ class brain extends \mod_vrroom\local\character\brain {
                 'min' => 0, 'max' => character_settings::MAX_EFFORT],
             ['name' => 'effortcounts', 'type' => 'checkbox', 'label' => $str('field_effortcounts'),
                 'help' => $str('field_effortcounts_help'), 'default' => false],
+        ];
+        return [
+            ['name' => 'enabled', 'type' => 'checkbox', 'label' => $str('field_enabled'), 'help' => $str('field_enabled_help'),
+                'default' => false],
+            ['name' => 'level', 'type' => 'text', 'label' => $str('field_level'), 'help' => $str('field_level_help'),
+                'default' => '', 'maxlength' => character_settings::MAX_LEVEL],
+            ['name' => 'language', 'type' => 'select', 'label' => $str('field_language'),
+                'help' => $str('field_language_help'), 'default' => '',
+                'options' => ['' => $str('field_language_student')] + get_string_manager()->get_list_of_languages()],
+            ...$aim,
             ['name' => 'voicekind', 'type' => 'select', 'label' => $str('field_voicekind'),
                 'help' => $str('field_voicekind_help'), 'default' => '',
                 'options' => ['' => $str('voicekind_default'), 'female' => $str('voicekind_female'),

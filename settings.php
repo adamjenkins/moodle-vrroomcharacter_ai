@@ -55,6 +55,19 @@ if ($hassiteconfig && $settings) {
         PARAM_INT,
         4
     ));
+    foreach (
+        ['ticksperturn' => \vrroomcharacter_ai\local\goals::TICKS, 'goalturns' => \vrroomcharacter_ai\local\goals::TURNS,
+            'hintafter' => \vrroomcharacter_ai\local\goals::HINT_AFTER] as $name => $default
+    ) {
+        $settings->add(new admin_setting_configtext(
+            "$c/$name",
+            get_string($name, $c),
+            get_string("{$name}_desc", $c),
+            $default,
+            PARAM_INT,
+            4
+        ));
+    }
     $settings->add(new admin_setting_configtext(
         "$c/aitimeout",
         get_string('aitimeout', $c),

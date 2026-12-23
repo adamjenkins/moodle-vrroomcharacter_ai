@@ -47,7 +47,7 @@ class character_settings {
     /** The keys of the ai object. */
     const KEYS = ['enabled', 'level', 'language', 'steps', 'effort', 'effortcounts', 'voicekind', 'voice',
         'opening', 'check',
-        'glitches', 'glitchfirst', 'glitchevery'];
+        'glitches', 'glitchfirst', 'glitchevery', 'goals', 'closing'];
 
     /**
      * Problems with a character's AI card, for the scene validator and the room editor.
@@ -107,8 +107,13 @@ class character_settings {
                 $bad($key);
             }
         }
+        $listed = array_key_exists('goals', $ai) && $ai['goals'] !== [];
+        if ($listed || ($ai['closing'] ?? []) !== []) {
+            $errors = array_merge($errors, goals::problems($ai['goals'] ?? [], $ai['closing'] ?? []));
+        }
         if (!empty($ai['enabled'])) {
-            foreach (['persona', 'goal'] as $key) {
+            // A list of goals stands in place of the one goal in words.
+            foreach ($listed ? ['persona'] : ['persona', 'goal'] as $key) {
                 if (!is_string($character[$key] ?? null) || trim($character[$key]) === '') {
                     $errors[] = get_string('error:needs' . $key, 'vrroomcharacter_ai');
                 }
@@ -123,7 +128,7 @@ class character_settings {
      * @param array $character The scene character
      * @return array|null {enabled: true, persona, goal, name, level, language, steps, effort, effortcounts, voicekind, voice,
      *     opening,
-     *     check, glitches, glitchfirst, glitchevery}
+     *     check, glitches, glitchfirst, glitchevery, goals, closing, usualline}
      */
     public static function of(array $character): ?array {
         $ai = $character[self::KEY] ?? null;
@@ -140,7 +145,7 @@ class character_settings {
             'id' => (string)($character['id'] ?? ''),
             'name' => (string)($character['name'] ?? ''),
             'persona' => trim((string)$character['persona']),
-            'goal' => trim((string)$character['goal']),
+            'goal' => trim((string)($character['goal'] ?? '')),
             'level' => trim((string)($ai['level'] ?? '')),
             'language' => (string)($ai['language'] ?? ''),
             'steps' => $steps,
@@ -153,6 +158,9 @@ class character_settings {
             'glitches' => trim((string)($ai['glitches'] ?? '')),
             'glitchfirst' => (int)($ai['glitchfirst'] ?? glitches::DEFAULT_FIRST),
             'glitchevery' => (int)($ai['glitchevery'] ?? glitches::DEFAULT_EVERY),
+            'goals' => $ai['goals'] ?? [],
+            'closing' => $ai['closing'] ?? [],
+            'usualline' => self::usual_line($character),
         ];
     }
 
@@ -182,6 +190,16 @@ class character_settings {
      * @return string
      */
     public static function scripted_opening(array $character): string {
+        return trim((string)($character['dialogue']['lines'][self::usual_line($character)]['text'] ?? ''));
+    }
+
+    /**
+     * The id of the line the scripted dialogue usually opens with, as scripted_opening().
+     *
+     * @param array $character The scene character
+     * @return string '' when there is none
+     */
+    public static function usual_line(array $character): string {
         $dialogue = $character['dialogue'] ?? null;
         $lines = is_array($dialogue) ? ($dialogue['lines'] ?? null) : null;
         if (!is_array($lines)) {
@@ -199,10 +217,7 @@ class character_settings {
             $first = reset($start);
             $start = $pick ?? (is_array($first) ? ($first['line'] ?? null) : null);
         }
-        if (!is_string($start) || !is_array($lines[$start] ?? null)) {
-            return '';
-        }
-        return trim((string)($lines[$start]['text'] ?? ''));
+        return is_string($start) && is_array($lines[$start] ?? null) ? $start : '';
     }
 
     /**

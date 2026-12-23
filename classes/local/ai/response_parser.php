@@ -28,6 +28,11 @@ namespace vrroomcharacter_ai\local\ai;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class response_parser {
+    /** Shortest hint worth showing, in characters. */
+    const MIN_HINT = 5;
+    /** Longest hint shown, in characters. */
+    const MAX_HINT = 200;
+
     /**
      * Parses the AI's text.
      *
@@ -35,9 +40,11 @@ class response_parser {
      * @param string[] $placeids The ids of the places listed in this turn's prompt, in its order (their codes are p1,
      *     p2...): the only ones it may point at
      * @return array {reply: string, mood: string, gesture: string, point: string, wayto: string, askedway: bool,
-     *     roleway: bool, progress: int, attempt: bool}. The gesture is "point" when there is a point, and only then.
+     *     roleway: bool, progress: int, attempt: bool, met: array[], hint: string}. The gesture is
+     *     "point" when there is a point, and only then.
      *     wayto: what the student's turn asked where to find, else ''; askedway: whether it asked that; roleway: whether
-     *     the character's role told it (an empty or odd "found" says nothing).
+     *     the character's role told it (an empty or odd "found" says nothing). met: the goals it claims, {goal: number,
+     *     quote}, as it said them, unchecked; hint: its hint for the student, one line of plain text.
      */
     public function parse(string $text, array $placeids = []): array {
         $text = trim($text);
@@ -76,7 +83,41 @@ class response_parser {
             'roleway' => $found === 'role',
             'progress' => max(-1, min(1, $progress)),
             'attempt' => $attempt === true || $attempt === 1 || $attempt === 'true',
+            'met' => $this->claims($data['met'] ?? null),
+            'hint' => $this->hint($data['hint'] ?? null),
         ];
+    }
+
+    /**
+     * The goals the model claims, in whatever loose form it wrote them. Whether they hold is for goals::claim().
+     *
+     * @param mixed $met
+     * @return array[] {goal: int, quote: string}
+     */
+    private function claims($met): array {
+        if (!is_array($met)) {
+            return [];
+        }
+        // One claim written without its list.
+        $claims = [];
+        foreach (array_key_exists('goal', $met) ? [$met] : $met as $claim) {
+            $quote = is_array($claim) ? ($claim['quote'] ?? null) : null;
+            if (is_string($quote) && is_scalar($claim['goal'] ?? null) && preg_match('/\d+/', (string)$claim['goal'], $m)) {
+                $claims[] = ['goal' => (int)$m[0], 'quote' => $quote];
+            }
+        }
+        return array_slice($claims, 0, \vrroomcharacter_ai\local\goals::MOST);
+    }
+
+    /**
+     * The model's hint, or '' when it can not be shown.
+     *
+     * @param mixed $hint
+     * @return string
+     */
+    private function hint($hint): string {
+        $hint = is_string($hint) && trim($hint) !== '' ? $this->clean_for_speech(clean_param($hint, PARAM_TEXT)) : '';
+        return \core_text::strlen($hint) < self::MIN_HINT || \core_text::strlen($hint) > self::MAX_HINT ? '' : $hint;
     }
 
     /**
@@ -125,6 +166,6 @@ class response_parser {
     private function fallback(string $text): array {
         return ['reply' => $this->clean_for_speech($text), 'mood' => 'neutral', 'gesture' => '', 'point' => '',
             'wayto' => '',
-            'askedway' => false, 'roleway' => false, 'progress' => 0, 'attempt' => false];
+            'askedway' => false, 'roleway' => false, 'progress' => 0, 'attempt' => false, 'met' => [], 'hint' => ''];
     }
 }

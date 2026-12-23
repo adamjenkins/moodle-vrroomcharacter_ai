@@ -62,7 +62,8 @@ const call = (methodname, args) => new Promise((resolve, reject) => {
 /**
  * The server's turn as the viewer's Turn.
  *
- * @param {Object} turn {text, mood, gesture, point, progress, done ('' | 'goal' | 'effort'), listen, glitch?, counted?}
+ * @param {Object} turn {text, mood, gesture, point, progress, done ('' | 'goal' | 'effort'), listen, glitch?, counted?,
+ *     goals?, hint?, over?}
  * @returns {Object} Turn
  */
 const toTurn = (turn) => ({
@@ -77,6 +78,10 @@ const toTurn = (turn) => ({
     glitch: turn.glitch || undefined,
     // The communication strategy the server counted for the student's line.
     counted: turn.counted || undefined,
+    // A list of goals: how many are met; a hint outside the role play; the talk over with goals still open.
+    goals: turn.goals || undefined,
+    hint: turn.hint || undefined,
+    over: !!turn.over,
 });
 
 /**

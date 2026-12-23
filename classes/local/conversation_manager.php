@@ -219,7 +219,9 @@ class conversation_manager {
         $opening = $opening === '' ? '' : self::plain($opening, $context);
         $mood = 'neutral';
         $gesture = 'wave';
+        $list = goals::for_talk($card, $conditional === '' ? null : $line);
         $conv = (object)[
+            'id' => 0,
             'vrroomid' => (int)$cm->instance,
             'attemptid' => $attempt ? (int)$attempt->id : 0,
             'userid' => (int)$USER->id,
@@ -230,15 +232,19 @@ class conversation_manager {
             'steps' => (int)$card['steps'],
             'turns' => 0,
             'attempts' => 0,
+            'idle' => 0,
             'timecreated' => $now,
             'timemodified' => $now,
         ];
+        $rows = $list ? goals::rows($conv, $list) : [];
+        self::count_goals($conv, $rows);
         if ($opening === '' && !rate_limiter::allows('talk', (int)$USER->id)) {
             $opening = self::own_words('onemomentopening', $card);
         } else if ($opening === '') {
             try {
                 $story = self::story($cm, $attempt, $conv);
-                $result = self::ask($card, [], $conv, $context, (int)$USER->id, [], [], '', $story);
+                $plan = $list ? self::plan($list, $rows, !empty($story['waits']), false) : null;
+                $result = self::ask($card, [], $conv, $context, (int)$USER->id, [], [], '', $story, $plan);
             } catch (\moodle_exception $e) {
                 if ($attempt) {
                     $conv->status = self::CLOSED;
@@ -253,8 +259,9 @@ class conversation_manager {
         }
 
         if (!$attempt) {
+            goals::save($conv, $rows);
             $conv->id = self::preview_store($conv, [self::line('character', $opening, null, null, $mood)]);
-            return [$conv, self::turn($conv, $opening, $mood, $gesture)];
+            return [$conv, self::turn($conv, $opening, $mood, $gesture) + self::goal_count($rows)];
         }
         $transaction = $DB->start_delegated_transaction();
         $DB->set_field_select(
@@ -268,7 +275,7 @@ class conversation_manager {
         $DB->insert_record(self::TURNS, self::line('character', $opening, null, null, $mood) + ['convid' => $conv->id]);
         $transaction->allow_commit();
 
-        return [$conv, self::turn($conv, $opening, $mood, $gesture)];
+        return [$conv, self::turn($conv, $opening, $mood, $gesture) + self::goal_count($rows)];
     }
 
     /**
@@ -310,7 +317,8 @@ class conversation_manager {
         if ($last->mood !== self::BACK) {
             $DB->insert_record(self::TURNS, self::line('character', $text, null, null, self::BACK) + ['convid' => $conv->id]);
         }
-        return [$conv, self::turn($conv, $text, 'neutral', 'wave')];
+        $list = goals::for_talk($card, $conv->opening);
+        return [$conv, self::turn($conv, $text, 'neutral', 'wave') + self::goal_count($list ? goals::rows($conv, $list) : [])];
     }
 
     /**
@@ -346,7 +354,8 @@ class conversation_manager {
         if ($text === '') {
             throw new \moodle_exception('error:emptytext', 'vrroomcharacter_ai');
         }
-        $maxturns = (int)(get_config('vrroomcharacter_ai', 'maxturns') ?: 40);
+        $list = goals::for_talk($card, $conv->opening ?? null);
+        $maxturns = $list ? goals::setting('goalturns') : (int)(get_config('vrroomcharacter_ai', 'maxturns') ?: 40);
         $turns = self::turns($conv);
         // The student's lines, not $conv->turns: a turn that was only asking the way is not counted there.
         if (count(array_filter($turns, fn($t) => $t->speaker === 'student')) >= $maxturns) {
@@ -378,6 +387,9 @@ class conversation_manager {
             // No kind close after many tries either: mod_vrroom does not take an ending whose task is still locked.
             $card['effort'] = 0;
         }
+        $rows = $list ? goals::rows($conv, $list) : [];
+        $plan = $list ? self::plan($list, $rows, $waits, (int)$conv->idle + 1 >= goals::setting('hintafter')
+            && ((int)$conv->idle + 1) % goals::setting('hintafter') === 0) : null;
 
         $last = end($turns) ?: null;
         $cut = null;
@@ -409,7 +421,7 @@ class conversation_manager {
                 // would wait for it before reaching the check above. A preview keeps its session: it is stored there.
                 \core\session\manager::write_close();
             }
-            $result = self::ask($card, $prompturns, $conv, $context, (int)$conv->userid, $places, $signs, $strategy, $story);
+            $result = self::ask($card, $prompturns, $conv, $context, (int)$conv->userid, $places, $signs, $strategy, $story, $plan);
         } catch (\moodle_exception $e) {
             if (!$preview) {
                 $DB->set_field(self::CONVS, 'fallback', 'aifailed', ['id' => $conv->id]);
@@ -447,23 +459,45 @@ class conversation_manager {
             // Nor progress, whatever the model says (gemma3:12b gave it 6 times of 6): it would lead to any goal.
             $result['progress'] = 0;
         }
-        if ($waits) {
+        if ($list) {
+            $said = [0 => $text];
+            foreach ($turns as $at => $line) {
+                if ($line->speaker === 'student') {
+                    // A preview's lines have no ids: their place in the talk stands for one, never 0 (the character opens).
+                    $said[(int)($line->id ?? $at)] = $line->text;
+                }
+            }
+            ksort($said);
+            $said = array_diff_key($said, [0 => 1]) + [0 => $text];
+            goals::claim($rows, $result['met'], $said, goals::setting('ticksperturn'));
+            $ticked = $waits ? 0 : goals::tick($rows, goals::setting('ticksperturn'), self::lines_said($conv, $turns) + 1);
+            $result = ['progress' => min(1, $ticked), 'attempt' => true] + $result;
+            $conv->idle = $ticked ? 0 : (int)$conv->idle + ($waits ? 0 : 1);
+        } else if ($waits) {
             // The goal belongs to a task the story has not come to: nothing the student says can reach it yet.
             $result['progress'] = min(0, $result['progress']);
         }
         $conv->progress = max(0, (int)$conv->progress + $result['progress']);
+        self::count_goals($conv, $rows);
         if (!$waits && ($result['wayto'] === '' || $result['progress'] > 0)) {
             // A turn that was only asking the way is left out of the effort count: neither a try nor a wasted turn. So are those
             // while the goal waits for the story.
             $conv->turns = (int)$conv->turns + 1;
             $conv->attempts = (int)$conv->attempts + ($result['attempt'] ? 1 : 0);
         }
-        $ending = $waits ? '' : self::ending($conv, $card);
+        $ending = match (true) {
+            $waits => '',
+            // Complete by a tick of this turn: a talk opened again after its end does not end a second time.
+            (bool)$list => $ticked && goals::complete($rows) ? self::GOAL : '',
+            default => self::ending($conv, $card),
+        };
+        $extra = $list ? self::goal_extras($conv, $card, $plan, $rows, $result, $ending, count($said) >= $maxturns) : [];
         if ($ending !== '') {
             $conv->status = $ending;
         }
         $conv->fallback = null;
         $conv->timemodified = time();
+        $over = !empty($extra['over']);
 
         $student = self::line('student', $text, $result['progress'], $result['attempt'], null);
         $waysonly = $result['wayto'] !== '' && $result['progress'] === 0;
@@ -474,14 +508,15 @@ class conversation_manager {
         // The author's glitch in front of the reply: never on the last one, nor for a student who is lost or has just asked
         // for a repeat.
         $number = count(array_filter($turns, fn($t) => $t->speaker === 'student')) + 1;
-        $glitch = $ending === '' && !$signs && $strategy === '' ? glitches::before($card, $number) : null;
+        $glitch = $ending === '' && !$over && !$signs && $strategy === '' ? glitches::before($card, $number) : null;
         $reply['glitch'] = $glitch['kind'] ?? null;
         $answer = self::turn($conv, $result['reply'], $result['mood'], $result['gesture'], $result['point'])
-            + ($glitch ? ['glitch' => $glitch] : []) + ($counted ? ['counted' => $strategy] : []);
+            + ($glitch ? ['glitch' => $glitch] : []) + ($counted ? ['counted' => $strategy] : []) + $extra;
         if (self::is_preview($conv)) {
             if ($cut !== null) {
                 $last->spokenchars = $cut;
             }
+            goals::save($conv, $rows, count($turns));
             self::preview_store($conv, array_merge($turns, [(object)$student, (object)$reply]));
             return $answer;
         }
@@ -492,6 +527,7 @@ class conversation_manager {
         }
         $lineid = $DB->insert_record(self::TURNS, $student + ['convid' => $conv->id]);
         $DB->insert_record(self::TURNS, $reply + ['convid' => $conv->id]);
+        goals::save($conv, $rows, (int)$lineid);
         $DB->update_record(self::CONVS, $conv);
         $transaction->allow_commit();
 
@@ -789,6 +825,126 @@ class conversation_manager {
     }
 
     /**
+     * What the prompt is told of a list of goals: which are done, whether this reply is the last or may be, and the goal a
+     * hint is due for.
+     *
+     * @param array $list goals::for_talk()
+     * @param \stdClass[] $rows goals::rows()
+     * @param bool $waits Whether nothing can be ticked yet
+     * @param bool $hintdue
+     * @return array goal_prompt::instructions()
+     */
+    private static function plan(array $list, array $rows, bool $waits, bool $hintdue): array {
+        $order = array_flip(array_keys($rows));
+        $open = goals::open($rows, true);
+        $kept = count(array_filter(goals::kept($rows), fn($row) => !$row->optional));
+        $limit = goals::setting('ticksperturn');
+        $done = goals::complete($rows) || $waits;
+        $hinted = $hintdue && !$waits && !goals::kept($rows) ? (goals::open($rows)[0] ?? null) : null;
+        return [
+            'goals' => array_map(fn($row) => ['text' => $row->goaltext, 'open' => $row->timeclaimed === null,
+                'optional' => (bool)$row->optional], array_values($rows)),
+            'closing' => $list['closing'],
+            // A goal claimed before and kept is ticked this turn for certain; one still open only if it is met now.
+            'ends' => match (true) {
+                $done => '',
+                !$open && $kept <= $limit => 'now',
+                count($open) === 1 && $kept + 1 <= $limit => 'if',
+                default => '',
+            },
+            'last' => $open ? $order[$open[0]->goalid] + 1 : 0,
+            'hint' => $hinted ? $order[$hinted->goalid] + 1 : 0,
+        ];
+    }
+
+    /**
+     * What a turn with a list of goals adds: the count, the hint, the person's last line, and the end at the turn limit.
+     *
+     * @param \stdClass $conv Closed in place at the limit
+     * @param array $card
+     * @param array $plan plan() before the turn
+     * @param \stdClass[] $rows After the turn; the hinted goal's count goes up
+     * @param array $result ask(); its reply gets the last words
+     * @param string $ending
+     * @param bool $limit Whether the student has said as many lines as a conversation may have
+     * @return array {goals, hint?, over?}
+     */
+    private static function goal_extras(
+        \stdClass $conv,
+        array $card,
+        array $plan,
+        array $rows,
+        array &$result,
+        string $ending,
+        bool $limit
+    ): array {
+        $extra = self::goal_count($rows);
+        if ($ending !== '') {
+            if ($plan['closing'] !== '' && !goals::says($result['reply'], $plan['closing'])) {
+                $result['reply'] = trim($result['reply'] . ' ' . $plan['closing']);
+            }
+            return $extra;
+        }
+        if ($limit) {
+            // Not complete, and nothing is lost: the ticks stay, and the next talk goes on with them.
+            $conv->status = self::CLOSED;
+            $result['reply'] = trim($result['reply'] . ' ' . self::own_words('goodbyefornow', $card));
+            return $extra + ['over' => true];
+        }
+        $hinted = $result['progress'] === 0 ? (array_values($rows)[$plan['hint'] - 1] ?? null) : null;
+        if ($hinted && $hinted->timeclaimed === null) {
+            $hinted->hints++;
+            $hint = $result['hint'] !== '' ? $result['hint'] : get_string('hintgoal', 'vrroomcharacter_ai', $hinted->goaltext);
+            $extra['hint'] = \core_text::substr($hint, 0, response_parser::MAX_HINT);
+        }
+        return $extra;
+    }
+
+    /**
+     * Puts the count of a list into the conversation, where the points of a character without one are.
+     *
+     * @param \stdClass $conv
+     * @param \stdClass[] $rows
+     * @return void
+     */
+    private static function count_goals(\stdClass $conv, array $rows): void {
+        if ($rows) {
+            ['met' => $conv->progress, 'total' => $conv->steps] = goals::count($rows);
+        }
+    }
+
+    /**
+     * The count for the browser.
+     *
+     * @param \stdClass[] $rows
+     * @return array {goals: {met, total}}, or [] without a list
+     */
+    private static function goal_count(array $rows): array {
+        return $rows ? ['goals' => goals::count($rows)] : [];
+    }
+
+    /**
+     * How many lines the student has said in this talk, in all its conversations of the attempt.
+     *
+     * @param \stdClass $conv
+     * @param \stdClass[] $turns The conversation's lines
+     * @return int
+     */
+    private static function lines_said(\stdClass $conv, array $turns): int {
+        global $DB;
+        $now = count(array_filter($turns, fn($turn) => $turn->speaker === 'student'));
+        if (self::is_preview($conv)) {
+            return $now;
+        }
+        $talk = $conv->opening === null ? 'c.opening IS NULL' : 'c.opening = ?';
+        return $now + $DB->count_records_sql(
+            'SELECT COUNT(t.id) FROM {' . self::TURNS . '} t JOIN {' . self::CONVS . "} c ON c.id = t.convid
+              WHERE c.attemptid = ? AND c.characterid = ? AND c.id <> ? AND t.speaker = 'student' AND $talk",
+            array_merge([$conv->attemptid, $conv->characterid, $conv->id], $conv->opening === null ? [] : [$conv->opening])
+        );
+    }
+
+    /**
      * One AI call: the prompt built, the reply read.
      *
      * @param array $card
@@ -800,6 +956,7 @@ class conversation_manager {
      * @param string[] $signs The signs that the student is lost
      * @param string $strategy The communication strategy of their latest line
      * @param array|null $story Where the student is in the room's story (story::of())
+     * @param array|null $plan With a list of goals: plan()
      * @return array {reply, mood, gesture, point, wayto, askedway, roleway, progress, attempt}
      */
     private static function ask(
@@ -811,10 +968,11 @@ class conversation_manager {
         array $places = [],
         array $signs = [],
         string $strategy = '',
-        ?array $story = null
+        ?array $story = null,
+        ?array $plan = null
     ): array {
         [, $language] = self::language($card);
-        $prompt = (new prompt_builder())->build($card, $turns, $conv, $language, $places, $signs, $strategy, $story);
+        $prompt = (new prompt_builder())->build($card, $turns, $conv, $language, $places, $signs, $strategy, $story, $plan);
         $reply = ai_client::generate($prompt, $context, $userid);
         return (new response_parser())->parse($reply, array_column($places, 'id'));
     }

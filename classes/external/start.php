@@ -118,6 +118,12 @@ class start extends external_api {
                 'The communication strategy counted for the student\'s line, when one was',
                 VALUE_OPTIONAL
             ),
+            'goals' => new external_single_structure([
+                'met' => new external_value(PARAM_INT, 'Goals ticked'),
+                'total' => new external_value(PARAM_INT, 'All goals, the optional ones too'),
+            ], 'How far the student is with the list of goals, for a character that has one', VALUE_OPTIONAL),
+            'hint' => new external_value(PARAM_RAW, 'A hint outside the role play; plain text, not HTML', VALUE_OPTIONAL),
+            'over' => new external_value(PARAM_BOOL, 'The talk ends here with goals still open', VALUE_OPTIONAL),
         ]);
     }
 }
