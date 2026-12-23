@@ -132,7 +132,7 @@ class conversation_manager {
                 throw new \moodle_exception('errornotyourattempt', 'mod_vrroom');
             }
         }
-        [$character, $card] = self::require_ai_character((int)$cm->instance, $characterid);
+        [$character, $card] = self::require_ai_character((int)$cm->instance, $characterid, $attempt);
         self::require_ai($context);
         return [$attempt, $character, $card];
     }
@@ -182,7 +182,7 @@ class conversation_manager {
                 throw new \moodle_exception('error:noconversation', 'vrroomcharacter_ai');
             }
         }
-        [$character, $card] = self::require_ai_character((int)$cm->instance, (string)$conv->characterid);
+        [$character, $card] = self::require_ai_character((int)$cm->instance, (string)$conv->characterid, $attempt);
         return [$attempt, $character, $card];
     }
 
@@ -763,12 +763,15 @@ class conversation_manager {
      *
      * @param int $vrroomid
      * @param string $characterid
+     * @param \stdClass|null $attempt The attempt, whose page may go on as it was loaded; null in a preview
      * @return array{0: array, 1: array} [character, card]
      * @throws \moodle_exception error:notaicharacter, also when the teacher keeps the room's characters scripted
      */
-    private static function require_ai_character(int $vrroomid, string $characterid): array {
+    private static function require_ai_character(int $vrroomid, string $characterid, ?\stdClass $attempt): array {
         $host = \mod_vrroom\local\character\host::class;
-        if (method_exists($host, 'room_allows') && !$host::room_allows($vrroomid)) {
+        $allowed = $attempt !== null && method_exists($host, 'attempt_allows') ? $host::attempt_allows($attempt, $characterid)
+            : !method_exists($host, 'room_allows') || $host::room_allows($vrroomid);
+        if (!$allowed) {
             throw new \moodle_exception('error:notaicharacter', 'vrroomcharacter_ai');
         }
         $character = self::find_character($vrroomid, $characterid);

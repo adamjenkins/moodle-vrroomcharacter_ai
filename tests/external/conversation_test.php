@@ -776,6 +776,38 @@ final class conversation_test extends \advanced_testcase {
     }
 
     /**
+     * Bug (2026-12-23): the teacher switches the room to the script while a student talks. The page they have open still talks
+     * through the AI, and may go on with it until they load it again.
+     *
+     * @return void
+     */
+    public function test_an_open_page_goes_on_with_the_ai(): void {
+        global $DB;
+        $fx = $this->setup_room();
+        $this->fake_ai([self::reply(0), self::reply(0)]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $cm = get_fast_modinfo($fx->course, $fx->student->id)->get_cm($fx->cm->id);
+        $vrroom = $DB->get_record('vrroom', ['id' => $fx->vrroom->id]);
+        $load = fn() => \mod_vrroom\local\launch\config_builder::build(
+            $cm,
+            \context_module::instance($cm->id),
+            $vrroom,
+            $attempt,
+            $fx->student
+        );
+        $load();
+        $started = $this->start($fx, (int)$attempt->id);
+        $DB->set_field('vrroom', 'characterai', 0, ['id' => $fx->vrroom->id]);
+        $this->assertNotSame('', $this->say($started['conversationid'], 'Hello, officer.')['text']);
+
+        // Loaded again, the page plays the script: the AI is no longer asked.
+        $load();
+        $this->expectExceptionMessage(get_string('error:notaicharacter', 'vrroomcharacter_ai'));
+        $this->say($started['conversationid'], 'Hello again.');
+    }
+
+    /**
      * The per-conversation turn limit and the per-user rate limit.
      *
      * @return void
