@@ -894,7 +894,9 @@ class conversation_manager {
         $hinted = $result['progress'] === 0 ? (array_values($rows)[$plan['hint'] - 1] ?? null) : null;
         if ($hinted && $hinted->timeclaimed === null) {
             $hinted->hints++;
-            $hint = $result['hint'] !== '' ? $result['hint'] : get_string('hintgoal', 'vrroomcharacter_ai', $hinted->goaltext);
+            // The goal copied is no hint: it speaks about the student, not to them.
+            $own = $result['hint'] !== '' && !goals::find($hinted->goaltext, $result['hint']);
+            $hint = $own ? $result['hint'] : get_string('hintgoal', 'vrroomcharacter_ai', $hinted->goaltext);
             $extra['hint'] = \core_text::substr($hint, 0, response_parser::MAX_HINT);
         }
         return $extra;

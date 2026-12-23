@@ -193,7 +193,6 @@ class brain extends \mod_vrroom\local\character\brain {
      * @return string HTML; '' for nothing to say
      */
     public function activity_notice(\cm_info $cm): string {
-        global $OUTPUT;
         if (!conversation_manager::site_enabled() || !has_capability('mod/vrroom:viewreports', $cm->context)) {
             return '';
         }
@@ -207,6 +206,7 @@ class brain extends \mod_vrroom\local\character\brain {
             new \moodle_url('/mod/vrroom/character/ai/goalreport.php', ['id' => $cm->id]),
             get_string('goalreport_noticelink', 'vrroomcharacter_ai')
         );
-        return $OUTPUT->notification($text . ' ' . $link, \core\output\notification::NOTIFY_WARNING, false);
+        // Mod_vrroom puts the box round it.
+        return $text . ' ' . $link;
     }
 }

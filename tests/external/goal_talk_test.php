@@ -195,7 +195,7 @@ final class goal_talk_test extends \advanced_testcase {
         $fx = $this->setup_room([self::barista()]);
         $plain = self::answer('It is a fine day.');
         $this->fake_ai([$plain, $plain, self::answer('Yes?', [], 'Try telling the barista what you want to drink.'), $plain, $plain,
-            $plain, $plain, $plain, self::answer('A tea!', [2 => 'tea'], 'Not needed.')]);
+            self::answer('Yes?', [], 'Orders a drink.'), $plain, $plain, self::answer('A tea!', [2 => 'tea'], 'Not needed.')]);
         $this->setUser($fx->student);
         $talk = $this->open($fx, (int)$this->attempt($fx)->id);
         $hints = [];
