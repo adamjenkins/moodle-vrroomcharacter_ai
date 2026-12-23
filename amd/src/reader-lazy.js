@@ -25,6 +25,9 @@
 import Ajax from 'core/ajax';
 import {PATIENCE, playLine, WAIT} from 'vrroomcharacter_ai/player-lazy';
 
+/** Seconds a sound may stand still before the line is over: whoever speaks next waits for it. */
+const STILL = 5;
+
 /**
  * The reader of one room.
  *
@@ -38,6 +41,7 @@ export const createReader = (config, context) => {
     let state = null;
     const stop = () => {
         if (state) {
+            state.over();
             state.cancelled = true;
             state.audio?.pause();
             state = null;
@@ -54,7 +58,11 @@ export const createReader = (config, context) => {
      */
     const speak = (what, manner, volume, wait) => {
         stop();
-        const mine = {cancelled: false, heard: 0, volume};
+        let still = 0;
+        const mine = {cancelled: false, heard: 0, volume, over: () => clearTimeout(still), alive: (seconds = STILL) => {
+            clearTimeout(still);
+            still = setTimeout(() => (state === mine ? stop() : undefined), seconds * 1000);
+        }};
         state = mine;
         return playLine((chunk) => new Promise((resolve, reject) => {
             Ajax.call([{methodname: 'vrroomcharacter_ai_read', args: {
@@ -63,7 +71,7 @@ export const createReader = (config, context) => {
                 chunk,
                 ...what,
             }}])[0].then(resolve).catch(reject);
-        }), mine, Number(config.pace) || 0, manner, wait);
+        }), mine, Number(config.pace) || 0, manner, wait).finally(mine.over);
     };
     return {
         read: (characterid, line, manner = '') => speak(

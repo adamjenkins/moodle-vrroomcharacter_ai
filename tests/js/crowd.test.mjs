@@ -24,6 +24,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {createReader} from 'vrroomcharacter_ai/reader-lazy';
 import {createSource} from 'vrroomcharacter_ai/source-lazy';
 
 globalThis.window ??= globalThis;
@@ -439,3 +440,56 @@ test('no healthy voice of a browser is cut: told by sentences only, said slowly,
     }
 });
 
+test('a line of the script that hangs is over, and one that only comes late is not', async(t) => {
+    t.mock.timers.enable({apis: ['setTimeout', 'setInterval', 'Date']});
+    let hangs = false;
+    let paused = 0;
+    globalThis.Audio = class {
+        constructor() {
+            this.duration = 8;
+            this.currentTime = 0;
+        }
+        play() {
+            this.ticks = setInterval(() => {
+                if (hangs && this.currentTime >= 1) {
+                    return;
+                }
+                this.currentTime += 0.25;
+                this.ontimeupdate?.();
+                if (this.currentTime >= this.duration) {
+                    clearInterval(this.ticks);
+                    this.onended?.();
+                }
+            }, 250);
+            return Promise.resolve();
+        }
+        pause() {
+            clearInterval(this.ticks);
+            paused++;
+            this.onpause?.();
+        }
+    };
+    const {amdStubs} = globalThis;
+    globalThis.amdStubs = {'core/ajax': {default: {call: () => [new Promise((resolve) => {
+        setTimeout(() => resolve(part('Ben')), 15000);
+    })]}}};
+    const reader = createReader({pace: 0}, {cmid: 1, attemptid: 1});
+    const over = [];
+    const read = () => reader.read('ben', 'a').then(() => over.push(Date.now()));
+    read();
+    // Fifteen seconds until it comes, eight of sound.
+    await run(t, 22000);
+    assert.equal(over.length, 0);
+    await run(t, 2000);
+    assert.equal(over.length, 1);
+    assert.equal(paused, 0);
+    hangs = true;
+    const from = Date.now();
+    read();
+    paused = 0;
+    await run(t, 24000);
+    globalThis.amdStubs = amdStubs;
+    assert.equal(over.length, 2);
+    assert.ok(over[1] - from > 20000 && over[1] - from < 22500, String(over[1] - from));
+    assert.equal(paused, 1);
+});
