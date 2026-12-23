@@ -328,7 +328,7 @@ const recogniseInBrowser = (lang, control) => new Promise((resolve, reject) => {
  *     hold? (fn), places? (fn), muted? (fn),
  *     waiting? (fn: others are first; called again and again after 5 s of it),
  *     sounding? (fn(seconds): the line's voice lives, and its next sign comes within so many seconds, 5 when it does not say)}
- * @returns {Object} {start, say, repair, hush, close, listen?, speak?}
+ * @returns {Object} {start, say, goOn, repair, hush, close, hint?, listen?, speak?}
  */
 export const createSource = (config, context) => {
     const speech = config.speech || {};
@@ -361,15 +361,16 @@ export const createSource = (config, context) => {
      * Sends the student's line until it is answered: while others are first it is sent again, over a short gap in the network
      * too. The server says when it would take too long.
      *
-     * @param {Object} line The arguments of vrroomcharacter_ai_say
+     * @param {Object} line The arguments
+     * @param {string} method The web service
      * @returns {Promise<Object>} The turn
      */
-    const untilAnswered = async(line) => {
+    const untilAnswered = async(line, method = 'vrroomcharacter_ai_say') => {
         const from = Date.now();
         for (let refused = false; ; refused = true) {
             const sent = Date.now();
             try {
-                return await call('vrroomcharacter_ai_say', line);
+                return await call(method, line);
             } catch (error) {
                 const code = error && error.errorcode;
                 const gap = refused && !code && Date.now() - sent < OTHERS_QUICK;
@@ -430,6 +431,15 @@ export const createSource = (config, context) => {
         },
 
         /**
+         * The student has been silent for a while: the author's next line, without the AI.
+         *
+         * @returns {Promise<Object>} Turn; its text is '' when there is nothing to say
+         */
+        async goOn() {
+            return toTurn(await call('vrroomcharacter_ai_bring', {conversationid, pressed: false}));
+        },
+
+        /**
          * The student's answer to a glitch in front of the last line. The AI is not asked: the room has the line and
          * shows it at once.
          *
@@ -464,6 +474,21 @@ export const createSource = (config, context) => {
             }
         },
     };
+
+    if (config.hint) {
+        /**
+         * The student pressed Hint: the character brings up what comes next.
+         *
+         * @returns {Promise<Object>} Turn
+         */
+        source.hint = async() => {
+            if (closed || !conversationid) {
+                throw new Error('The conversation is not open');
+            }
+            stopSpeaking();
+            return toTurn(await untilAnswered({conversationid, pressed: true}, 'vrroomcharacter_ai_bring'));
+        };
+    }
 
     if (speech.speak === 'server' || speech.speak === 'browser') {
         const pace = Number(speech.pace) || 0;
