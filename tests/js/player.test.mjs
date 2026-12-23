@@ -22,7 +22,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {playLine, rateFor} from 'vrroomcharacter_ai/player-lazy';
+import {playLine, rateFor, WAIT} from 'vrroomcharacter_ai/player-lazy';
 
 globalThis.window ??= globalThis;
 const TEN = 'one two three four five six seven eight nine ten';
@@ -72,4 +72,30 @@ test('every part is played at its rate; a line stopped fetches no more', async()
         return part(chunk);
     }, stopped, 145);
     assert.deepEqual(played, []);
+});
+
+test('a voice that does not come is not waited for, and no more than two are asked for at once', async(t) => {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const answers = [];
+    let asked = 0;
+    const never = () => {
+        asked++;
+        return new Promise((resolve) => answers.push(resolve));
+    };
+    const state = () => ({cancelled: false, heard: 0});
+    const first = assert.rejects(playLine(never, state(), 145), /too long/);
+    const second = assert.rejects(playLine(never, state(), 145), /too long/);
+    await assert.rejects(playLine(never, state(), 145), /busy/);
+    assert.equal(asked, 2);
+    t.mock.timers.tick(WAIT);
+    await Promise.all([first, second]);
+    // Given up, but the server still works on them: nothing more until it has answered.
+    await assert.rejects(playLine(never, state(), 145), /busy/);
+    answers.forEach((answer) => answer({}));
+    await new Promise((resolve) => setImmediate(resolve));
+    const third = assert.rejects(playLine(never, state(), 145), /too long/);
+    assert.equal(asked, 3);
+    t.mock.timers.tick(WAIT);
+    await third;
+    answers.at(-1)({});
 });

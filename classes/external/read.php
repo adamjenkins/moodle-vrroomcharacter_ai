@@ -114,6 +114,9 @@ class read extends external_api {
             throw new \invalid_parameter_exception('chunk');
         }
         rate_limiter::check('speak', (int)$USER->id);
+        // The speech server may be busy: nothing else this student's page asks waits for it. (The service's readonlysession does
+        // nothing on a site that has not switched read-only sessions on.)
+        \core\session\manager::write_close();
         ['text' => $text, 'pause' => $pause, 'voice' => $voice, 'lift' => $lift] = $parts[$chunk];
         $audio = store::speak($text, $voice, $lift);
         return [

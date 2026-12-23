@@ -71,6 +71,8 @@ class server {
 
     /** Seconds a request may take. */
     const TIMEOUT = 30;
+    /** Seconds a voice may take that a student waits for; the page gives up a little before (player-lazy). */
+    const NOW = 10;
 
     /**
      * The base URL without a trailing slash, e.g. "http://speech.example.org:8000/v1". A server's bare address, as an Ollama
@@ -186,10 +188,16 @@ class server {
      * @param string $text
      * @param string $voice The voice (voice_of()); empty for the server's own default
      * @param string $language BCP 47 tag of the conversation
+     * @param int $timeout Seconds it may take
      * @return array {mimetype: string, audio: string (binary)}
      * @throws \moodle_exception error:speechnotconfigured or error:speechfailed
      */
-    public static function synthesise(string $text, string $voice = '', string $language = ''): array {
+    public static function synthesise(
+        string $text,
+        string $voice = '',
+        string $language = '',
+        int $timeout = self::TIMEOUT
+    ): array {
         if (!self::can_speak()) {
             throw new \moodle_exception('error:speechnotconfigured', 'vrroomcharacter_ai');
         }
@@ -200,6 +208,7 @@ class server {
             'headers' => self::headers() + ['Content-Type' => 'application/json'],
             'body' => json_encode(['model' => self::config('ttsmodel'), 'input' => $text]
                 + ($voice !== '' ? ['voice' => $voice] : []) + ['response_format' => $format]),
+            'timeout' => $timeout,
         ]);
         $response = $ask($format);
         if ($response->getStatusCode() === 400 && $format !== 'wav') {

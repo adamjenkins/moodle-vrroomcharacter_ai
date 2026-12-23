@@ -31,7 +31,9 @@ class store {
     /** Megabytes the file area may take, by default. */
     const SPACE = 300;
     /** Seconds to wait for another student's request that makes the same sound. */
-    const WAIT = 20;
+    const WAIT = 5;
+    /** Seconds after a page asked for a sound that was not there in which nothing is made in advance. */
+    const FIRST = 30;
 
     /**
      * The name of a sound: what it is made of.
@@ -55,26 +57,42 @@ class store {
      * @param string $text
      * @param string $voice As key()
      * @param float $lift As key()
+     * @param bool $ahead Made in advance: no student waits for it
      * @return array {mimetype: string, audio: string (binary)}
-     * @throws \moodle_exception as server::synthesise()
+     * @throws \moodle_exception as server::synthesise(), or when another request still makes it
      */
-    public static function speak(string $text, string $voice, float $lift = 1.0): array {
+    public static function speak(string $text, string $voice, float $lift = 1.0, bool $ahead = false): array {
         $key = self::key($text, $voice, $lift);
         if ($kept = self::kept($key)) {
             return $kept;
         }
+        if (!$ahead) {
+            \cache::make('vrroomcharacter_ai', 'rate')->set('voiceasked', time());
+        }
         // A class opens the same talk at once: one of them has it made.
         $lock = \core\lock\lock_config::get_lock_factory('vrroomcharacter_ai')->get_lock($key, self::WAIT);
+        if (!$lock) {
+            throw new \moodle_exception('error:speechfailed', 'vrroomcharacter_ai');
+        }
         try {
             if ($kept = self::kept($key)) {
                 return $kept;
             }
-            $made = wav::pack(server::aged(server::synthesise($text, $voice), $lift));
+            $made = wav::pack(server::aged(server::synthesise($text, $voice, '', $ahead ? server::TIMEOUT : server::NOW), $lift));
             self::keep($key, $made);
             return $made;
         } finally {
-            $lock?->release();
+            $lock->release();
         }
+    }
+
+    /**
+     * Whether a page has just asked for a sound that was not there.
+     *
+     * @return bool
+     */
+    public static function somebody_waits(): bool {
+        return (int)\cache::make('vrroomcharacter_ai', 'rate')->get('voiceasked') > time() - self::FIRST;
     }
 
     /**

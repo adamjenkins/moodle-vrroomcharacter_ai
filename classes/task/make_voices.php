@@ -24,7 +24,7 @@ use vrroomcharacter_ai\local\speech\store;
 /**
  * Has what the characters of one activity say made in advance, so that no student waits for the speech server. After the room or
  * its story was saved, or when a teacher asks; only what is not there yet. It gives way to people who talk with an AI character:
- * the speech server often is the AI's too, and does one thing at a time.
+ * the speech server often is the AI's too, and does one thing at a time; and to a page that waits for a line.
  *
  * @package    vrroomcharacter_ai
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -34,7 +34,7 @@ class make_voices extends \core\task\adhoc_task {
     /** Seconds since the last word said to an AI character in which it holds back. */
     const TALK = 120;
     /** Seconds until it tries again. */
-    const LATER = 300;
+    const LATER = 60;
     /** Seconds one run takes at most; the rest is for the next. */
     const LONGEST = 600;
 
@@ -67,6 +67,12 @@ class make_voices extends \core\task\adhoc_task {
     }
 
     #[\Override]
+    protected function get_default_concurrency_limit(): int {
+        // The speech server does one thing at a time.
+        return 1;
+    }
+
+    #[\Override]
     public function execute() {
         $vrroomid = (int)$this->get_custom_data()->vrroomid;
         $cm = get_coursemodule_from_instance('vrroom', $vrroomid);
@@ -82,7 +88,7 @@ class make_voices extends \core\task\adhoc_task {
                 mtrace("  no space for more: $made made, " . (count($missing) - $made) . ' are made when they are said');
                 return;
             }
-            if (time() >= $until || self::somebody_talks()) {
+            if (time() >= $until || self::somebody_talks() || store::somebody_waits()) {
                 // Not by checking for the same task: that would find this one.
                 $rest = self::for_activity($vrroomid);
                 $rest->set_next_run_time(time() + self::LATER);
@@ -90,7 +96,7 @@ class make_voices extends \core\task\adhoc_task {
                 mtrace("  $made made, the others later");
                 return;
             }
-            store::speak($sound['text'], $sound['voice'], $sound['lift']);
+            store::speak($sound['text'], $sound['voice'], $sound['lift'], true);
             $made++;
         }
         mtrace("  $made made, " . (count($sounds) - $made) . ' were there');

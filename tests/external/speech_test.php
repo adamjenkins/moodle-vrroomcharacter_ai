@@ -257,6 +257,65 @@ final class speech_test extends \advanced_testcase {
     }
 
     /**
+     * Bug (2026-12-23): while the speech server was busy, a request for a voice held the student's session, and everything else
+     * the page asked waited behind it for minutes. The session is given back before the speech server is asked.
+     *
+     * @return void
+     */
+    public function test_the_session_is_free_while_waiting(): void {
+        $fx = $this->setup_room([self::ai_character()]);
+        $this->fake_ai([self::reply(0)]);
+        $order = [];
+        $answer = function (string $type, string $body) use (&$order): \Closure {
+            return function () use (&$order, $type, $body) {
+                $order[] = 'asked';
+                return new Response(200, ['Content-Type' => $type], $body);
+            };
+        };
+        $words = $answer('application/json', '{"text":"Hi"}');
+        $this->mock_server([$answer('audio/wav', 'ONE'), $answer('audio/wav', 'TWO'), $words]);
+        set_config('readscript', 1, 'vrroomcharacter_ai');
+        $this->setUser($fx->student);
+        $attempt = (int)$this->attempt($fx)->id;
+        $conv = start::execute((int)$fx->cm->id, $attempt, 'c-officer')['conversationid'];
+        // The session's own store, which is told when it is let go.
+        $session = new class ($order) extends \core\session\handler {
+            /** @var array What happened, in order. */
+            private $order;
+            /**
+             * Remembers where to write.
+             *
+             * @param array $order
+             */
+            public function __construct(array &$order) {
+                $this->order = &$order;
+            }
+            #[\Override]
+            public function init() {
+            }
+            #[\Override]
+            public function session_exists($sid) {
+                return true;
+            }
+            #[\Override]
+            public function abort() {
+                $this->order[] = 'free';
+            }
+        };
+        $handler = new \ReflectionProperty(\core\session\manager::class, 'handler');
+        $before = $handler->isInitialized() ? $handler->getValue() : null;
+        $handler->setValue(null, $session);
+        try {
+            read::execute((int)$fx->cm->id, $attempt, 'c-officer', 'hello');
+            speak::execute($conv, 0);
+            transcribe::execute($conv, 'audio/webm', base64_encode('WEBM'));
+        } finally {
+            $handler->setValue(null, $before);
+        }
+        $this->assertSame(['free', 'asked', 'free', 'asked', 'free', 'asked'], $order);
+    }
+
+    /**
      * A boy speaks with the server's voice set higher: the same samples, more of them a second; the kept sound is his, and an
      * adult's with the same words another. What is no WAV stays as it is.
      *

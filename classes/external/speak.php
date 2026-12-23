@@ -77,9 +77,16 @@ class speak extends external_api {
             throw new \invalid_parameter_exception('chunk');
         }
         rate_limiter::check('speak', (int)$USER->id);
+        // The speech server may be busy: nothing else this student's page asks waits for it.
+        \core\session\manager::write_close();
         $lift = server::lift_of($card);
         $audio = server::aged(
-            server::synthesise($chunks[$chunk]['text'], server::voice_of($card), conversation_manager::language($card)[0]),
+            server::synthesise(
+                $chunks[$chunk]['text'],
+                server::voice_of($card),
+                conversation_manager::language($card)[0],
+                server::NOW
+            ),
             $lift
         );
         return [

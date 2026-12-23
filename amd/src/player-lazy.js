@@ -34,6 +34,10 @@ const FAST = 260;
 const FASTEST = 1.5;
 /** @var {number} Milliseconds of silence where a noise hid a word. */
 const PAUSE = 450;
+/** @var {number} Milliseconds to wait for a voice; then the line stays silent. */
+export const WAIT = 6000;
+/** @var {number} Most voices asked for at once: a speech server that is busy gets no queue from one page. */
+const MOST = 2;
 /** @var {number} Milliseconds to wait for a sound's length. */
 const LENGTH_WAIT = 2000;
 
@@ -101,6 +105,36 @@ const playPart = async(part, state, pace, manner) => {
     });
 };
 
+let asked = 0;
+
+/**
+ * Asks for a part, for WAIT at most. One given up counts until the server has answered it: it is still at work on it.
+ *
+ * @param {Function} fetchPart As playLine()
+ * @param {number} chunk
+ * @returns {Promise<Object>} Rejects when too many are asked for already, or it takes too long
+ */
+const ask = (fetchPart, chunk) => new Promise((resolve, reject) => {
+    if (asked >= MOST) {
+        reject(new Error('The speech server is busy'));
+        return;
+    }
+    asked++;
+    const timer = setTimeout(() => reject(new Error('The voice takes too long')), WAIT);
+    const over = () => {
+        asked--;
+        clearTimeout(timer);
+    };
+    fetchPart(chunk).then((part) => {
+        over();
+        resolve(part);
+        return part;
+    }).catch((error) => {
+        over();
+        reject(error);
+    });
+});
+
 /**
  * Plays every part of a line, each fetched as the one before it ends.
  *
@@ -113,7 +147,7 @@ const playPart = async(part, state, pace, manner) => {
 export const playLine = async(fetchPart, state, pace, manner = '') => {
     let count = 1;
     for (let chunk = 0; chunk < count && !state.cancelled; chunk++) {
-        const part = await fetchPart(chunk);
+        const part = await ask(fetchPart, chunk);
         count = part.count;
         if (state.cancelled) {
             return;

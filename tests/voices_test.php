@@ -171,22 +171,31 @@ final class voices_test extends \advanced_testcase {
             'userid' => $fx->student->id, 'characterid' => 'c-cook', 'timecreated' => time(), 'timemodified' => time()]);
         make_voices::queue((int)$fx->vrroom->id);
         $task = \core\task\manager::get_next_adhoc_task(time());
-        $this->expectOutputRegex('/the others later.*no space for more/s');
+        $this->expectOutputRegex('/the others later.*the others later.*no space for more/s');
         $task->execute();
         \core\task\manager::adhoc_task_complete($task);
         $this->assertSame([], $this->requests);
         $waiting = array_values(\core\task\manager::get_adhoc_tasks(make_voices::class));
         $this->assertCount(1, $waiting);
-        $this->assertGreaterThan(time() + 200, $waiting[0]->get_next_run_time());
+        $this->assertGreaterThan(time() + 30, $waiting[0]->get_next_run_time());
 
         $DB->set_field(conversation_manager::CONVS, 'timemodified', time() - 600, ['id' => $conv]);
+        // So it does while somebody's page waits for a voice; and only one such task runs at a time.
+        store::speak('Come here!', 'male-french');
+        $this->assertCount(1, $this->requests);
+        $waiting[0]->execute();
+        $this->assertCount(1, $this->requests);
+        $this->assertSame(1, $waiting[0]->get_concurrency_limit());
+        \cache::make('vrroomcharacter_ai', 'rate')->purge();
+        $this->requests = [];
         set_config('speechspace', 0, 'vrroomcharacter_ai');
+        $size = store::size();
         $waiting[0]->execute();
         $this->assertSame([], $this->requests);
         $first = store::speak('Come in!', 'male-french', 0.94);
         $this->assertEquals($first, store::speak('Come in!', 'male-french', 0.94));
         $this->assertCount(1, $this->requests);
-        $this->assertSame(0, store::size());
+        $this->assertSame($size, store::size());
         // Switched off, nothing is queued.
         set_config('readscript', 0, 'vrroomcharacter_ai');
         $before = count(\core\task\manager::get_adhoc_tasks(make_voices::class));

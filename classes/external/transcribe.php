@@ -80,6 +80,8 @@ class transcribe extends external_api {
         }
         rate_limiter::check('transcribe', (int)$USER->id);
         [$lang] = conversation_manager::language($card);
+        // The speech server may be busy: nothing else this student's page asks waits for it.
+        \core\session\manager::write_close();
         return ['text' => server::transcribe($bytes, $mimetype, $lang)];
     }
 
