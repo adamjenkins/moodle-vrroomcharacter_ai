@@ -125,6 +125,10 @@ class story {
             };
             $lines[] = '- When the student asks what to do, is stuck or talks of other things, say this in your own words:'
                 . ' to whom or where to go, and why.';
+            // It made up what to talk about there ("ask him about the stone", gemma3:12b, 2026-12-23).
+            $lines[] = '- Of that task you know only what stands here and in your role. Never make up a detail, a thing or a'
+                . ' question for it.'
+                . ($next['name'] === '' || $next['self'] ? '' : ' Asked for more, you say: ask ' . $next['name'] . '.');
         } else if (!$story['guide'] && $story['guides']) {
             $lines[] = 'WHEN THE STUDENT ASKS WHAT TO DO NEXT: you do not know it. Send them to '
                 . implode(' or ', $story['guides']) . ', who does.';
