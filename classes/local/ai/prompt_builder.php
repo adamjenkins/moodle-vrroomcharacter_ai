@@ -83,15 +83,14 @@ class prompt_builder {
         $parts[] = '--- YOUR RESPONSE ---';
         $latest = $turns ? (string)end($turns)->text : '';
         // While the goal waits for something else in the story, no reply can be the last.
-        $last = empty($story['waits']) ? $this->last_step($card, $conv, $turns) : '';
+        $last = empty($story['waits']) ? $this->last_step($card, $conv) : '';
         $next = understanding::asks_next($latest) ? story::answer($story) : '';
         $parts[] = $next !== '' ? $next : $this->this_turn($signs, $strategy, $latest, $last !== '');
         $parts[] = $last;
         $parts[] = $this->format(
             $name,
             (bool)$places,
-            $signs && !understanding::is_sure($signs),
-            $last !== ''
+            $signs && !understanding::is_sure($signs)
         );
         return implode("\n\n", array_filter($parts, fn($p) => $p !== ''));
     }
@@ -371,35 +370,17 @@ class prompt_builder {
      *
      * @param array $card
      * @param \stdClass $conv
-     * @param array $turns The conversation; its first line tells which talk this is, when the goal describes several
      * @return string '' while more than one step is missing
      */
-    private function last_step(array $card, \stdClass $conv, array $turns = []): string {
+    private function last_step(array $card, \stdClass $conv): string {
         if (max(1, (int)$card['steps']) - max(0, (int)$conv->progress) > 1) {
             return '';
         }
         return 'THE LAST STEP: if "progress" is 1 now, the student has reached the goal and the talk is over with this reply;'
             . ' they cannot answer any more. The goal was: "' . self::neutralise(strip_tags((string)$card['goal']), '') . '"'
-            . self::which_talk($turns)
             // Quoted here: with only "what the goal says", gemma3:12b ended talks without the one line they were for (2026-12-23).
             . ' Whatever that has you say, tell, agree to or ask for, and you have not said yet in plain words, say it in this'
             . ' reply, as your role would. Then the talk ends: ask nothing else and do not say that a goal was reached.';
-    }
-
-    /**
-     * Which talk this is. A character met twice has one goal for both talks, and gemma3:12b ended 6 of 20 such talks with the
-     * line of the other one (2026-12-23): the line it opened with tells them apart.
-     *
-     * @param array $turns
-     * @return string '' when the student spoke first
-     */
-    private static function which_talk(array $turns): string {
-        $first = reset($turns);
-        if (!$first || $first->speaker !== 'character') {
-            return '';
-        }
-        return ' If the goal describes several talks, only one of them is this one: the talk you opened with "'
-            . self::neutralise((string)$first->text, '') . '". Leave out what belongs to another talk.';
     }
 
     /**
@@ -408,12 +389,9 @@ class prompt_builder {
      * @param string $name
      * @param bool $hasplaces Whether the prompt lists places
      * @param bool $judgefit Whether the model first decides if the latest turn fits (this_turn())
-     * @param bool $last Whether this reply may reach the goal. Then it judges first and copies what the goal has it say: told only
-     *     in words to say it, gemma3:12b left it out of 4 last replies in 10 (65 test talks, 2026-12-23)
      * @return string
      */
-    private function format(string $name, bool $hasplaces, bool $judgefit, bool $last): string {
-        $judged = ['  "progress": <1|0|-1>,', '  "attempt": <true|false>'];
+    private function format(string $name, bool $hasplaces, bool $judgefit): string {
         return implode("\n", array_filter([
             'Respond with ONLY a valid JSON object: no markdown, no code fences, just raw JSON.',
             '{',
@@ -426,21 +404,14 @@ class prompt_builder {
                     . ' is; \'unknown\' when neither does (a toilet with no line of its own and not in your role: unknown);'
                     . ' empty when wayto is empty>",'
                 : '',
-            $last ? $judged[0] . "\n" . $judged[1] . ',' : '',
-            $last
-                ? '  "closing": "<when progress is 1: the words the goal has you say, or what it has you agree to or ask for,'
-                    . ' copied from the goal; of several talks, those of this talk. Empty when progress is not 1>",'
-                : '',
-            $last
-                ? "  \"reply\": \"<what $name says, first person, one to three sentences; when closing is not empty, a short answer"
-                    . ' to the student and then the closing words>",'
-                : "  \"reply\": \"<what $name says, first person, one to three sentences>\",",
+            "  \"reply\": \"<what $name says, first person, one to three sentences>\",",
             $hasplaces
                 ? '  "point": "<the code (p1, p2...) of the place in \'found\'; empty for role, unknown or not asked>",'
                 : '',
             '  "mood": "<one of: ' . implode(', ', self::MOODS) . '>",',
-            '  "gesture": "<one of: ' . implode(', ', self::GESTURES) . ', or empty>"' . ($last ? '' : ','),
-            $last ? '' : implode("\n", $judged),
+            '  "gesture": "<one of: ' . implode(', ', self::GESTURES) . ', or empty>",',
+            '  "progress": <1|0|-1>,',
+            '  "attempt": <true|false>',
             '}',
         ]));
     }

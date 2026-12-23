@@ -163,19 +163,6 @@ final class card_and_prompt_test extends \advanced_testcase {
         // It quotes the goal: what the talk was for has to be said in it.
         $this->assertStringContainsString($card['goal'], substr($last, strpos($last, 'THE LAST STEP: if')));
 
-        // A character met twice has one goal for both talks: the last step says how this one opened.
-        $this->assertStringNotContainsString('the talk you opened with', $last);
-        $met = array_merge([(object)['speaker' => 'character', 'text' => 'You again?']], $turns);
-        $met = (new prompt_builder())->build($card, $met, $conv, 'English');
-        $this->assertStringContainsString('the talk you opened with "You again?"', $met);
-
-        // And there the model judges first, then copies what the goal has it say, then speaks.
-        $this->assertMatchesRegularExpression('/"progress": <.*"closing": "<.*"reply": "</s', $last);
-        $conv->progress = 0;
-        $this->assertStringNotContainsString('"closing"', $prompt([]));
-        $this->assertMatchesRegularExpression('/"reply": "<.*"progress": <.*"attempt": <true\|false>\s*}/s', $prompt([]));
-        $conv->progress = 1;
-
         // Nor does the last reply check: nobody could answer it.
         $this->assertStringContainsString('the student did not understand', $prompt(['dontknow']));
         $this->assertStringNotContainsString('ask in one short question', $prompt(['dontknow']));
