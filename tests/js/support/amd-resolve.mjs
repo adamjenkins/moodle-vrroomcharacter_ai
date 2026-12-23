@@ -49,8 +49,9 @@ export const resolve = async(specifier, context, next) => {
         return {url: 'data:text/javascript,' + encodeURIComponent(stub(specifier)), shortCircuit: true};
     }
     if (specifier.startsWith('vrroomcharacter_ai/')) {
-        return {url: new URL('amd/src/' + specifier.slice('vrroomcharacter_ai/'.length) + '.js', ROOT).href,
-            shortCircuit: true};
+        // A module asked for with "?name" is a copy of its own, and so are the plugin's modules it uses: another student's page.
+        return {url: new URL('amd/src/' + specifier.slice('vrroomcharacter_ai/'.length) + '.js', ROOT).href
+            + new URL(context.parentURL || ROOT).search, shortCircuit: true};
     }
     return next(specifier, context);
 };

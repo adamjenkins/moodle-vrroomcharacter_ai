@@ -58,6 +58,7 @@ $string['error:noconversation'] = 'That conversation was not found.';
 $string['error:notaicharacter'] = 'That character is not an AI character in this room.';
 $string['error:policy'] = 'You need to accept the AI policy first.';
 $string['error:ratelimit'] = 'Too many requests in a short time. Wait a moment and try again.';
+$string['error:speechbusy'] = 'The speech service is busy; others are first.';
 $string['error:speechfailed'] = 'The speech service did not work.';
 $string['error:speechnotconfigured'] = 'No speech server is set up.';
 $string['error:turnlimit'] = 'This conversation is long enough. Close it and start again to go on.';

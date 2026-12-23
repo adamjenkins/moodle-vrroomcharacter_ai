@@ -1,0 +1,199 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Several students talk at the same moment, and there is one speech server: the voices come late. A stand-in for the server does
+ * one thing after the other, as measured on 23 December 2026: the AI's answer 4 s, a sentence as sound 1.2 s. The clock is the
+ * test's own.
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createSource} from 'vrroomcharacter_ai/source-lazy';
+
+globalThis.window ??= globalThis;
+
+/** Milliseconds of an answer, of a sentence made into sound, and of one heard. */
+const ANSWER = 4000;
+const SOUND = 1200;
+const HEARD = 3000;
+/** Voices the site asks the speech server for at once (turnstile::AT_ONCE). */
+const AT_ONCE = 4;
+
+/**
+ * Lets the clock run in steps, and everything that waits for it.
+ *
+ * @param {Object} t The test's context
+ * @param {number} ms
+ */
+const run = async(t, ms) => {
+    for (let gone = 0; gone < ms; gone += 100) {
+        t.mock.timers.tick(100);
+        for (let k = 0; k < 6; k++) {
+            await new Promise((resolve) => setImmediate(resolve));
+        }
+    }
+};
+
+/** @returns {Object} One worker: work(ms) → Promise, when it has been done after all that came before */
+const oneWorker = () => {
+    let last = Promise.resolve();
+    return {work(ms) {
+        last = last.then(() => new Promise((resolve) => setTimeout(resolve, ms)));
+        return last;
+    }};
+};
+
+/** Each sound the page plays: [when, its words]. */
+const listen = () => {
+    const played = [];
+    globalThis.Audio = class {
+        constructor(src) {
+            this.words = Buffer.from(src.split(',')[1], 'base64').toString();
+            this.duration = HEARD / 1000;
+        }
+        play() {
+            played.push([Date.now(), this.words]);
+            this.timer = setTimeout(() => this.onended?.(), HEARD);
+            return Promise.resolve();
+        }
+        pause() {
+            clearTimeout(this.timer);
+            this.onpause?.();
+        }
+    };
+    return played;
+};
+
+/**
+ * One student's page.
+ *
+ * @param {string} name
+ * @param {Object} server {say(name) → Promise, speak(name, line, chunk) → Promise}
+ * @returns {Promise<Object>} {source, calls}
+ */
+const page = async(name, server) => {
+    // A page of its own counts its own requests.
+    const {createSource: create} = name ? await import(`../../amd/src/source-lazy.js?${name}`) : {createSource};
+    const calls = [];
+    let line = 0;
+    const answer = {
+        'vrroomcharacter_ai_start': async() => ({conversationid: name, turn: {text: 'Hello.', done: '', listen: true}}),
+        'vrroomcharacter_ai_say': async() => {
+            await server.say(name);
+            line++;
+            return {text: `${name} ${line}`, done: '', listen: true};
+        },
+        'vrroomcharacter_ai_speak': (args) => server.speak(name, line, args.chunk),
+    };
+    globalThis.amdStubs ??= {'core/ajax': {default: {call: ([{methodname, args}]) =>
+        [globalThis.pages[args.conversationid ?? args.characterid](methodname, args)]}}};
+    globalThis.pages = {...globalThis.pages, [name]: (methodname, args) => {
+        calls.push([methodname.slice('vrroomcharacter_ai_'.length), args]);
+        return answer[methodname](args);
+    }};
+    const source = create({policy: true, speech: {speak: 'server', pace: 0}}, {cmid: 1, attemptid: 1, characterid: name});
+    await source.start();
+    return {source, calls};
+};
+const part = (words, count = 1) => ({text: words, count, mimetype: 'audio/wav', audio: Buffer.from(words).toString('base64')});
+
+test('a voice that comes after nine seconds is heard while its line stands', async(t) => {
+    t.mock.timers.enable({apis: ['setTimeout', 'setInterval', 'Date']});
+    const played = listen();
+    const {source} = await page('late', {speak: async() => {
+        await new Promise((resolve) => setTimeout(resolve, 9000));
+        return part('late 0');
+    }});
+    source.speak({text: 'Hello.'}).catch(() => undefined);
+    await run(t, 14000);
+    assert.deepEqual(played.map(([, words]) => words), ['late 0']);
+});
+
+test('a line answered before its voice came is not one cut off, and its voice is not heard over the next', async(t) => {
+    t.mock.timers.enable({apis: ['setTimeout', 'setInterval', 'Date']});
+    const played = listen();
+    const {source, calls} = await page('quick', {say: async() => undefined, speak: async(name, line) => {
+        await new Promise((resolve) => setTimeout(resolve, line ? 500 : 3000));
+        return part(`line ${line}`);
+    }});
+    source.speak({text: 'Hello.'}).catch(() => undefined);
+    await run(t, 1000);
+    const turn = await source.say('Hi!');
+    assert.equal(calls.find(([what]) => what === 'say')[1].interrupted, -1);
+    source.speak(turn).catch(() => undefined);
+    await run(t, 6000);
+    assert.deepEqual(played.map(([, words]) => words), ['line 1']);
+    // Cut off while it is heard, it is.
+    source.speak(turn).catch(() => undefined);
+    await run(t, 1500);
+    await source.say('Wait!');
+    assert.equal(calls.filter(([what]) => what === 'say')[1][1].interrupted, 0);
+});
+
+for (const [students, least] of [[1, 1], [2, 1], [5, 0.9]]) {
+    test(`${students} at once: the voices are heard`, async(t) => {
+        t.mock.timers.enable({apis: ['setTimeout', 'setInterval', 'Date']});
+        const played = listen();
+        const worker = oneWorker();
+        let waiting = 0;
+        let most = 0;
+        const shown = [];
+        const server = {
+            say: () => worker.work(ANSWER),
+            speak: async(name, line, chunk) => {
+                if (waiting >= AT_ONCE) {
+                    throw Object.assign(new Error('busy'), {errorcode: 'error:speechbusy'});
+                }
+                waiting++;
+                most = Math.max(most, waiting);
+                await worker.work(SOUND);
+                waiting--;
+                return part(`${name} ${line} ${chunk}`, 2);
+            },
+        };
+        const talk = async(k) => {
+            const {source} = await page(`s${students}${k}`, server);
+            await new Promise((resolve) => setTimeout(resolve, 700 * k));
+            for (let round = 0; round < 4; round++) {
+                const turn = await source.say('A line.');
+                shown.push([Date.now(), turn.text]);
+                let over = false;
+                source.speak(turn).catch(() => undefined).then(() => {
+                    over = true;
+                    return undefined;
+                }).catch(() => undefined);
+                // They read it and think of an answer; a voice that has begun by then is heard to its end.
+                await new Promise((resolve) => setTimeout(resolve, 15000));
+                while (!over && played.some(([, words]) => words === `${turn.text} 0`)) {
+                    await new Promise((resolve) => setTimeout(resolve, 300));
+                }
+            }
+        };
+        const talks = [...Array(students).keys()].map(talk);
+        await run(t, 200000);
+        await Promise.all(talks);
+        const waits = shown.map(([at, line]) => played.filter(([, words]) => words === `${line} 0`).map(([when]) => when - at)[0]);
+        const heard = waits.filter((wait) => wait !== undefined);
+        const whole = shown.filter(([, line]) => played.some(([, words]) => words === `${line} 1`)).length;
+        const middle = [...heard].sort((a, b) => a - b)[Math.floor(heard.length / 2)];
+        t.diagnostic(`${students}: ${heard.length} of ${shown.length} lines heard, ${whole} to the end, middle wait ${middle} ms, `
+            + `longest ${Math.max(...heard)} ms, at most ${most} at the server`);
+        assert.ok(heard.length >= least * shown.length, `${heard.length} of ${shown.length} lines heard`);
+    });
+}

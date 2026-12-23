@@ -24,6 +24,7 @@ use vrroomcharacter_ai\local\conversation_manager;
 use vrroomcharacter_ai\local\rate_limiter;
 use vrroomcharacter_ai\local\speech\chunker;
 use vrroomcharacter_ai\local\speech\server;
+use vrroomcharacter_ai\local\speech\turnstile;
 
 /**
  * Web service: speak one part of an AI character's latest line with the site's speech server (adapted from
@@ -81,12 +82,12 @@ class speak extends external_api {
         \core\session\manager::write_close();
         $lift = server::lift_of($card);
         $audio = server::aged(
-            server::synthesise(
+            turnstile::pass(fn() => server::synthesise(
                 $chunks[$chunk]['text'],
                 server::voice_of($card),
                 conversation_manager::language($card)[0],
                 server::NOW
-            ),
+            )),
             $lift
         );
         return [

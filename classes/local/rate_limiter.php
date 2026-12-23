@@ -82,4 +82,19 @@ class rate_limiter {
         $stamps[] = $now;
         $cache->set($key, $stamps);
     }
+
+    /**
+     * Takes back the last call recorded: it was not served.
+     *
+     * @param string $service A key of SERVICES
+     * @param int $userid
+     */
+    public static function give_back(string $service, int $userid): void {
+        $cache = \cache::make('vrroomcharacter_ai', 'rate');
+        $stamps = $cache->get($service . '_' . $userid);
+        if (is_array($stamps) && $stamps) {
+            array_pop($stamps);
+            $cache->set($service . '_' . $userid, $stamps);
+        }
+    }
 }

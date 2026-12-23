@@ -22,6 +22,7 @@ use mod_vrroom\local\instance_manager;
 use vrroomcharacter_ai\local\character_settings;
 use vrroomcharacter_ai\local\speech\server;
 use vrroomcharacter_ai\local\speech\store;
+use vrroomcharacter_ai\local\speech\turnstile;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
@@ -313,6 +314,58 @@ final class speech_test extends \advanced_testcase {
             $handler->setValue(null, $before);
         }
         $this->assertSame(['free', 'asked', 'free', 'asked', 'free', 'asked'], $order);
+    }
+
+    /**
+     * No more than a few voices of the whole site wait at the speech server: who comes then is told so at once, without it
+     * costing them one of their calls, and served when there is room. A line another page has just asked for is not made twice.
+     *
+     * @return void
+     */
+    public function test_busy_is_told_at_once(): void {
+        global $CFG;
+        $fx = $this->setup_room([self::ai_character()]);
+        $this->fake_ai([self::reply(0)]);
+        // Locks that hold within one connection, too.
+        $CFG->lock_factory = \core\lock\db_record_lock_factory::class;
+        set_config('ratespeech', 1, 'vrroomcharacter_ai');
+        set_config('readscript', 1, 'vrroomcharacter_ai');
+        $this->mock_server(array_fill(0, 2, new Response(200, ['Content-Type' => 'audio/wav'], 'SOUND')));
+        $this->setUser($fx->student);
+        $attempt = (int)$this->attempt($fx)->id;
+        $conv = start::execute((int)$fx->cm->id, $attempt, 'c-officer')['conversationid'];
+        $factory = \core\lock\lock_config::get_lock_factory('vrroomcharacter_ai_voice');
+        $others = array_map(fn($i) => $factory->get_lock('voice' . $i, 0), range(0, turnstile::AT_ONCE - 1));
+        $asks = [
+            fn() => speak::execute($conv, 0),
+            fn() => read::execute((int)$fx->cm->id, $attempt, 'c-officer', 'hello'),
+        ];
+        foreach ([...$asks, ...$asks] as $ask) {
+            try {
+                $ask();
+                $this->fail('It should have been told that the server is busy');
+            } catch (\moodle_exception $e) {
+                $this->assertSame('error:speechbusy', $e->errorcode);
+            }
+        }
+        $this->assertSame([], $this->requests);
+        $others[2]->release();
+        $this->assertSame('SOUND', base64_decode(speak::execute($conv, 0)['audio']));
+        $this->assertCount(1, $this->requests);
+        array_map(fn($i) => $others[$i]->release(), [0, 1, 3]);
+
+        // The same line, made for somebody else at this moment.
+        \cache::make('vrroomcharacter_ai', 'rate')->purge();
+        $making = \core\lock\lock_config::get_lock_factory('vrroomcharacter_ai')
+            ->get_lock(store::key('Come in!', 'male-french', 1.0), 0);
+        try {
+            store::speak('Come in!', 'male-french');
+            $this->fail('It should have been told that it is being made');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:speechbusy', $e->errorcode);
+        }
+        $making->release();
+        $this->assertSame('SOUND', store::speak('Come in!', 'male-french')['audio']);
     }
 
     /**

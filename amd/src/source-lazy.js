@@ -324,12 +324,13 @@ export const createSource = (config, context) => {
     };
 
     /**
-     * How many characters of the last line had been spoken when the student cut in; -1 when it was not being spoken.
+     * How many characters of the last line had been spoken when the student cut in; -1 when it was not being spoken, or when
+     * its voice had not come yet: a student who has read it and answers interrupts nobody.
      *
      * @returns {number}
      */
     const interruptedAt = () => {
-        if (!speaking || speaking.finished) {
+        if (!speaking || speaking.finished || !speaking.sounding) {
             return -1;
         }
         return speaking.heard;
@@ -429,6 +430,9 @@ export const createSource = (config, context) => {
             utterance.rate = rateFor('', 0, pace, state.manner);
             utterance.onboundary = (e) => {
                 state.heard = e.charIndex;
+            };
+            utterance.onstart = () => {
+                state.sounding = true;
             };
             utterance.onend = resolve;
             utterance.onerror = resolve;

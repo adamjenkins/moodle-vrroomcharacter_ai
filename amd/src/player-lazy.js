@@ -34,10 +34,18 @@ const FAST = 260;
 const FASTEST = 1.5;
 /** @var {number} Milliseconds of silence where a noise hid a word. */
 const PAUSE = 450;
-/** @var {number} Milliseconds to wait for a voice; then the line stays silent. */
+/** @var {number} Milliseconds to wait for the voice of something called out in passing; then its moment is gone. */
 export const WAIT = 6000;
+/** @var {number} Milliseconds to wait for the voice of a line that stands on the screen: heard late is better than not at all. */
+export const PATIENCE = 20000;
+/** @var {number} Milliseconds after which a speech server that was busy is asked again; up to half as much is added by chance. */
+const AGAIN = 1200;
 /** @var {number} Most voices asked for at once: a speech server that is busy gets no queue from one page. */
 const MOST = 2;
+/** @var {string[]} Errors that say: not now, others are before you. */
+const BUSY = ['error:speechbusy'];
+/** @var {number} Milliseconds between two looks at whether the line still stands. */
+const LOOK = 100;
 /** @var {number} Milliseconds to wait for a sound's length. */
 const LENGTH_WAIT = 2000;
 
@@ -71,7 +79,7 @@ export const rateFor = (text, seconds, pace, manner = '', lift = 1) => {
  * Plays one part to its end, or until state.cancelled.
  *
  * @param {Object} part {text, pause (a silence comes before it), lift (rateFor()), mimetype, audio (base64)}
- * @param {Object} state {cancelled, volume (0..1, optional)}; gets `audio`, the element, to pause it by
+ * @param {Object} state {cancelled, volume (0..1, optional)}; gets `audio`, the element, to pause it by, and `sounding`
  * @param {number} pace As rateFor()
  * @param {string} [manner] As rateFor()
  * @returns {Promise<void>} Rejects when it cannot be played
@@ -102,56 +110,89 @@ const playPart = async(part, state, pace, manner) => {
         audio.onpause = resolve;
         audio.onerror = () => reject(new Error('Audio failed'));
         audio.play().catch(reject);
+        state.sounding = true;
     });
 };
 
 let asked = 0;
 
 /**
- * Asks for a part, for WAIT at most. One given up counts until the server has answered it: it is still at work on it.
+ * Asks for a part until it is there: a busy server again and again, as long as the line stands and it is not too late.
+ *
+ * A request given up counts until the server has answered it: it is still at work on it.
  *
  * @param {Function} fetchPart As playLine()
  * @param {number} chunk
- * @returns {Promise<Object>} Rejects when too many are asked for already, or it takes too long
+ * @param {Object} want {state: as playLine(), wait: milliseconds it may take, since: from when on; not set: nobody waits yet}
+ * @returns {Promise<Object|null>} null when the line was stopped meanwhile; rejects when it takes too long or cannot be had
  */
-const ask = (fetchPart, chunk) => new Promise((resolve, reject) => {
-    if (asked >= MOST) {
-        reject(new Error('The speech server is busy'));
-        return;
-    }
-    asked++;
-    const timer = setTimeout(() => reject(new Error('The voice takes too long')), WAIT);
-    const over = () => {
-        asked--;
+const ask = (fetchPart, chunk, want) => new Promise((resolve, reject) => {
+    let timer = null;
+    let next = 0;
+    let looking = null;
+    const over = (settle, value) => {
+        clearInterval(looking);
         clearTimeout(timer);
+        settle(value);
     };
-    fetchPart(chunk).then((part) => {
-        over();
-        resolve(part);
-        return part;
-    }).catch((error) => {
-        over();
-        reject(error);
-    });
+    const go = () => {
+        if (asked >= MOST) {
+            next = Date.now() + AGAIN;
+            return;
+        }
+        next = Infinity;
+        asked++;
+        fetchPart(chunk).then((part) => {
+            asked--;
+            over(resolve, part);
+            return part;
+        }).catch((error) => {
+            asked--;
+            if (error && BUSY.includes(error.errorcode)) {
+                next = Date.now() + AGAIN * (1 + Math.random() / 2);
+            } else {
+                over(reject, error);
+            }
+        });
+    };
+    looking = setInterval(() => {
+        if (want.state.cancelled) {
+            over(resolve, null);
+        } else if (want.since !== undefined && Date.now() - want.since >= want.wait) {
+            over(reject, new Error('The voice takes too long'));
+        } else if (Date.now() >= next) {
+            go();
+        }
+    }, LOOK);
+    go();
 });
 
 /**
- * Plays every part of a line, each fetched as the one before it ends.
+ * Plays every part of a line. The next one is asked for while one is heard, so that no gap comes between them.
  *
  * @param {Function} fetchPart (number) => Promise of {text, count, mimetype, audio}
- * @param {Object} state {cancelled, heard}: heard counts the characters played
+ * @param {Object} state {cancelled, heard}: heard counts the characters played; gets `sounding` when the first sound begins
  * @param {number} pace As rateFor()
  * @param {string} [manner] As rateFor()
+ * @param {number} [wait] Milliseconds to wait for a part: PATIENCE while the line stands, WAIT for what is said in passing
  * @returns {Promise<void>}
  */
-export const playLine = async(fetchPart, state, pace, manner = '') => {
-    let count = 1;
-    for (let chunk = 0; chunk < count && !state.cancelled; chunk++) {
-        const part = await ask(fetchPart, chunk);
-        count = part.count;
-        if (state.cancelled) {
+export const playLine = async(fetchPart, state, pace, manner = '', wait = PATIENCE) => {
+    const order = (chunk) => {
+        const want = {state, wait};
+        const coming = ask(fetchPart, chunk, want);
+        // Looked at when its turn has come.
+        coming.catch(() => undefined);
+        return {want, coming};
+    };
+    let next = order(0);
+    for (let chunk = 0; next && !state.cancelled; chunk++) {
+        next.want.since = Date.now();
+        const part = await next.coming;
+        if (!part || state.cancelled) {
             return;
         }
+        next = chunk + 1 < part.count ? order(chunk + 1) : null;
         await playPart(part, state, pace, manner);
         if (!state.cancelled) {
             state.heard += part.text.length + 1;

@@ -71,8 +71,8 @@ class server {
 
     /** Seconds a request may take. */
     const TIMEOUT = 30;
-    /** Seconds a voice may take that a student waits for; the page gives up a little before (player-lazy). */
-    const NOW = 10;
+    /** Seconds a voice may take that a student waits for, those before it included; the page waits as long (player-lazy). */
+    const NOW = 20;
 
     /**
      * The base URL without a trailing slash, e.g. "http://speech.example.org:8000/v1". A server's bare address, as an Ollama

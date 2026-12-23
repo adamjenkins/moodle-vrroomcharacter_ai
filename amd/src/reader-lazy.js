@@ -23,7 +23,7 @@
  */
 
 import Ajax from 'core/ajax';
-import {playLine} from 'vrroomcharacter_ai/player-lazy';
+import {PATIENCE, playLine, WAIT} from 'vrroomcharacter_ai/player-lazy';
 
 /**
  * The reader of one room.
@@ -49,9 +49,10 @@ export const createReader = (config, context) => {
      * @param {Object} what {characterid, line, glitch} or {rule, action}
      * @param {string} manner As the player's
      * @param {number} volume 0..1
+     * @param {number} wait As the player's
      * @returns {Promise<void>}
      */
-    const speak = (what, manner, volume) => {
+    const speak = (what, manner, volume, wait) => {
         stop();
         const mine = {cancelled: false, heard: 0, volume};
         state = mine;
@@ -62,15 +63,16 @@ export const createReader = (config, context) => {
                 chunk,
                 ...what,
             }}])[0].then(resolve).catch(reject);
-        }), mine, Number(config.pace) || 0, manner);
+        }), mine, Number(config.pace) || 0, manner, wait);
     };
     return {
         read: (characterid, line, manner = '') => speak(
             {characterid, line, glitch: manner !== '' && manner !== 'slower'},
             ['slower', 'fast'].includes(manner) ? manner : '',
-            1
+            1,
+            PATIENCE
         ),
-        call: (rule, action, loudness) => speak({rule, action}, '', loudness),
+        call: (rule, action, loudness) => speak({rule, action}, '', loudness, WAIT),
         stop,
     };
 };

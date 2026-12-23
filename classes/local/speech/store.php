@@ -30,7 +30,7 @@ class store {
     const AREA = ['component' => 'vrroomcharacter_ai', 'filearea' => 'speech', 'itemid' => 0, 'filepath' => '/'];
     /** Megabytes the file area may take, by default. */
     const SPACE = 300;
-    /** Seconds to wait for another student's request that makes the same sound. */
+    /** Seconds the task that makes sounds in advance waits for a student's request that makes the same one. */
     const WAIT = 5;
     /** Seconds after a page asked for a sound that was not there in which nothing is made in advance. */
     const FIRST = 30;
@@ -59,7 +59,7 @@ class store {
      * @param float $lift As key()
      * @param bool $ahead Made in advance: no student waits for it
      * @return array {mimetype: string, audio: string (binary)}
-     * @throws \moodle_exception as server::synthesise(), or when another request still makes it
+     * @throws \moodle_exception as server::synthesise(); error:speechbusy when another request still makes it, or others are first
      */
     public static function speak(string $text, string $voice, float $lift = 1.0, bool $ahead = false): array {
         $key = self::key($text, $voice, $lift);
@@ -69,16 +69,18 @@ class store {
         if (!$ahead) {
             \cache::make('vrroomcharacter_ai', 'rate')->set('voiceasked', time());
         }
-        // A class opens the same talk at once: one of them has it made.
-        $lock = \core\lock\lock_config::get_lock_factory('vrroomcharacter_ai')->get_lock($key, self::WAIT);
+        // A class opens the same talk at once: one of them has it made, the others' pages ask again in a moment.
+        $lock = \core\lock\lock_config::get_lock_factory('vrroomcharacter_ai')->get_lock($key, $ahead ? self::WAIT : 0);
         if (!$lock) {
-            throw new \moodle_exception('error:speechfailed', 'vrroomcharacter_ai');
+            throw $ahead ? new \moodle_exception('error:speechfailed', 'vrroomcharacter_ai') : turnstile::busy();
         }
         try {
             if ($kept = self::kept($key)) {
                 return $kept;
             }
-            $made = wav::pack(server::aged(server::synthesise($text, $voice, '', $ahead ? server::TIMEOUT : server::NOW), $lift));
+            $sound = $ahead ? server::synthesise($text, $voice)
+                : turnstile::pass(fn() => server::synthesise($text, $voice, '', server::NOW));
+            $made = wav::pack(server::aged($sound, $lift));
             self::keep($key, $made);
             return $made;
         } finally {

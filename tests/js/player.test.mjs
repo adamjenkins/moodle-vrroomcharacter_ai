@@ -22,7 +22,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {playLine, rateFor, WAIT} from 'vrroomcharacter_ai/player-lazy';
+import {PATIENCE, playLine, rateFor, WAIT} from 'vrroomcharacter_ai/player-lazy';
 
 globalThis.window ??= globalThis;
 const TEN = 'one two three four five six seven eight nine ten';
@@ -74,28 +74,47 @@ test('every part is played at its rate; a line stopped fetches no more', async()
     assert.deepEqual(played, []);
 });
 
-test('a voice that does not come is not waited for, and no more than two are asked for at once', async(t) => {
-    t.mock.timers.enable({apis: ['setTimeout']});
-    const answers = [];
-    let asked = 0;
-    const never = () => {
-        asked++;
-        return new Promise((resolve) => answers.push(resolve));
+test('a voice that does not come is given up, sooner for what is said in passing; two are asked for at once', async(t) => {
+    t.mock.timers.enable({apis: ['setTimeout', 'setInterval', 'Date']});
+    const turn = () => new Promise((resolve) => setImmediate(resolve));
+    const run = async(ms) => {
+        for (let gone = 0; gone < ms; gone += 100) {
+            t.mock.timers.tick(100);
+            await turn();
+        }
     };
+    const answers = [];
+    const never = () => new Promise((resolve, reject) => answers.push({resolve, reject}));
     const state = () => ({cancelled: false, heard: 0});
-    const first = assert.rejects(playLine(never, state(), 145), /too long/);
-    const second = assert.rejects(playLine(never, state(), 145), /too long/);
-    await assert.rejects(playLine(never, state(), 145), /busy/);
-    assert.equal(asked, 2);
-    t.mock.timers.tick(WAIT);
-    await Promise.all([first, second]);
-    // Given up, but the server still works on them: nothing more until it has answered.
-    await assert.rejects(playLine(never, state(), 145), /busy/);
-    answers.forEach((answer) => answer({}));
-    await new Promise((resolve) => setImmediate(resolve));
-    const third = assert.rejects(playLine(never, state(), 145), /too long/);
-    assert.equal(asked, 3);
-    t.mock.timers.tick(WAIT);
-    await third;
-    answers.at(-1)({});
+    const ends = [];
+    const line = (wait) => {
+        const mine = state();
+        playLine(never, mine, 145, '', wait).then(() => ends.push('over')).catch((error) => ends.push(error.message));
+        return mine;
+    };
+    line(WAIT);
+    line(PATIENCE);
+    const third = line(PATIENCE);
+    await run(WAIT + 200);
+    assert.deepEqual(ends, ['The voice takes too long']);
+    assert.equal(answers.length, 2, 'the third waits: the server still works on the first');
+    // Stopped, a line ends at once and asks for nothing.
+    third.cancelled = true;
+    await run(200);
+    assert.deepEqual(ends, ['The voice takes too long', 'over']);
+    await run(PATIENCE);
+    assert.equal(ends.length, 3);
+    assert.equal(answers.length, 2);
+    // Busy is asked again, broken is not.
+    answers[0].resolve({});
+    answers[1].resolve({});
+    await turn();
+    line(PATIENCE);
+    answers[2].reject({errorcode: 'error:speechbusy'});
+    await run(2000);
+    assert.equal(answers.length, 4);
+    answers[3].reject(new Error('broken'));
+    await run(3000);
+    assert.equal(answers.length, 4);
+    assert.equal(ends.at(-1), 'broken');
 });
