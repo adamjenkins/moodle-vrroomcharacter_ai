@@ -1,0 +1,212 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace vrroomcharacter_ai;
+
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Response;
+use vrroomcharacter_ai\local\conversation_manager;
+use vrroomcharacter_ai\local\speech\script;
+use vrroomcharacter_ai\local\speech\server;
+use vrroomcharacter_ai\local\speech\store;
+use vrroomcharacter_ai\local\speech\wav;
+use vrroomcharacter_ai\task\clean_voices;
+use vrroomcharacter_ai\task\make_voices;
+
+defined('MOODLE_INTERNAL') || die();
+
+global $CFG;
+require_once($CFG->dirroot . '/mod/vrroom/character/ai/tests/classes/fixtures_trait.php');
+
+/**
+ * Voices made in advance: which sounds a room needs, the task that makes them, the space they may take, and their end.
+ *
+ * @package    vrroomcharacter_ai
+ * @category   test
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+#[\PHPUnit\Framework\Attributes\CoversClass(script::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(store::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(wav::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(make_voices::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(clean_voices::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(observer::class)]
+final class voices_test extends \advanced_testcase {
+    use fixtures_trait;
+
+    /** @var array Requests the speech server received. */
+    private array $requests = [];
+
+    #[\Override]
+    protected function tearDown(): void {
+        \mod_vrroom\local\character\host::set_brains_for_testing(null);
+        parent::tearDown();
+    }
+
+    /**
+     * A room whose cook says two lines, one of them wrong at first, and calls out a third; and a speech server.
+     *
+     * @return \stdClass As setup_room()
+     */
+    private function setup_voices(): \stdClass {
+        global $DB;
+        $fx = $this->setup_room([['id' => 'c-cook', 'name' => 'Cook', 'place' => ['position' => [1, 0, 2], 'yaw' => 0],
+            'ai' => ['enabled' => false, 'voice' => 'male-french', 'voiceage' => 'old'],
+            'dialogue' => ['start' => 'a', 'lines' => [
+                'a' => ['text' => 'Hungry?', 'glitch' => ['kind' => 'language', 'text' => 'Hunger?', 'lang' => 'de'], 'replies' => [
+                    ['text' => 'Yes.', 'next' => 'b'], ['text' => 'No.', 'end' => 'goal']]],
+                'b' => ['text' => 'Eat! — BANG — Eat!', 'replies' => []],
+                'c' => ['text' => 'It is {time:now}.', 'replies' => []],
+            ]]]]);
+        $graph = \mod_vrroom\local\instance_manager::get_graph((int)$fx->vrroom->id);
+        $graph['rules'] = [['id' => 'r', 'on' => ['on' => 'start'], 'actions' => [
+            ['do' => 'say', 'text' => 'It smells good here.'], ['do' => 'say', 'character' => 'c-cook', 'text' => 'Come in!']]]];
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $fx->vrroom->id]);
+        $this->requests = [];
+        $sound = fn() => new Response(200, ['Content-Type' => 'audio/wav'], self::sound([0, 1000, -1000, 32767]));
+        $stack = HandlerStack::create(new MockHandler(array_map($sound, range(1, 20))));
+        $stack->push(Middleware::history($this->requests));
+        \core\di::set(\core\http_client::class, new \core\http_client(['handler' => $stack]));
+        set_config('speechurl', 'http://ollama.example.org:11434', 'vrroomcharacter_ai');
+        set_config('ttsmodel', 'lfm3-audio', 'vrroomcharacter_ai');
+        set_config('readscript', 1, 'vrroomcharacter_ai');
+        return $fx;
+    }
+
+    /**
+     * A 16-bit WAV.
+     *
+     * @param int[] $samples
+     * @return string
+     */
+    private static function sound(array $samples): string {
+        $data = pack('v*', ...array_map(fn($sample) => $sample & 0xFFFF, $samples));
+        return 'RIFF' . pack('V', 36 + strlen($data)) . 'WAVEfmt ' . pack('VvvVVvv', 16, 1, 1, 24000, 48000, 2, 16)
+            . 'data' . pack('V', strlen($data)) . $data;
+    }
+
+    /**
+     * What the speech server was asked for, "voice: words".
+     *
+     * @return string[]
+     */
+    private function asked(): array {
+        return array_map(function ($request) {
+            $sent = json_decode((string)$request['request']->getBody(), true);
+            return $sent['voice'] . ': ' . $sent['input'];
+        }, $this->requests);
+    }
+
+    /**
+     * Runs the tasks waiting for a room's voices.
+     *
+     * @return void
+     */
+    private function run_waiting(): void {
+        $this->expectOutputRegex('/made|deleted|^$/');
+        $this->runAdhocTasks(make_voices::class);
+    }
+
+    /**
+     * Saved, a room gets the voice of everything its characters say, each once; saved again, only what is new. No room has a
+     * line any more: a day later it is deleted, and no other.
+     *
+     * @return void
+     */
+    public function test_made_when_saved_and_deleted_when_gone(): void {
+        global $DB;
+        $fx = $this->setup_voices();
+        $event = fn() => \mod_vrroom\event\scene_updated::create(['context' => $fx->context, 'objectid' => $fx->vrroom->id,
+            'other' => ['scenecount' => 1]]);
+        $event()->trigger();
+        $event()->trigger();
+        $this->assertCount(1, \core\task\manager::get_adhoc_tasks(make_voices::class));
+        $this->run_waiting();
+        $said = ['male-french: Hungry?', 'male-german: Hunger?', 'male-french: Eat!', 'male-french: Come in!'];
+        $this->assertEqualsCanonicalizing($said, $this->asked());
+        $keys = array_keys(script::sounds((int)$fx->vrroom->id, $fx->context));
+        $this->assertCount(4, $keys);
+        $this->assertEqualsCanonicalizing($keys, store::ready($keys));
+
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $fx->vrroom->id], '*', IGNORE_MULTIPLE);
+        $DB->set_field('vrroom_scenes', 'scenejson', str_replace('Hungry?', 'Thirsty?', $row->scenejson), ['id' => $row->id]);
+        make_voices::queue((int)$fx->vrroom->id);
+        $this->run_waiting();
+        $this->assertSame('male-french: Thirsty?', $this->asked()[4]);
+        $this->assertCount(5, $this->requests);
+        (new clean_voices())->execute();
+        $this->assertCount(4, store::ready($keys), 'made today: another save may still want it');
+        $DB->set_field('files', 'timecreated', time() - 2 * DAYSECS, store::AREA);
+        (new clean_voices())->execute();
+        $this->assertCount(3, store::ready($keys));
+        $this->assertSame(4, $DB->count_records_select('files', "component = 'vrroomcharacter_ai' AND filename <> '.'"));
+    }
+
+    /**
+     * The task gives way to somebody who talks with an AI character, and tries again; it stops where the space ends, and a line
+     * said then is made and kept in the cache directory.
+     *
+     * @return void
+     */
+    public function test_holds_back_and_stops(): void {
+        global $DB;
+        $fx = $this->setup_voices();
+        $conv = $DB->insert_record(conversation_manager::CONVS, ['vrroomid' => $fx->vrroom->id, 'attemptid' => 1,
+            'userid' => $fx->student->id, 'characterid' => 'c-cook', 'timecreated' => time(), 'timemodified' => time()]);
+        make_voices::queue((int)$fx->vrroom->id);
+        $task = \core\task\manager::get_next_adhoc_task(time());
+        $this->expectOutputRegex('/the others later.*no space for more/s');
+        $task->execute();
+        \core\task\manager::adhoc_task_complete($task);
+        $this->assertSame([], $this->requests);
+        $waiting = array_values(\core\task\manager::get_adhoc_tasks(make_voices::class));
+        $this->assertCount(1, $waiting);
+        $this->assertGreaterThan(time() + 200, $waiting[0]->get_next_run_time());
+
+        $DB->set_field(conversation_manager::CONVS, 'timemodified', time() - 600, ['id' => $conv]);
+        set_config('speechspace', 0, 'vrroomcharacter_ai');
+        $waiting[0]->execute();
+        $this->assertSame([], $this->requests);
+        $first = store::speak('Come in!', 'male-french', 0.94);
+        $this->assertEquals($first, store::speak('Come in!', 'male-french', 0.94));
+        $this->assertCount(1, $this->requests);
+        $this->assertSame(0, store::size());
+        // Switched off, nothing is queued.
+        set_config('readscript', 0, 'vrroomcharacter_ai');
+        $before = count(\core\task\manager::get_adhoc_tasks(make_voices::class));
+        \mod_vrroom\event\graph_updated::create(['context' => $fx->context, 'objectid' => $fx->vrroom->id,
+            'other' => ['version' => 2, 'vrroomid' => (int)$fx->vrroom->id]])->trigger();
+        $this->assertCount($before, \core\task\manager::get_adhoc_tasks(make_voices::class));
+    }
+
+    /**
+     * Half the size on the telephone's scale (the bytes of G.711's own tables), with the rate it had; no other sound is touched.
+     *
+     * @return void
+     */
+    public function test_half_the_size(): void {
+        $small = wav::pack(['mimetype' => 'audio/wav', 'audio' => self::sound([0, 1000, -1000, 32767, -32768, 8, 100])]);
+        $this->assertSame('ffce4e8000fef2', bin2hex(substr($small['audio'], 58, 7)));
+        $format = unpack('Vsize/vcode/vchannels/Vrate/Vbytes/vblock/vbits', substr($small['audio'], 16, 20));
+        $this->assertSame([18, 7, 1, 24000, 24000, 1, 8], array_values($format));
+        $this->assertSame(strlen($small['audio']) - 8, unpack('V', substr($small['audio'], 4, 4))[1]);
+        $this->assertSame($small, wav::pack($small));
+        $this->assertSame(['audio' => 'MP3'], wav::pack(['audio' => 'MP3']));
+    }
+}

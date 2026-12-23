@@ -141,6 +141,14 @@ if ($hassiteconfig && $settings) {
         get_string('readscript_desc', $c),
         1
     ));
+    $settings->add(new admin_setting_configtext(
+        "$c/speechspace",
+        get_string('speechspace', $c),
+        get_string('speechspace_desc', $c),
+        \vrroomcharacter_ai\local\speech\store::SPACE,
+        PARAM_INT,
+        6
+    ));
     $formats = array_keys(\vrroomcharacter_ai\local\speech\server::OUTPUT_FORMATS);
     $settings->add(new admin_setting_configselect(
         "$c/speechformat",

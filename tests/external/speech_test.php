@@ -277,9 +277,10 @@ final class speech_test extends \advanced_testcase {
         $this->assertSame(['audio' => 'MP3BYTES'], server::aged(['audio' => 'MP3BYTES'], 1.32));
 
         $this->mock_server(array_fill(0, 2, new Response(200, ['Content-Type' => 'audio/wav'], $wav(24000))));
-        $this->assertSame($wav(31680), store::speak('Hello.', 'male-greek', 'en', 1.32)['audio']);
-        $this->assertSame($wav(24000), store::speak('Hello.', 'male-greek', 'en')['audio']);
-        $this->assertSame($wav(31680), store::speak('Hello.', 'male-greek', 'en', 1.32)['audio']);
+        $rate = fn(array $sound) => unpack('V', substr($sound['audio'], 24, 4))[1];
+        $this->assertSame(31680, $rate(store::speak('Hello.', 'male-greek', 1.32)));
+        $this->assertSame(24000, $rate(store::speak('Hello.', 'male-greek')));
+        $this->assertSame(31680, $rate(store::speak('Hello.', 'male-greek', 1.32)));
         $this->assertCount(2, $this->requests);
 
         $character = self::ai_character(['voiceage' => 'youth']);

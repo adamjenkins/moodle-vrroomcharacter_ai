@@ -91,8 +91,7 @@ class brain extends \mod_vrroom\local\character\brain {
      * @return array|null {module, config}
      */
     public function reader(\cm_info $cm): ?array {
-        $on = !empty(get_config('vrroomcharacter_ai', 'readscript'));
-        if (!$on || !conversation_manager::site_enabled() || !server::can_speak()) {
+        if (!server::reads_script()) {
             return null;
         }
         return ['module' => 'vrroomcharacter_ai/reader-lazy', 'config' => ['pace' => server::pace()]];
@@ -194,8 +193,17 @@ class brain extends \mod_vrroom\local\character\brain {
      * @return array[] Each ['key' => string, 'text' => string, 'url' => \moodle_url, 'icon' => ?\pix_icon]
      */
     public function navigation_nodes(\cm_info $cm): array {
-        if (!conversation_manager::site_enabled() || !has_capability('mod/vrroom:viewreports', $cm->context)) {
+        if (!conversation_manager::site_enabled()) {
             return [];
+        }
+        $voices = server::reads_script() && has_capability('mod/vrroom:manage', $cm->context) ? [[
+            'key' => 'vrroomcharacter_ai_voices',
+            'text' => get_string('voices', 'vrroomcharacter_ai'),
+            'url' => new \moodle_url('/mod/vrroom/character/ai/voices.php', ['id' => $cm->id]),
+            'icon' => new \pix_icon('i/settings', ''),
+        ]] : [];
+        if (!has_capability('mod/vrroom:viewreports', $cm->context)) {
+            return $voices;
         }
         return [[
             'key' => 'vrroomcharacter_ai_conversations',
@@ -207,7 +215,7 @@ class brain extends \mod_vrroom\local\character\brain {
             'text' => get_string('goalreport', 'vrroomcharacter_ai'),
             'url' => new \moodle_url('/mod/vrroom/character/ai/goalreport.php', ['id' => $cm->id]),
             'icon' => new \pix_icon('i/report', ''),
-        ]];
+        ], ...$voices];
     }
 
     /**

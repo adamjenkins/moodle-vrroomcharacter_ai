@@ -19,6 +19,7 @@ namespace vrroomcharacter_ai\local\speech;
 use Psr\Http\Message\ResponseInterface;
 use core\http_client;
 use vrroomcharacter_ai\local\character_settings;
+use vrroomcharacter_ai\local\conversation_manager;
 
 /**
  * The site's speech server, in the OpenAI style (adapted from mod_talkwithai's speech engines): many servers offer
@@ -89,6 +90,15 @@ class server {
      */
     public static function can_speak(): bool {
         return self::base_url() !== '' && self::config('ttsmodel') !== '';
+    }
+
+    /**
+     * Whether the lines of rooms' scripts are read aloud on this site.
+     *
+     * @return bool
+     */
+    public static function reads_script(): bool {
+        return !empty(get_config('vrroomcharacter_ai', 'readscript')) && conversation_manager::site_enabled() && self::can_speak();
     }
 
     /**
@@ -213,7 +223,7 @@ class server {
      * @param string $language BCP 47 tag
      * @return string
      */
-    private static function voice_in(string $voice, string $language): string {
+    public static function voice_in(string $voice, string $language): string {
         if (!in_array($voice, ['female', 'male'], true)) {
             return $voice;
         }

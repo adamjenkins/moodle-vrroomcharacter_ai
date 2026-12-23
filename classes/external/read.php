@@ -21,12 +21,9 @@ use core_external\external_function_parameters;
 use core_external\external_single_structure;
 use core_external\external_value;
 use mod_vrroom\local\attempt\attempt_manager;
-use mod_vrroom\local\instance_manager;
-use mod_vrroom\local\launch\scene_formatter;
-use vrroomcharacter_ai\local\character_settings;
 use vrroomcharacter_ai\local\conversation_manager;
 use vrroomcharacter_ai\local\rate_limiter;
-use vrroomcharacter_ai\local\speech\chunker;
+use vrroomcharacter_ai\local\speech\script;
 use vrroomcharacter_ai\local\speech\server;
 use vrroomcharacter_ai\local\speech\store;
 
@@ -110,74 +107,23 @@ class read extends external_api {
                 throw new \moodle_exception('errornotyourattempt', 'mod_vrroom');
             }
         }
-        [$character, $words, $wrong] = $rule !== '' ? self::called((int)$cm->instance, $attempt, $rule, $action)
-            : self::line((int)$cm->instance, $context, $characterid, $line, $glitch);
-        if (str_contains((string)$words, '{time:')) {
-            // The room's clock runs in the browser only.
-            throw new \invalid_parameter_exception('line');
-        }
-        $chunks = chunker::parts(html_entity_decode(strip_tags((string)$words), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-        if ($chunk < 0 || $chunk >= count($chunks)) {
+        $parts = $rule !== ''
+            ? script::call((int)$cm->instance, $attempt ? (int)$attempt->graphversion : null, $rule, $action)
+            : script::line((int)$cm->instance, $context, $characterid, $line, $glitch);
+        if (!isset($parts[$chunk])) {
             throw new \invalid_parameter_exception('chunk');
         }
         rate_limiter::check('speak', (int)$USER->id);
-        $card = character_settings::voice_card($character, conversation_manager::characters((int)$cm->instance));
-        $voice = server::voice_of($card);
-        if (($wrong['kind'] ?? '') === 'language') {
-            $voice = server::voice_for($voice, (string)($wrong['lang'] ?? ''));
-        }
-        $lift = server::lift_of($card);
-        $audio = store::speak($chunks[$chunk]['text'], $voice, conversation_manager::language($card)[0], $lift);
+        ['text' => $text, 'pause' => $pause, 'voice' => $voice, 'lift' => $lift] = $parts[$chunk];
+        $audio = store::speak($text, $voice, $lift);
         return [
-            'text' => $chunks[$chunk]['text'],
-            'pause' => $chunks[$chunk]['pause'],
+            'text' => $text,
+            'pause' => $pause,
             'lift' => $lift,
-            'count' => count($chunks),
+            'count' => count($parts),
             'mimetype' => $audio['mimetype'],
             'audio' => base64_encode($audio['audio']),
         ];
-    }
-
-    /**
-     * A line of a character's dialogue as the room shows it to this student.
-     *
-     * @param int $vrroomid
-     * @param \context $context
-     * @param string $characterid
-     * @param string $line
-     * @param bool $glitch As it comes through wrong
-     * @return array [the character as stored, the words, the glitch or []]
-     */
-    private static function line(int $vrroomid, \context $context, string $characterid, string $line, bool $glitch): array {
-        $character = conversation_manager::find_character($vrroomid, $characterid);
-        if (!isset($character['dialogue']['lines'][$line])) {
-            throw new \invalid_parameter_exception('line');
-        }
-        $shown = scene_formatter::prepare_characters([$character], $context)[0]['dialogue']['lines'][$line];
-        $wrong = $glitch && is_array($shown['glitch'] ?? null) ? $shown['glitch'] : [];
-        // Said too fast, the words run together on the screen only: the line itself is spoken, and the browser plays it fast.
-        $words = $wrong && ($wrong['kind'] ?? '') !== 'fast' ? $wrong['text'] ?? '' : $shown['text'] ?? '';
-        return [$character, $words, $wrong];
-    }
-
-    /**
-     * What a rule of the attempt's story has a character call out.
-     *
-     * @param int $vrroomid
-     * @param \stdClass|null $attempt Null in a preview: the story as it is now
-     * @param string $rule
-     * @param int $action
-     * @return array As line()
-     */
-    private static function called(int $vrroomid, ?\stdClass $attempt, string $rule, int $action): array {
-        $graph = instance_manager::get_graph($vrroomid, $attempt ? (int)$attempt->graphversion : null);
-        $found = array_values(array_filter($graph['rules'] ?? [], fn($one) => (string)($one['id'] ?? '') === $rule));
-        $say = $found[0]['actions'][$action] ?? [];
-        $character = conversation_manager::find_character($vrroomid, (string)($say['character'] ?? ''));
-        if (($say['do'] ?? '') !== 'say' || !$character) {
-            throw new \invalid_parameter_exception('rule');
-        }
-        return [$character, $say['text'] ?? '', []];
     }
 
     /**

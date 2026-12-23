@@ -17,67 +17,182 @@
 namespace vrroomcharacter_ai\local\speech;
 
 /**
- * The lines of a room's script read aloud, each kept once it was made: the same text with the same voice is asked of the
- * speech server once for everybody. In the site's cache directory, so "Purge all caches" empties it. What is said in a
- * talk with the AI is never kept.
+ * The lines of rooms' scripts read aloud, each kept once it was made: the same words by the same voice are asked of the speech
+ * server once for every room and everybody. In a file area of the site, up to the space the administrator gives it; beyond
+ * that in the cache directory, which "Purge all caches" empties. What is said in a talk with the AI is never kept.
  *
  * @package    vrroomcharacter_ai
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class store {
+    /** Where the files are: the system context, item 0. */
+    const AREA = ['component' => 'vrroomcharacter_ai', 'filearea' => 'speech', 'itemid' => 0, 'filepath' => '/'];
+    /** Megabytes the file area may take, by default. */
+    const SPACE = 300;
     /** Seconds to wait for another student's request that makes the same sound. */
     const WAIT = 20;
+
+    /**
+     * The name of a sound: what it is made of.
+     *
+     * @param string $text
+     * @param string $voice As the server knows it (server::voice_in())
+     * @param float $lift As server::aged()
+     * @return string
+     */
+    public static function key(string $text, string $voice, float $lift): string {
+        $setup = array_map(
+            fn($name) => (string)get_config('vrroomcharacter_ai', $name),
+            ['speechurl', 'ttsmodel', 'speechformat']
+        );
+        return sha1(json_encode([$setup, $voice, $lift, $text]));
+    }
 
     /**
      * A text as sound, kept or newly made.
      *
      * @param string $text
-     * @param string $voice As server::synthesise()
-     * @param string $language BCP 47 tag
-     * @param float $lift As server::aged()
+     * @param string $voice As key()
+     * @param float $lift As key()
      * @return array {mimetype: string, audio: string (binary)}
      * @throws \moodle_exception as server::synthesise()
      */
-    public static function speak(string $text, string $voice, string $language, float $lift = 1.0): array {
-        $setup = array_map(
-            fn($name) => (string)get_config('vrroomcharacter_ai', $name),
-            ['speechurl', 'ttsmodel', 'speechformat']
-        );
-        $key = sha1(json_encode([$setup, $voice, $language, $text, ...($lift === 1.0 ? [] : [$lift])]));
-        $file = make_cache_directory('vrroomcharacter_ai/speech/' . substr($key, 0, 2)) . '/' . $key;
-        if ($kept = self::kept($file)) {
+    public static function speak(string $text, string $voice, float $lift = 1.0): array {
+        $key = self::key($text, $voice, $lift);
+        if ($kept = self::kept($key)) {
             return $kept;
         }
         // A class opens the same talk at once: one of them has it made.
         $lock = \core\lock\lock_config::get_lock_factory('vrroomcharacter_ai')->get_lock($key, self::WAIT);
         try {
-            if ($kept = self::kept($file)) {
+            if ($kept = self::kept($key)) {
                 return $kept;
             }
-            $made = server::aged(server::synthesise($text, $voice, $language), $lift);
-            // Whole or not at all, for whoever reads it meanwhile.
-            $new = $file . '.' . random_string(8);
-            if (file_put_contents($new, $made['mimetype'] . "\n" . $made['audio']) !== false) {
-                rename($new, $file);
-            }
+            $made = wav::pack(server::aged(server::synthesise($text, $voice), $lift));
+            self::keep($key, $made);
             return $made;
         } finally {
-            if ($lock) {
-                $lock->release();
-            }
+            $lock?->release();
         }
+    }
+
+    /**
+     * Which of these sounds the file area has.
+     *
+     * @param string[] $keys
+     * @return string[]
+     */
+    public static function ready(array $keys): array {
+        return array_values(array_intersect($keys, array_map(fn($file) => $file->get_filename(), self::files())));
+    }
+
+    /**
+     * Whether the file area may take more.
+     *
+     * @return bool
+     */
+    public static function has_space(): bool {
+        return self::size() < self::space();
+    }
+
+    /**
+     * The bytes the sounds take.
+     *
+     * @return int
+     */
+    public static function size(): int {
+        global $DB;
+        return (int)$DB->get_field('files', 'SUM(filesize)', ['contextid' => SYSCONTEXTID] + self::AREA);
+    }
+
+    /**
+     * The bytes they may take.
+     *
+     * @return int
+     */
+    public static function space(): int {
+        $space = get_config('vrroomcharacter_ai', 'speechspace');
+        return max(0, $space === false ? self::SPACE : (int)$space) * 1024 * 1024;
+    }
+
+    /**
+     * Deletes the sounds no room has any more.
+     *
+     * @param string[] $wanted The keys of those to keep
+     * @param int $before Only those made before this time: a room that is being saved may just have made its own
+     * @return int How many
+     */
+    public static function clean(array $wanted, int $before): int {
+        $wanted = array_flip($wanted);
+        $gone = array_filter(self::files(), fn($file) => !isset($wanted[$file->get_filename()])
+            && $file->get_timecreated() < $before);
+        array_walk($gone, fn($file) => $file->delete());
+        return count($gone);
+    }
+
+    /**
+     * The files of the area.
+     *
+     * @return \stored_file[]
+     */
+    private static function files(): array {
+        return get_file_storage()->get_area_files(
+            SYSCONTEXTID,
+            self::AREA['component'],
+            self::AREA['filearea'],
+            self::AREA['itemid'],
+            'id',
+            false
+        );
+    }
+
+    /**
+     * The path of a sound in the cache directory.
+     *
+     * @param string $key
+     * @return string
+     */
+    private static function path(string $key): string {
+        return make_cache_directory('vrroomcharacter_ai/speech/' . substr($key, 0, 2)) . '/' . $key;
     }
 
     /**
      * A kept sound.
      *
-     * @param string $file
+     * @param string $key
      * @return array|null As speak()
      */
-    private static function kept(string $file): ?array {
-        $content = is_readable($file) ? (string)file_get_contents($file) : '';
-        [$type, $audio] = explode("\n", $content, 2) + [1 => ''];
+    private static function kept(string $key): ?array {
+        $file = get_file_storage()->get_file(SYSCONTEXTID, ...[...array_values(self::AREA), $key]);
+        if ($file) {
+            return ['mimetype' => $file->get_mimetype(), 'audio' => $file->get_content()];
+        }
+        $path = self::path($key);
+        [$type, $audio] = explode("\n", is_readable($path) ? (string)file_get_contents($path) : '', 2) + [1 => ''];
         return $audio === '' ? null : ['mimetype' => $type, 'audio' => $audio];
+    }
+
+    /**
+     * Keeps a sound.
+     *
+     * @param string $key
+     * @param array $made {mimetype, audio}
+     * @return void
+     */
+    private static function keep(string $key, array $made): void {
+        if (self::has_space()) {
+            get_file_storage()->create_file_from_string(
+                ['contextid' => SYSCONTEXTID, 'filename' => $key, 'mimetype' => $made['mimetype']] + self::AREA,
+                $made['audio']
+            );
+            return;
+        }
+        // Whole or not at all, for whoever reads it meanwhile.
+        $path = self::path($key);
+        $new = $path . '.' . random_string(8);
+        if (file_put_contents($new, $made['mimetype'] . "\n" . $made['audio']) !== false) {
+            rename($new, $path);
+        }
     }
 }
