@@ -118,5 +118,21 @@ function xmldb_vrroomcharacter_ai_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122303, 'vrroomcharacter', 'ai');
     }
 
+    if ($oldversion < 2026122306) {
+        // A line that waits for a place at the AI: since when, and when its page last asked.
+        $table = new xmldb_table('vrroomcharacter_ai_conv');
+        foreach (['waitsince' => 'idle', 'waitasked' => 'waitsince'] as $name => $after) {
+            $field = new xmldb_field($name, XMLDB_TYPE_INTEGER, '10', null, null, null, null, $after);
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        $index = new xmldb_index('waitasked', XMLDB_INDEX_NOTUNIQUE, ['waitasked']);
+        if (!$dbman->index_exists($table, $index)) {
+            $dbman->add_index($table, $index);
+        }
+        upgrade_plugin_savepoint(true, 2026122306, 'vrroomcharacter', 'ai');
+    }
+
     return true;
 }

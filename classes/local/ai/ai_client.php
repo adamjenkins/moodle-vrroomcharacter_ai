@@ -88,10 +88,11 @@ class ai_client {
      * @param string $prompt
      * @param \context $context The activity's context
      * @param int $userid The user the call is made for
+     * @param int $seconds How long it may take; 0 for the site's limit
      * @return string The generated text
      * @throws \moodle_exception error:aifailed when the provider fails or throws
      */
-    public static function generate(string $prompt, \context $context, int $userid): string {
+    public static function generate(string $prompt, \context $context, int $userid, int $seconds = 0): string {
         if (self::behat_stub()) {
             return self::stub_reply($prompt);
         }
@@ -101,7 +102,7 @@ class ai_client {
         $site = \core\di::get(\core\http_client::class);
         \core\di::set(
             \core\http_client::class,
-            new \core\http_client(['timeout' => self::timeout(), 'handler' => $site->getConfig('handler')])
+            new \core\http_client(['timeout' => $seconds ?: self::timeout(), 'handler' => $site->getConfig('handler')])
         );
         try {
             $manager = \core\di::get(\core_ai\manager::class);

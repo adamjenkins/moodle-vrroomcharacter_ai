@@ -52,6 +52,16 @@ const CONSENT_KEY = 'vrroomcharacter_ai_micconsent';
 /** Answers that say "not now": the site is being upgraded, its database or the session's lock could not be had. */
 const NOT_NOW = ['upgraderunning', 'dbconnectionfailed', 'sessionwaiterr'];
 
+/** The answer that says: others are first. Asked again after this long (ms), up to half as much more by chance. */
+const OTHERS_FIRST = 'error:aibusy';
+const OTHERS_PAUSE = 1500;
+/** Such an answer comes at once: a request that fails without one after longer (ms) may have been let in, and is not sent twice. */
+const OTHERS_QUICK = 3000;
+/** How long (ms) a line is sent again: the viewer gives up after 45 s. */
+const OTHERS_PATIENCE = 42000;
+/** After how long (ms) the room is told that others are first. */
+const OTHERS_TOLD = 5000;
+
 /** How long (ms) before each further try after one of them; well inside the viewer's 45 s for an answer. */
 const AGAIN_AFTER = [3000, 8000];
 
@@ -306,7 +316,8 @@ const recogniseInBrowser = (lang, control) => new Promise((resolve, reject) => {
  * @param {Object} config The brain's launch config (brain::launch_config())
  * @param {Object} context {cmid, attemptid (0 in a teacher's preview), characterid, sceneid, name, preview,
  *     opening? (the line its script opens with now),
- *     hold? (fn), places? (fn), muted? (fn)}
+ *     hold? (fn), places? (fn), muted? (fn),
+ *     waiting? (fn: others are first; called again and again after 5 s of it)}
  * @returns {Object} {start, say, repair, hush, close, listen?, speak?}
  */
 export const createSource = (config, context) => {
@@ -334,6 +345,36 @@ export const createSource = (config, context) => {
             return -1;
         }
         return speaking.heard;
+    };
+
+    /**
+     * Sends the student's line until it is answered: while others are first it is sent again, over a short gap in the network
+     * too. The server says when it would take too long.
+     *
+     * @param {Object} line The arguments of vrroomcharacter_ai_say
+     * @returns {Promise<Object>} The turn
+     */
+    const untilAnswered = async(line) => {
+        const from = Date.now();
+        for (let refused = false; ; refused = true) {
+            const sent = Date.now();
+            try {
+                return await call('vrroomcharacter_ai_say', line);
+            } catch (error) {
+                const code = error && error.errorcode;
+                const gap = refused && !code && Date.now() - sent < OTHERS_QUICK;
+                if (closed || (code !== OTHERS_FIRST && !gap) || Date.now() - from > OTHERS_PATIENCE) {
+                    throw error;
+                }
+            }
+            if (Date.now() - from >= OTHERS_TOLD && typeof context.waiting === 'function') {
+                context.waiting();
+            }
+            await new Promise((resolve) => setTimeout(resolve, OTHERS_PAUSE * (1 + Math.random() / 2)));
+            if (closed) {
+                throw new Error('The conversation was closed');
+            }
+        }
     };
 
     const source = {
@@ -369,13 +410,13 @@ export const createSource = (config, context) => {
             }
             const interrupted = interruptedAt();
             stopSpeaking();
-            const turn = await call('vrroomcharacter_ai_say', {
+            const line = {
                 conversationid,
                 text: String(text).slice(0, config.maxlength || 1000),
                 interrupted,
                 places: placesNow(context),
-            });
-            return toTurn(turn);
+            };
+            return toTurn(await untilAnswered(line));
         },
 
         /**

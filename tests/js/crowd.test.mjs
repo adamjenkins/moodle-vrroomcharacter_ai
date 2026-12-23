@@ -197,3 +197,70 @@ for (const [students, least] of [[1, 1], [2, 1], [5, 0.9]]) {
         assert.ok(heard.length >= least * shown.length, `${heard.length} of ${shown.length} lines heard`);
     });
 }
+
+test('told that others are first, the page asks again with the same line, until it is answered or the talk is over', async(t) => {
+    t.mock.timers.enable({apis: ['setTimeout', 'setInterval', 'Date']});
+    listen();
+    let refusals = 3;
+    const {source, calls} = await page('patient', {speak: async() => part('x'), say: async() => {
+        if (refusals-- > 0) {
+            throw Object.assign(new Error('busy'), {errorcode: 'error:aibusy'});
+        }
+    }});
+    const said = () => calls.filter(([what]) => what === 'say');
+    let turn = null;
+    source.say('Hello there.').then((answer) => {
+        turn = answer;
+        return undefined;
+    }).catch(() => undefined);
+    await run(t, 9000);
+    assert.equal(turn?.text, 'patient 1');
+    assert.equal(said().length, 4);
+    assert.equal(new Set(said().map(([, args]) => JSON.stringify(args))).size, 1);
+    // Any other fault is not asked again, and nobody asks for somebody who has left.
+    refusals = 100;
+    const left = assert.rejects(source.say('And you?'));
+    await run(t, 2500);
+    source.close();
+    const before = said().length;
+    await run(t, 6000);
+    assert.equal(said().length, before);
+    await left;
+});
+
+test('a gap in the network while a line waits does not end the talk; a request that may have been let in is not sent twice', async(t) => {
+    t.mock.timers.enable({apis: ['setTimeout', 'setInterval', 'Date']});
+    listen();
+    const busy = () => Object.assign(new Error('busy'), {errorcode: 'error:aibusy'});
+    const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    let steps = [];
+    const {source, calls} = await page('gap', {speak: async() => part('x'), say: async() => {
+        const step = steps.shift();
+        if (step) {
+            await pause(step[0]);
+            throw step[1];
+        }
+    }});
+    const said = () => calls.filter(([what]) => what === 'say').length;
+    const say = async(list, ms) => {
+        steps = list;
+        const before = said();
+        let end = 'waits';
+        source.say('Hello.').then((turn) => {
+            end = turn.text;
+            return undefined;
+        }).catch((error) => {
+            end = error.message;
+        });
+        await run(t, ms);
+        return [end, said() - before];
+    };
+    assert.deepEqual(await say([[100, busy()], [100, new TypeError('no network')], [100, busy()]], 9000), ['gap 1', 4]);
+    // Without having been told to wait, or after so long that the AI may have been asked: over, as before.
+    assert.deepEqual(await say([[100, new TypeError('no network')]], 9000), ['no network', 1]);
+    assert.deepEqual(await say([[100, busy()], [3500, new TypeError('cut off')]], 9000), ['cut off', 2]);
+    // And not for longer than the viewer waits.
+    const [end, tries] = await say(Array.from({length: 60}, () => [100, busy()]), 60000);
+    assert.equal(end, 'busy');
+    assert.ok(tries > 15 && tries < 30, `${tries} tries`);
+});

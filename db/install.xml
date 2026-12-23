@@ -19,6 +19,8 @@
         <FIELD NAME="fallback" TYPE="char" LENGTH="20" NOTNULL="false" SEQUENCE="false" COMMENT="Why the character's script took over from the AI (aifailed, turnlimit); null while the AI talks."/>
         <FIELD NAME="opening" TYPE="char" LENGTH="64" NOTNULL="false" SEQUENCE="false" COMMENT="The line of the script the character opened with, when it opens by condition; null for its usual opening. A closed talk goes on only at the same opening."/>
         <FIELD NAME="idle" TYPE="int" LENGTH="6" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Student turns since a goal of the list was last ticked."/>
+        <FIELD NAME="waitsince" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="Since when the student's line waits for a place at the AI; null when none does."/>
+        <FIELD NAME="waitasked" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="When the page last asked for that place."/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>
@@ -30,6 +32,7 @@
       </KEYS>
       <INDEXES>
         <INDEX NAME="attemptid-characterid" UNIQUE="false" FIELDS="attemptid, characterid"/>
+        <INDEX NAME="waitasked" UNIQUE="false" FIELDS="waitasked"/>
       </INDEXES>
     </TABLE>
     <TABLE NAME="vrroomcharacter_ai_turn" COMMENT="One row per line said in a conversation with an AI character, by the student or the character.">

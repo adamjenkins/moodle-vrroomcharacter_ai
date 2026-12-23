@@ -70,7 +70,8 @@ class store {
             \cache::make('vrroomcharacter_ai', 'rate')->set('voiceasked', time());
         }
         // A class opens the same talk at once: one of them has it made, the others' pages ask again in a moment.
-        $lock = \core\lock\lock_config::get_lock_factory('vrroomcharacter_ai')->get_lock($key, $ahead ? self::WAIT : 0);
+        $lock = \core\lock\lock_config::get_lock_factory('vrroomcharacter_ai')
+            ->get_lock($key, $ahead ? self::WAIT : 0, 2 * server::TIMEOUT);
         if (!$lock) {
             throw $ahead ? new \moodle_exception('error:speechfailed', 'vrroomcharacter_ai') : turnstile::busy();
         }

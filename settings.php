@@ -84,6 +84,14 @@ if ($hassiteconfig && $settings) {
         PARAM_INT,
         4
     ));
+    $settings->add(new admin_setting_configtext(
+        "$c/answersatonce",
+        get_string('answersatonce', $c),
+        get_string('answersatonce_desc', $c),
+        \vrroomcharacter_ai\local\ai\waiting_room::AT_ONCE,
+        PARAM_INT,
+        4
+    ));
 
     $settings->add(new admin_setting_heading(
         "$c/speechheading",

@@ -42,7 +42,7 @@ class turnstile {
         $locks = \core\lock\lock_config::get_lock_factory('vrroomcharacter_ai_voice');
         $first = random_int(0, self::AT_ONCE - 1);
         for ($i = 0; $i < self::AT_ONCE; $i++) {
-            if ($lock = $locks->get_lock('voice' . ($first + $i) % self::AT_ONCE, 0)) {
+            if ($lock = $locks->get_lock('voice' . ($first + $i) % self::AT_ONCE, 0, server::NOW + 10)) {
                 try {
                     return $make();
                 } finally {

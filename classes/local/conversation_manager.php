@@ -21,6 +21,7 @@ use vrroomcharacter_ai\local\ai\ai_client;
 use vrroomcharacter_ai\local\ai\goal_prompt;
 use vrroomcharacter_ai\local\ai\prompt_builder;
 use vrroomcharacter_ai\local\ai\response_parser;
+use vrroomcharacter_ai\local\ai\waiting_room;
 
 /**
  * Conversations with AI characters: who may hold one, starting one, one student turn, and the ending.
@@ -248,10 +249,16 @@ class conversation_manager {
         ];
         $rows = $list ? goals::rows($conv, $list) : [];
         self::count_goals($conv, $rows);
-        if ($opening === '' && !rate_limiter::allows('talk', (int)$USER->id)) {
+        $place = $opening === '' && rate_limiter::allows('talk', (int)$USER->id) ? waiting_room::now_or_not() : null;
+        if ($opening === '' && !$place) {
             $opening = self::own_words('onemomentopening', $card);
         } else if ($opening === '') {
+            $result = null;
             try {
+                if ($attempt) {
+                    // The AI may take its time: nothing else this student's page asks waits for it.
+                    \core\session\manager::write_close();
+                }
                 $story = self::story($cm, $attempt, $conv);
                 $plan = $list ? self::plan($list, $rows, !empty($story['waits']), false) : null;
                 $result = self::ask($card, [], $conv, $context, (int)$USER->id, [], [], '', $story, $plan);
@@ -262,6 +269,8 @@ class conversation_manager {
                     $DB->insert_record(self::CONVS, $conv);
                 }
                 throw $e;
+            } finally {
+                waiting_room::leave($place, $result !== null);
             }
             $opening = $result['reply'];
             $mood = $result['mood'];
@@ -319,6 +328,20 @@ class conversation_manager {
         $lines = self::turns($conv);
         $said = count(array_filter($lines, fn($line) => $line->speaker === 'student'));
         $last = end($lines) ?: null;
+        $waits = !empty($conv->waitsince) && $conv->waitasked >= time() - waiting_room::LEFT
+            && $conv->waitsince > time() - waiting_room::LONG;
+        if (!$waits && !empty($conv->waitsince)) {
+            // A line nobody waits for any more; the next one is another.
+            $conv->waitsince = null;
+            $conv->waitasked = null;
+            $DB->update_record(self::CONVS, (object)['id' => $conv->id, 'waitsince' => null, 'waitasked' => null]);
+        }
+        if (!$said && $waits && $last) {
+            // The same talk in a second window, while its first line waits for the AI: its place in the line stands.
+            $list = goals::for_talk($card, $conv->opening);
+            return [$conv, self::turn($conv, $last->text, 'neutral', 'wave')
+                + self::goal_count($list ? goals::rows($conv, $list) : [])];
+        }
         if (!$said || !$last || $said >= (int)(get_config('vrroomcharacter_ai', 'maxturns') ?: 40)) {
             return null;
         }
@@ -346,7 +369,8 @@ class conversation_manager {
      *     in; -1 when they did not
      * @param array $places The places the browser sent with the turn, {id, name, words}: untrusted (class places)
      * @return array The turn
-     * @throws \moodle_exception error:ended, error:turnlimit, error:emptytext, error:aifailed
+     * @throws \moodle_exception error:ended, error:turnlimit, error:emptytext, error:aifailed; error:aibusy when others are first:
+     *     nothing has happened, and the page sends the line again
      */
     public static function say(
         \stdClass $conv,
@@ -425,19 +449,38 @@ class conversation_manager {
             // at a time): answer at once instead of queueing a second call behind it. Nothing is stored.
             return self::turn($conv, self::own_words('stillthinking', $card), 'thinking', '');
         }
+        $place = null;
+        $result = null;
         try {
             if (!$preview) {
                 // A turn the viewer gave up on must not hold the student's session lock either, or the next turn
                 // would wait for it before reaching the check above. A preview keeps its session: it is stored there.
                 \core\session\manager::write_close();
             }
-            $result = self::ask($card, $prompturns, $conv, $context, (int)$conv->userid, $places, $signs, $strategy, $story, $plan);
-        } catch (\moodle_exception $e) {
-            if (!$preview) {
-                $DB->set_field(self::CONVS, 'fallback', 'aifailed', ['id' => $conv->id]);
+            $place = waiting_room::enter($conv);
+            $result = self::ask(
+                $card,
+                $prompturns,
+                $conv,
+                $context,
+                (int)$conv->userid,
+                $places,
+                $signs,
+                $strategy,
+                $story,
+                $plan,
+                $place['seconds']
+            );
+        } catch (\Throwable $e) {
+            if (!$preview && ($e->errorcode ?? '') !== 'error:aibusy') {
+                $DB->update_record(
+                    self::CONVS,
+                    (object)['id' => $conv->id, 'fallback' => 'aifailed', 'waitsince' => null, 'waitasked' => null]
+                );
             }
             throw $e;
         } finally {
+            waiting_room::leave($place, $result !== null);
             $lock?->release();
         }
 
@@ -509,6 +552,8 @@ class conversation_manager {
             $conv->status = $ending;
         }
         $conv->fallback = null;
+        $conv->waitsince = null;
+        $conv->waitasked = null;
         $conv->timemodified = time();
         $over = !empty($extra['over']);
 
@@ -636,7 +681,8 @@ class conversation_manager {
     public static function fell_back(int $attemptid, string $characterid): bool {
         global $DB;
         $last = $DB->get_field_sql(
-            'SELECT MAX(id) FROM {' . self::CONVS . '} WHERE attemptid = ? AND characterid = ? AND fallback IS NOT NULL',
+            'SELECT MAX(id) FROM {' . self::CONVS . '} WHERE attemptid = ? AND characterid = ? AND (fallback IS NOT NULL OR '
+                . waiting_room::gave_up_sql() . ')',
             [$attemptid, $characterid]
         );
         return $last && !$DB->record_exists_sql(
@@ -993,6 +1039,7 @@ class conversation_manager {
      * @param string $strategy The communication strategy of their latest line
      * @param array|null $story Where the student is in the room's story (story::of())
      * @param array|null $plan With a list of goals: plan()
+     * @param int $seconds How long the AI may take; 0 for the site's limit
      * @return array {reply, mood, gesture, point, wayto, askedway, roleway, progress, attempt}
      */
     private static function ask(
@@ -1005,11 +1052,12 @@ class conversation_manager {
         array $signs = [],
         string $strategy = '',
         ?array $story = null,
-        ?array $plan = null
+        ?array $plan = null,
+        int $seconds = 0
     ): array {
         [, $language] = self::language($card);
         $prompt = (new prompt_builder())->build($card, $turns, $conv, $language, $places, $signs, $strategy, $story, $plan);
-        $reply = ai_client::generate($prompt, $context, $userid);
+        $reply = ai_client::generate($prompt, $context, $userid, $seconds);
         return (new response_parser())->parse($reply, array_column($places, 'id'));
     }
 
