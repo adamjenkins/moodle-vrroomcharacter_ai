@@ -64,14 +64,19 @@ const AGAIN_AFTER = [3000, 8000];
  * @param {number[]} [pauses] Before each further try
  * @returns {Promise<Object>}
  */
-const call = (methodname, args, pauses = AGAIN_AFTER) => new Promise((resolve, reject) => {
-    Ajax.call([{methodname, args}])[0].then(resolve).catch(reject);
-}).catch((error) => {
-    if (!pauses.length || !error || !NOT_NOW.includes(error.errorcode)) {
-        throw error;
+const call = async(methodname, args, pauses = AGAIN_AFTER) => {
+    try {
+        return await new Promise((resolve, reject) => {
+            Ajax.call([{methodname, args}])[0].then(resolve).catch(reject);
+        });
+    } catch (error) {
+        if (!pauses.length || !error || !NOT_NOW.includes(error.errorcode)) {
+            throw error;
+        }
     }
-    return new Promise((resolve) => setTimeout(resolve, pauses[0])).then(() => call(methodname, args, pauses.slice(1)));
-});
+    await new Promise((resolve) => setTimeout(resolve, pauses[0]));
+    return call(methodname, args, pauses.slice(1));
+};
 
 /**
  * The server's turn as the viewer's Turn.
