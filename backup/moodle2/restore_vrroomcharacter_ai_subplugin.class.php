@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Restore of VR Room Character AI: an attempt's conversations, mapped to the restored attempt.
+ * Restore of VR Room Character AI: an attempt's conversations and goals, mapped to the restored attempt.
  *
  * @package    vrroomcharacter_ai
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -23,7 +23,7 @@
  */
 
 /**
- * Restores the conversations under each restored attempt.
+ * Restores the conversations and goals under each restored attempt.
  *
  * @package    vrroomcharacter_ai
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -39,6 +39,7 @@ class restore_vrroomcharacter_ai_subplugin extends restore_subplugin {
         return [
             new restore_path_element($this->get_namefor('conv'), $this->get_pathfor('/convs/conv')),
             new restore_path_element($this->get_namefor('line'), $this->get_pathfor('/convs/conv/lines/line')),
+            new restore_path_element($this->get_namefor('goal'), $this->get_pathfor('/goals/goal')),
         ];
     }
 
@@ -75,6 +76,29 @@ class restore_vrroomcharacter_ai_subplugin extends restore_subplugin {
         if (!$data->convid) {
             return;
         }
-        $DB->insert_record('vrroomcharacter_ai_turn', $data);
+        $oldid = $data->id;
+        $newid = $DB->insert_record('vrroomcharacter_ai_turn', $data);
+        $this->set_mapping($this->get_namefor('line'), $oldid, $newid);
+    }
+
+    /**
+     * One goal of a talk.
+     *
+     * @param array $data
+     * @return void
+     */
+    public function process_vrroomcharacter_ai_goal($data) {
+        global $DB;
+        $data = (object)$data;
+        $data->attemptid = $this->get_new_parentid('vrroom_attempt');
+        $data->vrroomid = $this->get_new_parentid('vrroom');
+        $data->userid = $this->get_mappingid('user', $data->userid);
+        if (!$data->attemptid || !$data->vrroomid || !$data->userid) {
+            return;
+        }
+        // The line is restored by now: the conversations come before the goals in the backup.
+        $data->turnid = empty($data->turnid) ? null
+            : ($this->get_mappingid($this->get_namefor('line'), $data->turnid) ?: null);
+        $DB->insert_record('vrroomcharacter_ai_goal', $data);
     }
 }

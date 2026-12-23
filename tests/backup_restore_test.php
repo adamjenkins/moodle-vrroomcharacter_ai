@@ -111,6 +111,16 @@ final class backup_restore_test extends \advanced_testcase {
         $started = start::execute((int)$fx->cm->id, (int)$attempt->id, 'c-officer');
         say::execute($started['conversationid'], 'Here is my laptop.', -1);
         $this->setAdminUser();
+        $DB->set_field('vrroomcharacter_ai_conv', 'idle', 2, ['id' => $started['conversationid']]);
+        $said = $DB->get_field('vrroomcharacter_ai_turn', 'id', ['convid' => $started['conversationid'],
+            'speaker' => 'student'], MUST_EXIST);
+        $goal = ['vrroomid' => $fx->vrroom->id, 'attemptid' => $attempt->id, 'userid' => $fx->student->id,
+            'characterid' => 'c-officer', 'talk' => '*', 'goalid' => 'g1', 'goaltext' => 'Shows the laptop', 'optional' => 1,
+            'quote' => 'here is my laptop', 'turnid' => $said, 'timeclaimed' => 100, 'timemet' => 101, 'turns' => 1,
+            'hints' => 2, 'timecreated' => 50];
+        $DB->insert_record('vrroomcharacter_ai_goal', $goal);
+        $DB->insert_record('vrroomcharacter_ai_goal', ['goalid' => 'g2', 'quote' => null, 'turnid' => null,
+            'timeclaimed' => null, 'timemet' => null, 'turns' => null] + $goal);
 
         $newcourseid = $this->backup_and_restore($fx->course, $fx->cm, true);
         $instances = get_fast_modinfo($newcourseid)->get_instances_of('vrroom');
@@ -121,14 +131,25 @@ final class backup_restore_test extends \advanced_testcase {
         $this->assertEquals($fx->student->id, $conv->userid);
         $this->assertSame('c-officer', $conv->characterid);
         $this->assertEquals(1, $conv->progress);
+        $this->assertEquals(2, $conv->idle);
         $lines = $DB->get_records('vrroomcharacter_ai_turn', ['convid' => $conv->id], 'id ASC');
         $this->assertSame(
             ['Laptops out, please.', 'Here is my laptop.', 'Thank you.'],
             array_values(array_column($lines, 'text'))
         );
+        // The goals: on the new attempt, and the proof in the restored line.
+        $goals = array_values($DB->get_records('vrroomcharacter_ai_goal', ['vrroomid' => $newvrroomid], 'id ASC'));
+        $this->assertCount(2, $goals);
+        $restored = array_intersect_key((array)$goals[0], $goal);
+        $newline = array_values($lines)[1]->id;
+        $this->assertNotEquals($said, $newline);
+        $this->assertEquals(['vrroomid' => $newvrroomid, 'attemptid' => $newattempt->id, 'turnid' => $newline] + $goal, $restored);
+        $this->assertNull($goals[1]->turnid);
+        $this->assertNull($goals[1]->timemet);
 
         $newcourseid = $this->backup_and_restore($fx->course, $fx->cm, false);
         $instances = get_fast_modinfo($newcourseid)->get_instances_of('vrroom');
         $this->assertSame(0, $DB->count_records('vrroomcharacter_ai_conv', ['vrroomid' => reset($instances)->instance]));
+        $this->assertSame(0, $DB->count_records('vrroomcharacter_ai_goal', ['vrroomid' => reset($instances)->instance]));
     }
 }

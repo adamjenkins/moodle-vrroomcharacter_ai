@@ -63,6 +63,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         )->get_collection());
         $this->assertContains('vrroomcharacter_ai_conv', $names);
         $this->assertContains('vrroomcharacter_ai_turn', $names);
+        $this->assertContains('vrroomcharacter_ai_goal', $names);
 
         provider::export_attempt_data($fx->context, $attempt, ['attempt 1']);
         $data = writer::with_context($fx->context)->get_data(['attempt 1',
@@ -80,5 +81,42 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->setAdminUser();
         \mod_vrroom\local\attempt\attempt_manager::delete_attempt($attempt);
         $this->assertSame(0, $DB->count_records('vrroomcharacter_ai_conv'));
+    }
+
+    /**
+     * Every field of the goal table is in the metadata; an attempt's goals are exported with the student's words, and deleted
+     * with the attempt, also when it has no conversation left; another attempt's stay.
+     *
+     * @return void
+     */
+    public function test_goals(): void {
+        global $DB;
+        $fx = $this->setup_room();
+        $attempt = $this->attempt($fx);
+        $goal = ['vrroomid' => $fx->vrroom->id, 'attemptid' => $attempt->id, 'userid' => $fx->student->id,
+            'characterid' => 'c-officer', 'talk' => '*', 'goalid' => 'g1', 'goaltext' => 'Shows the laptop', 'optional' => 0,
+            'quote' => 'here is my laptop', 'turnid' => 5, 'timeclaimed' => 100, 'timemet' => 100, 'turns' => 2, 'hints' => 1,
+            'timecreated' => 50];
+        $DB->insert_record('vrroomcharacter_ai_goal', $goal);
+        $DB->insert_record('vrroomcharacter_ai_goal', ['goalid' => 'g2', 'goaltext' => 'Says thanks', 'quote' => null,
+            'turnid' => null, 'timeclaimed' => null, 'timemet' => null, 'turns' => null, 'hints' => 0] + $goal);
+        $other = $DB->insert_record('vrroomcharacter_ai_goal', ['attemptid' => $attempt->id + 1] + $goal);
+
+        $collection = provider::get_metadata(new \core_privacy\local\metadata\collection('vrroomcharacter_ai'));
+        foreach ($collection->get_collection() as $item) {
+            if ($item->get_name() === 'vrroomcharacter_ai_goal') {
+                $this->assertEqualsCanonicalizing(array_keys($goal), array_keys($item->get_privacy_fields()));
+            }
+        }
+
+        provider::export_attempt_data($fx->context, $attempt, ['attempt 1']);
+        $data = writer::with_context($fx->context)->get_data(['attempt 1', get_string('privacy:goals', 'vrroomcharacter_ai')]);
+        $this->assertSame(['Shows the laptop', 'Says thanks'], array_column($data->goals, 'goal'));
+        $this->assertSame('here is my laptop', $data->goals[0]['quote']);
+        $this->assertNull($data->goals[1]['timemet']);
+
+        $this->assertSame(0, $DB->count_records('vrroomcharacter_ai_conv'));
+        provider::delete_attempts_data([(int)$attempt->id]);
+        $this->assertEquals([$other], $DB->get_fieldset_select('vrroomcharacter_ai_goal', 'id', '1 = 1'));
     }
 }

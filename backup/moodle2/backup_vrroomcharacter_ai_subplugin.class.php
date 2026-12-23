@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Backup of VR Room Character AI: an attempt's conversations go with it, with user data.
+ * Backup of VR Room Character AI: an attempt's conversations and goals go with it, with user data.
  *
  * @package    vrroomcharacter_ai
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -23,7 +23,7 @@
  */
 
 /**
- * Adds an attempt's AI conversations and their lines to mod_vrroom's attempt element.
+ * Adds an attempt's AI conversations, their lines and the goals of its talks to mod_vrroom's attempt element.
  *
  * @package    vrroomcharacter_ai
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -40,20 +40,28 @@ class backup_vrroomcharacter_ai_subplugin extends backup_subplugin {
         $wrapper = new backup_nested_element($this->get_recommended_name());
         $convs = new backup_nested_element('convs');
         $conv = new backup_nested_element('conv', ['id'], ['userid', 'characterid', 'status', 'progress', 'steps',
-            'turns', 'attempts', 'fallback', 'opening', 'timecreated', 'timemodified']);
+            'turns', 'attempts', 'fallback', 'opening', 'idle', 'timecreated', 'timemodified']);
         $lines = new backup_nested_element('lines');
         $line = new backup_nested_element('line', ['id'], ['speaker', 'text', 'progress', 'attempt', 'mood',
             'spokenchars', 'signs', 'strategy', 'glitch', 'timecreated']);
+        $goals = new backup_nested_element('goals');
+        $goal = new backup_nested_element('goal', ['id'], ['userid', 'characterid', 'talk', 'goalid', 'goaltext',
+            'optional', 'quote', 'turnid', 'timeclaimed', 'timemet', 'turns', 'hints', 'timecreated']);
 
         $subplugin->add_child($wrapper);
         $wrapper->add_child($convs);
         $convs->add_child($conv);
         $conv->add_child($lines);
         $lines->add_child($line);
+        // After the conversations: a goal names the line its proof is in, and the restore maps that.
+        $wrapper->add_child($goals);
+        $goals->add_child($goal);
 
         $conv->set_source_table('vrroomcharacter_ai_conv', ['attemptid' => backup::VAR_PARENTID], 'id ASC');
         $line->set_source_table('vrroomcharacter_ai_turn', ['convid' => backup::VAR_PARENTID], 'id ASC');
+        $goal->set_source_table('vrroomcharacter_ai_goal', ['attemptid' => backup::VAR_PARENTID], 'id ASC');
         $conv->annotate_ids('user', 'userid');
+        $goal->annotate_ids('user', 'userid');
         return $subplugin;
     }
 }

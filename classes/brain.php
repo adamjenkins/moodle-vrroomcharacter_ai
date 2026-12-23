@@ -20,6 +20,7 @@ use vrroomcharacter_ai\local\ai\ai_client;
 use vrroomcharacter_ai\local\character_settings;
 use vrroomcharacter_ai\local\conversation_manager;
 use vrroomcharacter_ai\local\glitches;
+use vrroomcharacter_ai\local\goal_report;
 use vrroomcharacter_ai\local\speech\server;
 
 /**
@@ -152,7 +153,7 @@ class brain extends \mod_vrroom\local\character\brain {
 
     /**
      * Links mod_vrroom adds under the activity's navigation (contract "Navigation nodes", DESIGN.md): the "AI
-     * conversations" page, for those who see the activity's reports, while AI characters are on for the site.
+     * conversations" and "Goals" pages, for those who see the activity's reports, while AI characters are on for the site.
      * Core never dispatches secondary_extend on module pages, so mod_vrroom asks each enabled brain for these in
      * vrroom_extend_settings_navigation().
      *
@@ -168,6 +169,36 @@ class brain extends \mod_vrroom\local\character\brain {
             'text' => get_string('conversations', 'vrroomcharacter_ai'),
             'url' => new \moodle_url('/mod/vrroom/character/ai/transcripts.php', ['id' => $cm->id]),
             'icon' => new \pix_icon('i/report', ''),
+        ], [
+            'key' => 'vrroomcharacter_ai_goals',
+            'text' => get_string('goalreport', 'vrroomcharacter_ai'),
+            'url' => new \moodle_url('/mod/vrroom/character/ai/goalreport.php', ['id' => $cm->id]),
+            'icon' => new \pix_icon('i/report', ''),
         ]];
+    }
+
+    /**
+     * A short warning on the activity page when goals look hard to reach, with a link to the report: for those who see the
+     * activity's reports, and about the students that report shows them. The count is a few minutes old at most.
+     *
+     * @param \cm_info $cm The VR room
+     * @return string HTML; '' for nothing to say
+     */
+    public function activity_notice(\cm_info $cm): string {
+        global $OUTPUT;
+        if (!conversation_manager::site_enabled() || !has_capability('mod/vrroom:viewreports', $cm->context)) {
+            return '';
+        }
+        $count = goal_report::problem_count((int)$cm->instance, goal_report::group($cm));
+        if (!$count) {
+            return '';
+        }
+        $text = $count === 1 ? get_string('goalreport_noticeone', 'vrroomcharacter_ai')
+            : get_string('goalreport_notice', 'vrroomcharacter_ai', $count);
+        $link = \html_writer::link(
+            new \moodle_url('/mod/vrroom/character/ai/goalreport.php', ['id' => $cm->id]),
+            get_string('goalreport_noticelink', 'vrroomcharacter_ai')
+        );
+        return $OUTPUT->notification($text . ' ' . $link, \core\output\notification::NOTIFY_WARNING, false);
     }
 }
