@@ -79,6 +79,11 @@ class waiting_room {
             throw new \moodle_exception('error:aifailed', 'vrroomcharacter_ai');
         }
         if ($lock) {
+            if (!$preview && !empty($conv->waitasked)) {
+                // They wait no more, their place counts instead. How long they asked still stands there, should this process die.
+                $DB->update_record(conversation_manager::CONVS, (object)['id' => $conv->id,
+                    'waitsince' => $since - self::LEFT, 'waitasked' => $conv->waitasked - self::LEFT]);
+            }
             $seconds = $waited > 0 ? min(ai_client::timeout(), self::PATIENCE - $waited) : ai_client::timeout();
             return ['lock' => $lock, 'seconds' => $seconds, 'from' => $now];
         }
@@ -150,13 +155,14 @@ class waiting_room {
     }
 
     /**
-     * How long an answer takes in a full room of this size: the time it stands in line at the AI server included.
+     * How long an answer takes in a full room of this size: the time it stands in line at the AI server included. Never so long
+     * that the first in line may not wait: only while somebody waits does the room learn that the AI is quick again.
      *
      * @param int $most
      * @return float Seconds
      */
     private static function usual(int $most): float {
-        return (float)(\cache::make('vrroomcharacter_ai', 'rate')->get('usual' . $most) ?: self::USUAL);
+        return min(self::PATIENCE / 2, (float)(\cache::make('vrroomcharacter_ai', 'rate')->get('usual' . $most) ?: self::USUAL));
     }
 
     /**

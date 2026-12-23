@@ -55,10 +55,16 @@ const NOT_NOW = ['upgraderunning', 'dbconnectionfailed', 'sessionwaiterr'];
 /** The answer that says: others are first. Asked again after this long (ms), up to half as much more by chance. */
 const OTHERS_FIRST = 'error:aibusy';
 const OTHERS_PAUSE = 1500;
-/** Such an answer comes at once: a request that fails without one after longer (ms) may have been let in, and is not sent twice. */
-const OTHERS_QUICK = 3000;
+/** A browser without a network fails at once: a request that fails later (ms) may have been let in, and is not sent twice. */
+const OTHERS_QUICK = 300;
 /** How long (ms) a line is sent again: the viewer gives up after 45 s. */
 const OTHERS_PATIENCE = 42000;
+/** How often (ms) to look whether the sound was switched off while a voice is waited for or heard. */
+const MUTE_LOOK = 500;
+/** Seconds a browser's own voice may take to begin; the letters it says at the least in a second; and seconds more, to be sure. */
+const BROWSER_START = 20;
+const BROWSER_LETTERS = 8;
+const BROWSER_MORE = 5;
 /** After how long (ms) the room is told that others are first. */
 const OTHERS_TOLD = 5000;
 
@@ -317,7 +323,8 @@ const recogniseInBrowser = (lang, control) => new Promise((resolve, reject) => {
  * @param {Object} context {cmid, attemptid (0 in a teacher's preview), characterid, sceneid, name, preview,
  *     opening? (the line its script opens with now),
  *     hold? (fn), places? (fn), muted? (fn),
- *     waiting? (fn: others are first; called again and again after 5 s of it)}
+ *     waiting? (fn: others are first; called again and again after 5 s of it),
+ *     sounding? (fn(seconds): the line's voice lives, and its next sign comes within so many seconds, 5 when it does not say)}
  * @returns {Object} {start, say, repair, hush, close, listen?, speak?}
  */
 export const createSource = (config, context) => {
@@ -471,10 +478,17 @@ export const createSource = (config, context) => {
             utterance.rate = rateFor('', 0, pace, state.manner);
             utterance.onboundary = (e) => {
                 state.heard = e.charIndex;
+                if (++boundaries > 1) {
+                    state.alive();
+                }
             };
+            // Many browsers' voices tell nothing between their start and their end.
+            state.alive(BROWSER_START);
             utterance.onstart = () => {
                 state.sounding = true;
+                state.alive(Math.ceil(text.length / BROWSER_LETTERS) + BROWSER_MORE);
             };
+            let boundaries = 0;
             utterance.onend = resolve;
             utterance.onerror = resolve;
             window.speechSynthesis.cancel();
@@ -500,8 +514,19 @@ export const createSource = (config, context) => {
                 if (state.browser) {
                     window.speechSynthesis?.cancel();
                 }
+            }, alive: (seconds) => {
+                // One that was stopped says nothing more: the room would take it for the line after it.
+                if (!state.cancelled && typeof context.sounding === 'function') {
+                    context.sounding(seconds);
+                }
             }};
             speaking = state;
+            // A voice may come late and outlive the room's own patience with it: the sound switch silences it all the same.
+            const looking = setInterval(() => {
+                if (typeof context.muted === 'function' && context.muted()) {
+                    state.cancel();
+                }
+            }, MUTE_LOOK);
             try {
                 if (speech.speak === 'server') {
                     try {
@@ -516,6 +541,7 @@ export const createSource = (config, context) => {
                     await speakInBrowser(state, turn.text);
                 }
             } finally {
+                clearInterval(looking);
                 state.finished = true;
             }
         };

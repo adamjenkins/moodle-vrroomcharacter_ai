@@ -328,16 +328,20 @@ class conversation_manager {
         $lines = self::turns($conv);
         $said = count(array_filter($lines, fn($line) => $line->speaker === 'student'));
         $last = end($lines) ?: null;
-        $waits = !empty($conv->waitsince) && $conv->waitasked >= time() - waiting_room::LEFT
-            && $conv->waitsince > time() - waiting_room::LONG;
-        if (!$waits && !empty($conv->waitsince)) {
-            // A line nobody waits for any more; the next one is another.
+        $waits = !empty($conv->waitsince) && $conv->waitasked >= time() - waiting_room::LEFT;
+        if (!empty($conv->waitsince)) {
+            // Asked in vain until the viewer gave up: as after any other failure of the AI, which must not be forgotten.
+            $vain = $conv->waitasked >= $conv->waitsince + waiting_room::LONG;
             $conv->waitsince = null;
             $conv->waitasked = null;
-            $DB->update_record(self::CONVS, (object)['id' => $conv->id, 'waitsince' => null, 'waitasked' => null]);
+            $DB->update_record(self::CONVS, (object)(['id' => $conv->id, 'waitsince' => null, 'waitasked' => null]
+                + ($vain ? ['fallback' => 'aifailed'] : [])));
+            if ($vain) {
+                return null;
+            }
         }
         if (!$said && $waits && $last) {
-            // The same talk in a second window, while its first line waits for the AI: its place in the line stands.
+            // Opened again while their first line waits for the AI: the same talk; the next line is a new one.
             $list = goals::for_talk($card, $conv->opening);
             return [$conv, self::turn($conv, $last->text, 'neutral', 'wave')
                 + self::goal_count($list ? goals::rows($conv, $list) : [])];

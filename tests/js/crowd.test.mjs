@@ -85,9 +85,10 @@ const listen = () => {
  *
  * @param {string} name
  * @param {Object} server {say(name) → Promise, speak(name, line, chunk) → Promise}
+ * @param {Object} [more] More of the room's context
  * @returns {Promise<Object>} {source, calls}
  */
-const page = async(name, server) => {
+const page = async(name, server, more = {}) => {
     // A page of its own counts its own requests.
     const {createSource: create} = name ? await import(`../../amd/src/source-lazy.js?${name}`) : {createSource};
     const calls = [];
@@ -107,7 +108,8 @@ const page = async(name, server) => {
         calls.push([methodname.slice('vrroomcharacter_ai_'.length), args]);
         return answer[methodname](args);
     }};
-    const source = create({policy: true, speech: {speak: 'server', pace: 0}}, {cmid: 1, attemptid: 1, characterid: name});
+    const source = create({policy: true, speech: {speak: 'server', pace: 0}}, {cmid: 1, attemptid: 1, characterid: name,
+        ...more});
     await source.start();
     return {source, calls};
 };
@@ -259,8 +261,85 @@ test('a gap in the network while a line waits does not end the talk; a request t
     // Without having been told to wait, or after so long that the AI may have been asked: over, as before.
     assert.deepEqual(await say([[100, new TypeError('no network')]], 9000), ['no network', 1]);
     assert.deepEqual(await say([[100, busy()], [3500, new TypeError('cut off')]], 9000), ['cut off', 2]);
+    assert.deepEqual(await say([[100, busy()], [1000, new TypeError('cut off')]], 9000), ['cut off', 2], 'let in, perhaps');
     // And not for longer than the viewer waits.
     const [end, tries] = await say(Array.from({length: 60}, () => [100, busy()]), 60000);
     assert.equal(end, 'busy');
     assert.ok(tries > 15 && tries < 30, `${tries} tries`);
+});
+
+test('the sound switched off silences a voice that came late, whatever the room still knows of it', async(t) => {
+    t.mock.timers.enable({apis: ['setTimeout', 'setInterval', 'Date']});
+    const played = listen();
+    let muted = false;
+    const {source} = await page('mute', {speak: async(name, line, chunk) => {
+        await new Promise((resolve) => setTimeout(resolve, chunk ? 100 : 9000));
+        return part(`part ${chunk}`, 8);
+    }}, {muted: () => muted});
+    let over = false;
+    source.speak({text: 'Hello.'}).then(() => {
+        over = true;
+        return undefined;
+    }).catch(() => undefined);
+    await run(t, 14000);
+    muted = true;
+    await run(t, 1500);
+    const heard = played.length;
+    assert.ok(over && heard < 4);
+    await run(t, 9000);
+    assert.equal(played.length, heard);
+});
+
+test('a voice says that it is alive: while it is waited for, while it sounds, and no more once it was stopped', async(t) => {
+    t.mock.timers.enable({apis: ['setTimeout', 'setInterval', 'Date']});
+    listen();
+    const {Audio: Plain} = globalThis;
+    let stuck = false;
+    globalThis.Audio = class extends Plain {
+        play() {
+            this.currentTime = 0;
+            this.ticks = setInterval(() => {
+                this.currentTime += stuck ? 0 : 0.25;
+                this.ontimeupdate?.();
+            }, 250);
+            return super.play();
+        }
+        pause() {
+            clearInterval(this.ticks);
+            super.pause();
+        }
+    };
+    const signs = [];
+    const from = Date.now();
+    const {source} = await page('alive', {speak: async(name, line, chunk) => {
+        await new Promise((resolve) => setTimeout(resolve, chunk ? 9000 : 6000));
+        return part(`part ${chunk}`, 3);
+    }}, {sounding: (seconds) => signs.push([Date.now() - from, seconds])});
+    source.speak({text: 'Hello. How are you? Good.'}).catch(() => undefined);
+    // At once: so long may the first part take.
+    assert.deepEqual(signs, [[0, 20]]);
+    // The room's own rule: no sign in time, and the voice is let go.
+    const letgo = () => signs.findIndex(([at, seconds], i) => (signs[i + 1]?.[0] ?? Date.now() - from) - at > (seconds ?? 5) * 1000);
+    await run(t, 14000);
+    assert.equal(letgo(), -1, JSON.stringify(signs.slice(-3)));
+    // Heard from 6 s to 9 s, and the next part comes at 15 s: waited for again.
+    assert.ok(signs.some(([at, seconds]) => at > 8900 && at < 9500 && seconds === 20));
+    await run(t, 2000);
+    // A sound that hangs gives no sign.
+    stuck = true;
+    await run(t, 200);
+    const before = signs.length;
+    await run(t, 800);
+    assert.equal(signs.length, before);
+    stuck = false;
+    await run(t, 500);
+    assert.ok(signs.length > before);
+    source.hush();
+    const last = signs.length;
+    await run(t, 30000);
+    assert.equal(signs.length, last);
+    // Nothing sounds: no harm. And a room that knows nothing of it is served as before.
+    source.hush();
+    const {source: old} = await page('older room', {speak: async() => part('x')});
+    await Promise.race([old.speak({text: 'Hello.'}), run(t, 5000)]);
 });

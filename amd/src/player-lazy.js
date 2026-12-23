@@ -79,7 +79,8 @@ export const rateFor = (text, seconds, pace, manner = '', lift = 1) => {
  * Plays one part to its end, or until state.cancelled.
  *
  * @param {Object} part {text, pause (a silence comes before it), lift (rateFor()), mimetype, audio (base64)}
- * @param {Object} state {cancelled, volume (0..1, optional)}; gets `audio`, the element, to pause it by, and `sounding`
+ * @param {Object} state {cancelled, volume (0..1, optional), alive (as playLine())}; gets `audio`, the element, to pause it by,
+ *     and `sounding`
  * @param {number} pace As rateFor()
  * @param {string} [manner] As rateFor()
  * @returns {Promise<void>} Rejects when it cannot be played
@@ -109,6 +110,15 @@ const playPart = async(part, state, pace, manner) => {
         audio.onended = resolve;
         audio.onpause = resolve;
         audio.onerror = () => reject(new Error('Audio failed'));
+        // Alive while it moves on: one that hangs says nothing.
+        let at = 0;
+        audio.ontimeupdate = () => {
+            if (audio.currentTime > at) {
+                at = audio.currentTime;
+                state.alive?.();
+            }
+        };
+        state.alive?.();
         audio.play().catch(reject);
         state.sounding = true;
     });
@@ -171,7 +181,8 @@ const ask = (fetchPart, chunk, want) => new Promise((resolve, reject) => {
  * Plays every part of a line. The next one is asked for while one is heard, so that no gap comes between them.
  *
  * @param {Function} fetchPart (number) => Promise of {text, count, mimetype, audio}
- * @param {Object} state {cancelled, heard}: heard counts the characters played; gets `sounding` when the first sound begins
+ * @param {Object} state {cancelled, heard, alive (optional)}: heard counts the characters played; gets `sounding` when the first
+ *     sound begins; alive(seconds) is called while the line lives, with how long its next sign may take when that is long
  * @param {number} pace As rateFor()
  * @param {string} [manner] As rateFor()
  * @param {number} [wait] Milliseconds to wait for a part: PATIENCE while the line stands, WAIT for what is said in passing
@@ -188,10 +199,12 @@ export const playLine = async(fetchPart, state, pace, manner = '', wait = PATIEN
     let next = order(0);
     for (let chunk = 0; next && !state.cancelled; chunk++) {
         next.want.since = Date.now();
+        state.alive?.(wait / 1000);
         const part = await next.coming;
         if (!part || state.cancelled) {
             return;
         }
+        state.alive?.();
         next = chunk + 1 < part.count ? order(chunk + 1) : null;
         await playPart(part, state, pace, manner);
         if (!state.cancelled) {

@@ -220,6 +220,49 @@ final class waiting_room_test extends \advanced_testcase {
     }
 
     /**
+     * Who has been let in does not count among those who wait: every free place is taken.
+     *
+     * @return void
+     */
+    public function test_let_in_is_not_waiting(): void {
+        global $DB;
+        $this->room_for(3);
+        $clock = $this->mock_clock_with_frozen();
+        $inside = array_map(fn() => $this->hold(waiting_room::now_or_not()), range(1, 3));
+        [$anna, $ben, $cleo] = array_map(fn($id) => $this->talk($id), [5, 6, 7]);
+        foreach ([$anna, $ben, $cleo] as $who) {
+            $this->assertSame('error:aibusy', self::told(fn() => $this->enter($who)));
+            $clock->bump(1);
+        }
+        array_map(fn($place) => $this->go($place), $inside);
+        foreach ([$anna, $ben, $cleo] as $who) {
+            $this->assertSame('', self::told(fn() => $this->enter($who)));
+        }
+        // How long she has asked still stands there, should her process die.
+        $this->assertNotNull($DB->get_field(conversation_manager::CONVS, 'waitasked', ['id' => $anna]));
+    }
+
+    /**
+     * After a slow spell of the AI the first in line may still wait, and so the room learns that answers are quick again.
+     *
+     * @return void
+     */
+    public function test_a_slow_spell_passes(): void {
+        $this->room_for(3);
+        $clock = $this->mock_clock_with_frozen();
+        $rate = \cache::make('vrroomcharacter_ai', 'rate');
+        $rate->set('usual3', 38.0);
+        $anna = $this->talk(5);
+        for ($i = 0; $i < 6; $i++) {
+            $inside = array_map(fn() => $this->hold(waiting_room::now_or_not()), range(1, 3));
+            $this->assertSame('error:aibusy', self::told(fn() => $this->enter($anna)));
+            $clock->bump(4);
+            array_map(fn($place) => $this->go($place), $inside);
+        }
+        $this->assertLessThan(6, $rate->get('usual3'));
+    }
+
+    /**
      * The answer has the time that is left of the viewer's patience; a wait that is hopeless ends at once, and the script steps in;
      * so it may when the student asked until the viewer gave up; without a limit nobody waits.
      *
@@ -245,7 +288,6 @@ final class waiting_room_test extends \advanced_testcase {
         $this->go($inside, false);
         $place = $this->enter($anna);
         $this->assertSame(waiting_room::PATIENCE - 20, $place['seconds']);
-        $DB->set_field(conversation_manager::CONVS, 'waitasked', null, ['id' => $anna]);
 
         // A class at once: the first wait, for the others it would take too long.
         $told = [];
@@ -273,8 +315,8 @@ final class waiting_room_test extends \advanced_testcase {
     }
 
     /**
-     * The same person opened in a second window while the first line waits: the talk goes on, and so does the wait. Opened again
-     * later, the next line is a new one. A greeting by the AI needs a place, too, and is the server's own when there is none.
+     * The same person opened again while the first line waits: the talk goes on, and the next line is a new one, whoever sends it.
+     * That somebody asked in vain is not forgotten.
      *
      * @return void
      */
@@ -285,6 +327,7 @@ final class waiting_room_test extends \advanced_testcase {
         $this->room_for(1);
         $this->setUser($fx->student);
         $attempt = $this->attempt($fx);
+        $clock = $this->mock_clock_with_frozen(time());
         $open = fn(string $who = 'c-officer') => start::execute((int)$fx->cm->id, (int)$attempt->id, $who);
         $first = $open();
         $inside = $this->hold(waiting_room::now_or_not());
@@ -292,11 +335,20 @@ final class waiting_room_test extends \advanced_testcase {
         $second = $open();
         $this->assertSame($first['conversationid'], $second['conversationid']);
         $this->assertSame($first['turn']['text'], $second['turn']['text']);
-        $since = (int)$DB->get_field(conversation_manager::CONVS, 'waitsince', ['id' => $first['conversationid']]);
-        $this->assertGreaterThan(0, $since);
-        $old = ['id' => $first['conversationid'], 'waitsince' => $since - 40, 'waitasked' => $since - 1];
-        $DB->update_record(conversation_manager::CONVS, (object)$old);
-        $this->assertNotSame($first['conversationid'], $open()['conversationid']);
+        // Reading and typing is no waiting: the next line is a new one, with all the time there is.
         $this->go($inside);
+        $clock->bump(35);
+        $row = $DB->get_record(conversation_manager::CONVS, ['id' => $first['conversationid']]);
+        $place = $this->hold(waiting_room::enter($row));
+        $this->assertSame(40, $place['seconds']);
+        $this->go($place);
+
+        // Opened again by somebody who had asked in vain until the viewer gave up: a fresh talk, and the script may stand in.
+        $since = time() - waiting_room::LONG - 5;
+        $DB->update_record(conversation_manager::CONVS, (object)['id' => $first['conversationid'], 'waitsince' => $since,
+            'waitasked' => $since + waiting_room::LONG]);
+        $this->assertTrue(conversation_manager::fell_back((int)$attempt->id, 'c-officer'));
+        $this->assertNotSame($first['conversationid'], $open()['conversationid']);
+        $this->assertTrue(conversation_manager::fell_back((int)$attempt->id, 'c-officer'));
     }
 }

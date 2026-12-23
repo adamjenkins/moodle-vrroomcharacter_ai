@@ -52,6 +52,8 @@ class provider implements
             'turns' => 'privacy:metadata:conv:turns',
             'attempts' => 'privacy:metadata:conv:attempts',
             'fallback' => 'privacy:metadata:conv:fallback',
+            'waitsince' => 'privacy:metadata:conv:waitsince',
+            'waitasked' => 'privacy:metadata:conv:waitasked',
             'timecreated' => 'privacy:metadata:conv:timecreated',
             'timemodified' => 'privacy:metadata:conv:timemodified',
         ], 'privacy:metadata:conv');
@@ -127,6 +129,8 @@ class provider implements
                     'turns' => $conv->turns,
                     'attempts' => $conv->attempts,
                     'fallback' => $conv->fallback,
+                    'waitsince' => $conv->waitsince ? transform::datetime($conv->waitsince) : null,
+                    'waitasked' => $conv->waitasked ? transform::datetime($conv->waitasked) : null,
                     'timecreated' => transform::datetime($conv->timecreated),
                     'timemodified' => transform::datetime($conv->timemodified),
                     'lines' => $lines,
