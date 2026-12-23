@@ -237,7 +237,8 @@ class conversation_manager {
             $opening = self::own_words('onemomentopening', $card);
         } else if ($opening === '') {
             try {
-                $result = self::ask($card, [], $conv, $context, (int)$USER->id);
+                $story = self::story($cm, $attempt, $conv);
+                $result = self::ask($card, [], $conv, $context, (int)$USER->id, [], [], '', $story);
             } catch (\moodle_exception $e) {
                 if ($attempt) {
                     $conv->status = self::CLOSED;
@@ -363,9 +364,19 @@ class conversation_manager {
         $vrroom = $DB->get_record('vrroom', ['id' => $conv->vrroomid], 'id, course', MUST_EXIST);
         [, $cm] = get_course_and_cm_from_instance($vrroom->id, 'vrroom', $vrroom->course);
         $context = \context_module::instance($cm->id);
+        $story = self::story($cm, $attempt, $conv);
+        // Asked what to do now, a guide says it; the others say who the guide is.
+        $asksnext = understanding::asks_next($text) && story::answer($story) !== '';
+        $target = $asksnext ? ($story['next'] ?? null) : null;
         if ($places) {
             $finder = \core\di::get(places::class);
-            $places = $finder->for_prompt($places, $finder->allowed_ids($cm, (string)$conv->characterid, $attempt), $text);
+            $allowed = $finder->allowed_ids($cm, (string)$conv->characterid, $attempt);
+            $places = $finder->for_prompt($places, $allowed, $text . ' ' . ($target['name'] ?? ''));
+        }
+        $waits = !empty($story['waits']);
+        if ($waits) {
+            // No kind close after many tries either: mod_vrroom does not take an ending whose task is still locked.
+            $card['effort'] = 0;
         }
 
         $last = end($turns) ?: null;
@@ -383,7 +394,7 @@ class conversation_manager {
         $prompturns[] = (object)['speaker' => 'student', 'text' => $text];
 
         $strategy = understanding::strategy($text);
-        $signs = $card['check'] ? understanding::signs($text, $turns, self::language($card)[0]) : [];
+        $signs = $card['check'] && !$asksnext ? understanding::signs($text, $turns, self::language($card)[0]) : [];
 
         $preview = self::is_preview($conv);
         $lock = $preview ? null : self::pending_lock($conv);
@@ -398,7 +409,7 @@ class conversation_manager {
                 // would wait for it before reaching the check above. A preview keeps its session: it is stored there.
                 \core\session\manager::write_close();
             }
-            $result = self::ask($card, $prompturns, $conv, $context, (int)$conv->userid, $places, $signs, $strategy);
+            $result = self::ask($card, $prompturns, $conv, $context, (int)$conv->userid, $places, $signs, $strategy, $story);
         } catch (\moodle_exception $e) {
             if (!$preview) {
                 $DB->set_field(self::CONVS, 'fallback', 'aifailed', ['id' => $conv->id]);
@@ -423,7 +434,12 @@ class conversation_manager {
             $name = array_column($places, 'name', 'id')[$result['point']] ?? $result['wayto'];
             $result['progress'] = places::named_in((string)$card['goal'], $name) ? $result['progress'] : 0;
         }
-        if ($strategy !== '' || $signs) {
+        if ($target && !$target['self'] && in_array($target['target'], array_column($places, 'id'), true)) {
+            // The guide points at who or what comes next, whatever the model made of it.
+            $result['point'] = $target['target'];
+            $result['gesture'] = 'point';
+        }
+        if ($strategy !== '' || $signs || $asksnext) {
             // Asking to hear it again is a good strategy and being lost is no fault: never a step back.
             $result['progress'] = max(0, $result['progress']);
         }
@@ -431,13 +447,18 @@ class conversation_manager {
             // Nor progress, whatever the model says (gemma3:12b gave it 6 times of 6): it would lead to any goal.
             $result['progress'] = 0;
         }
+        if ($waits) {
+            // The goal belongs to a task the story has not come to: nothing the student says can reach it yet.
+            $result['progress'] = min(0, $result['progress']);
+        }
         $conv->progress = max(0, (int)$conv->progress + $result['progress']);
-        if ($result['wayto'] === '' || $result['progress'] > 0) {
-            // A turn that was only asking the way is left out of the effort count: neither a try nor a wasted turn.
+        if (!$waits && ($result['wayto'] === '' || $result['progress'] > 0)) {
+            // A turn that was only asking the way is left out of the effort count: neither a try nor a wasted turn. So are those
+            // while the goal waits for the story.
             $conv->turns = (int)$conv->turns + 1;
             $conv->attempts = (int)$conv->attempts + ($result['attempt'] ? 1 : 0);
         }
-        $ending = self::ending($conv, $card);
+        $ending = $waits ? '' : self::ending($conv, $card);
         if ($ending !== '') {
             $conv->status = $ending;
         }
@@ -739,6 +760,35 @@ class conversation_manager {
     }
 
     /**
+     * Where the student is in the room's story, with the character's last line of an earlier talk of theirs in `said`.
+     *
+     * @param \cm_info $cm
+     * @param \stdClass|null $attempt
+     * @param \stdClass $conv The conversation now (without an id yet when it starts)
+     * @return array|null
+     */
+    private static function story(\cm_info $cm, ?\stdClass $attempt, \stdClass $conv): ?array {
+        global $DB;
+        $context = \context_module::instance($cm->id);
+        $story = story::of($cm, (string)$conv->characterid, $attempt, fn($text) => self::plain($text, $context));
+        if (!$story) {
+            return null;
+        }
+        // Only a talk in which the student said something.
+        $said = $DB->get_records_sql(
+            'SELECT t.id, t.text FROM {' . self::TURNS . '} t JOIN {' . self::CONVS . "} c ON c.id = t.convid
+              WHERE c.attemptid = ? AND c.characterid = ? AND c.id <> ? AND t.speaker = 'character'
+                AND EXISTS (SELECT 1 FROM {" . self::TURNS . "} s WHERE s.convid = c.id AND s.speaker = 'student' AND s.id < t.id)
+           ORDER BY t.id DESC",
+            [$conv->attemptid, $conv->characterid, (int)($conv->id ?? 0)],
+            0,
+            1
+        );
+        $line = $said ? prompt_builder::neutralise((string)reset($said)->text, '') : '';
+        return ['said' => \core_text::substr($line, 0, story::MAX_LINE)] + $story;
+    }
+
+    /**
      * One AI call: the prompt built, the reply read.
      *
      * @param array $card
@@ -749,6 +799,7 @@ class conversation_manager {
      * @param array[] $places The places the character may point at (places::for_prompt())
      * @param string[] $signs The signs that the student is lost
      * @param string $strategy The communication strategy of their latest line
+     * @param array|null $story Where the student is in the room's story (story::of())
      * @return array {reply, mood, gesture, point, wayto, askedway, roleway, progress, attempt}
      */
     private static function ask(
@@ -759,10 +810,11 @@ class conversation_manager {
         int $userid,
         array $places = [],
         array $signs = [],
-        string $strategy = ''
+        string $strategy = '',
+        ?array $story = null
     ): array {
         [, $language] = self::language($card);
-        $prompt = (new prompt_builder())->build($card, $turns, $conv, $language, $places, $signs, $strategy);
+        $prompt = (new prompt_builder())->build($card, $turns, $conv, $language, $places, $signs, $strategy, $story);
         $reply = ai_client::generate($prompt, $context, $userid);
         return (new response_parser())->parse($reply, array_column($places, 'id'));
     }

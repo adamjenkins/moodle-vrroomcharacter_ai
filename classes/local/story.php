@@ -1,0 +1,156 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace vrroomcharacter_ai\local;
+
+use vrroomcharacter_ai\local\ai\prompt_builder;
+
+/**
+ * Where the student is in the room's story, in words for the prompt: what they have done, what they carry, whom they talked to,
+ * and for a guide what comes next.
+ *
+ * It comes from mod_vrroom's own record of the attempt (host::story()), never from the browser. Without it a character knew of
+ * nothing: a student with the drawing in their bag said "I have it" and heard "I do not know what you mean" (2026-12-23).
+ *
+ * @package    vrroomcharacter_ai
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class story {
+    /** Most tasks, things and people named: a small model minds a short list. */
+    const MOST = 4;
+    /** Longest description of a thing, in characters. */
+    const MAX_TEXT = 50;
+    /** Longest line quoted from an earlier talk, in characters. */
+    const MAX_LINE = 120;
+
+    /**
+     * The story so far for a character, its texts plain.
+     *
+     * @param \cm_info $cm The activity, its context and the user's capability already checked
+     * @param string $characterid
+     * @param \stdClass|null $attempt The caller's own attempt; null in a teacher's preview
+     * @param callable $plain Teacher-written text to plain text
+     * @return array|null As mod_vrroom's host::story(); null in a preview or when mod_vrroom cannot say
+     */
+    public static function of(\cm_info $cm, string $characterid, ?\stdClass $attempt, callable $plain): ?array {
+        $host = \mod_vrroom\local\character\host::class;
+        $story = $attempt && method_exists($host, 'story') ? $host::story($cm, $characterid, $attempt) : null;
+        if (!$story) {
+            return null;
+        }
+        $line = fn($text): string => prompt_builder::neutralise($plain((string)$text), '');
+        $story['done'] = array_map($line, $story['done']);
+        $story['guides'] = array_map($line, $story['guides']);
+        foreach (['carries', 'met'] as $list) {
+            $story[$list] = array_map(fn($entry) => array_map($line, $entry), $story[$list]);
+        }
+        if ($story['next']) {
+            foreach (['title', 'name', 'room'] as $key) {
+                $story['next'][$key] = $line($story['next'][$key]);
+            }
+        }
+        return $story;
+    }
+
+    /**
+     * The part of the prompt that tells it.
+     *
+     * @param array|null $story of(); with `said`: the character's last line in an earlier talk, when there was one
+     * @return string '' when there is nothing to tell
+     */
+    public static function prompt(?array $story): string {
+        if (!$story) {
+            return '';
+        }
+        $lines = [];
+        if ($story['done']) {
+            $done = array_slice($story['done'], 0, self::MOST);
+            $lines[] = '- Done by the student, the newest first: "' . implode('", "', $done) . '".';
+        }
+        if ($story['carries']) {
+            $things = array_map(function ($thing) {
+                $text = \core_text::strlen($thing['text']) > self::MAX_TEXT
+                    ? rtrim(\core_text::substr($thing['text'], 0, self::MAX_TEXT)) . '...' : $thing['text'];
+                return $thing['name'] . ($text === '' ? '' : ' (' . $text . ')');
+            }, array_slice($story['carries'], 0, self::MOST));
+            $lines[] = '- The student has with them: ' . implode('; ', $things) . '.';
+        }
+        if ($story['met']) {
+            $lines[] = '- The student has talked with: '
+                . implode(', ', array_unique(array_column(array_slice($story['met'], 0, self::MOST), 'name'))) . '.';
+        }
+        if (($story['said'] ?? '') !== '') {
+            $lines[] = '- You two have talked before. You ended with: "' . $story['said'] . '".';
+        }
+        if ($lines) {
+            array_unshift($lines, 'THE STORY SO FAR (it is true; use it when it helps, never recite it):');
+            $lines[] = '- "It", "this", "I have it": the student means one of these things, or what they have just done.'
+                . ' Show that you understand.';
+            $lines[] = '- Speak only of what you could have seen, heard or been told. What your role does not know, you do'
+                . ' not know.';
+        }
+        return implode("\n", array_merge($lines, self::next($story)));
+    }
+
+    /**
+     * What comes next: a guide says it, the others send the student to a guide.
+     *
+     * @param array $story
+     * @return string[]
+     */
+    private static function next(array $story): array {
+        $lines = [];
+        $next = $story['next'];
+        if ($story['guide'] && $next) {
+            $lines[] = 'WHAT COMES NEXT (you guide the student; they must never have to guess):';
+            $lines[] = '- The next task of the student is "' . $next['title'] . '"' . match (true) {
+                $next['self'] => ', and it is done with YOU, in this talk: say plainly what you need from them.',
+                $next['name'] === '' => '.',
+                $next['here'] => ': ' . $next['name'] . ', here in this place.',
+                default => ': ' . $next['name'] . ($next['room'] === '' ? '' : ', in another place (' . $next['room'] . ')') . '.',
+            };
+            $lines[] = '- When the student asks what to do, is stuck or talks of other things, say this in your own words:'
+                . ' to whom or where to go, and why.';
+        } else if (!$story['guide'] && $story['guides']) {
+            $lines[] = 'WHEN THE STUDENT ASKS WHAT TO DO NEXT: you do not know it. Send them to '
+                . implode(' or ', $story['guides']) . ', who does.';
+        }
+        if ($story['waits']) {
+            $lines[] = 'NOT YET: something else in the story has to happen before the goal above. Talk with the student, but do not'
+                . ' agree to it or finish it now: "progress" is 0.'
+                . ($story['guide'] || !$story['guides'] ? '' : ' Send them to ' . implode(' or ', $story['guides']) . '.');
+        }
+        return $lines;
+    }
+
+    /**
+     * What the character does about a student who asks what to do next.
+     *
+     * @param array|null $story
+     * @return string '' when it has nothing to say to that
+     */
+    public static function answer(?array $story): string {
+        if ($story && $story['guide'] && $story['next']) {
+            return 'THIS TURN: the student asks what to do. Tell them now, in one or two short and easy sentences, what comes next'
+                . ' (see WHAT COMES NEXT), as your role would. No riddle, and do not ask whether they understood.';
+        }
+        if ($story && !$story['guide'] && $story['guides']) {
+            return 'THIS TURN: the student asks what to do. Send them kindly to ' . implode(' or ', $story['guides']) . '.';
+        }
+        return '';
+    }
+}

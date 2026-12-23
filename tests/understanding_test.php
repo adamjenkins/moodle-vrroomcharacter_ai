@@ -140,6 +140,20 @@ final class understanding_test extends \basic_testcase {
         $this->assertFalse(understanding::asks_word('What do you mean?'));
         $this->assertFalse(understanding::asks_word('What is your name?'));
 
+        // What to do in the room.
+        foreach (
+            ['What should I do now?', 'What now?', 'OK, what next?', 'Where should I go?', "I'm lost.", 'Who should I talk to?',
+            "Sorry, I don't know what to do.", 'Can you help me?', 'どうすればいいですか'] as $line
+        ) {
+            $this->assertTrue(understanding::asks_next($line), $line);
+        }
+        foreach (
+            ['What should I do with this ticket?', 'What do you do here?', "I'm lost in your words", 'What is next to the door?',
+            'Can you help me with the bag?', 'Where do you go?'] as $line
+        ) {
+            $this->assertFalse(understanding::asks_next($line), $line);
+        }
+
         // Not twice in a row, and the count starts again after a check.
         $this->assertSame([], understanding::signs("I don't know.", [self::said(0, 'dontknow')], 'en'));
         $this->assertSame([], understanding::signs($long, [self::said(0, 'short'), self::said(0)], 'en'));

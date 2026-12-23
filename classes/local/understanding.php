@@ -93,6 +93,20 @@ class understanding {
         '知りません|知らない',
     ];
 
+    /** Asks what to do in the room. */
+    const NEXT = [
+        '\bwhat (?:should|shall|do|can|must) (?:i|we) (?:have to |need to )?do'
+            . '(?: now| next| first| here| then| after that)?(?: please)?$',
+        '\bwhat (?:do|should) (?:i|we) (?:have|need) to do\b',
+        '^(?:ok |okay |so |and |well )*what(?:s| is| comes| happens)? (?:now|next)$',
+        '\bwhere (?:should|shall|do|can|must) (?:i|we) (?:have to |need to )?go(?: now| next| first| then)?(?: please)?$',
+        '\b(?:who|whom) (?:should|shall|do|can|must) (?:i|we) (?:talk|speak) (?:to|with)(?: now| next| first)?$',
+        '\b(?:dont|do not) know (?:what|where) (?:to|i should|i have to) (?:do|go)\b',
+        '\bim (?:lost|stuck)$',
+        '\b(?:help me|(?:give me|need|want) (?:a |some )?(?:hint|help))(?: please)?$',
+        'どうすれば|どうしたら|何をすれば|なにをすれば|何をしたら|どこ(?:に|へ)行けば|次は(?:何|なに|どこ)',
+    ];
+
     /** The writing of the languages that do not use the Latin alphabet, as the inside of a regular expression class. */
     const SCRIPTS = [
         'ja' => '\p{Han}\p{Hiragana}\p{Katakana}', 'zh' => '\p{Han}', 'ko' => '\p{Hangul}\p{Han}', 'th' => '\p{Thai}',
@@ -181,6 +195,16 @@ class understanding {
                     '/\bwhat(?: is|s| are) (?:an? |the )?(?!that\b|it\b|this\b|you\b|your\b)\p{L}+(?: \p{L}+)?$/u',
                     $plain
                 ));
+    }
+
+    /**
+     * Whether a line asks what to do: "What should I do now?", "What next?", "I'm lost."
+     *
+     * @param string $text
+     * @return bool
+     */
+    public static function asks_next(string $text): bool {
+        return self::matches(self::plain($text), self::NEXT);
     }
 
     /**

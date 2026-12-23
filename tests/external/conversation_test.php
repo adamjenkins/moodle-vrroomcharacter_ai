@@ -635,6 +635,123 @@ final class conversation_test extends \advanced_testcase {
     }
 
     /**
+     * A room with a story: first the cook's list, then the talk with the officer; the cook is the guide.
+     *
+     * @param array $officer More on the officer
+     * @return \stdClass As setup_room()
+     */
+    private function setup_story(array $officer = []): \stdClass {
+        global $DB;
+        $fx = $this->setup_room([
+            self::ai_character(['steps' => 2], $officer),
+            self::ai_character(['steps' => 2], ['id' => 'c-cook', 'name' => 'Cook', 'guide' => true,
+                'goal' => 'The student asks for the list.',
+                'dialogue' => ['start' => 'a', 'lines' => ['a' => ['text' => 'Hungry?']]]]),
+        ]);
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $fx->vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true);
+        $scene['items'] = [['id' => 'list', 'name' => 'The shopping list', 'text' => 'Six eggs and a fish.']];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        $graph = \mod_vrroom\local\instance_manager::get_graph((int)$fx->vrroom->id);
+        $graph['objectives'] = [
+            ['id' => 'hear', 'type' => 'interact', 'title' => 'Hear what the cook needs', 'target' => 'c-cook-goal', 'points' => 1,
+                'required' => true],
+            ['id' => 'talk', 'type' => 'interact', 'title' => 'Get through security', 'target' => 'c-officer-goal', 'points' => 1,
+                'required' => true, 'unlock' => ['after' => ['hear']]],
+        ];
+        $graph['rules'] = [['id' => 'gives', 'on' => ['on' => 'objective_completed', 'objective' => 'hear'],
+            'actions' => [['do' => 'give', 'item' => 'list']]]];
+        $DB->set_field('vrroom', 'graphjson', json_encode($graph), ['id' => $fx->vrroom->id]);
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $fx->vrroom->id]);
+        return $fx;
+    }
+
+    /**
+     * The prompt tells what the student has done and has with them, whom they talked to, and to a guide what comes next.
+     *
+     * @return void
+     */
+    public function test_the_prompt_knows_the_story(): void {
+        $fx = $this->setup_story();
+        $this->fake_ai([self::reply(1, true, 'Eggs, please.'), self::reply(1, true, 'Here is my list.'), self::reply(0)]);
+        $this->setUser($fx->student);
+        $attempt = (int)$this->attempt($fx)->id;
+
+        $cook = $this->start($fx, $attempt, 'c-cook')['conversationid'];
+        $this->say($cook, 'What should I do now?');
+        $this->assertStringContainsString('The next task of the student is "Hear what the cook needs"', $this->prompts[0]);
+        $this->assertStringContainsString('it is done with YOU', $this->prompts[0]);
+        $this->assertStringContainsString('THIS TURN: the student asks what to do. Tell them now', $this->prompts[0]);
+        $this->assertStringNotContainsString('THE STORY SO FAR', $this->prompts[0], 'nothing has happened yet');
+        $this->assertSame('goal', $this->say($cook, 'What do you need?')['done']);
+
+        $officer = $this->start($fx, $attempt)['conversationid'];
+        $this->say($officer, 'I have it.');
+        $this->assertStringContainsString('Done by the student, the newest first: "Hear what the cook needs"', $this->prompts[2]);
+        $this->assertStringContainsString('The student has with them: The shopping list (Six eggs and a fish.)', $this->prompts[2]);
+        $this->assertStringContainsString('The student has talked with: Cook.', $this->prompts[2]);
+        $this->assertStringNotContainsString('WHAT COMES NEXT', $this->prompts[2], 'only a guide knows');
+        $this->assertStringNotContainsString('Get through security', $this->prompts[2]);
+        $this->say($officer, 'What now?');
+        $this->assertStringContainsString('Send them kindly to Cook.', $this->prompts[3]);
+
+        // The guide again: the next task is the officer's; what it said last time is known to it.
+        $again = $this->start($fx, $attempt, 'c-cook')['conversationid'];
+        $this->say($again, "I don't know what to do.");
+        $this->assertStringContainsString('"Get through security": Security officer, here in this place.', $this->prompts[4]);
+        $this->assertStringContainsString('You ended with: "Here is my list."', $this->prompts[4]);
+        $this->assertStringNotContainsString('the student is lost', $this->prompts[4]);
+    }
+
+    /**
+     * A guide points at what comes next when the browser sent it as a place; nobody points for a guide's question elsewhere.
+     *
+     * @return void
+     */
+    public function test_a_guide_points_at_what_comes_next(): void {
+        $fx = $this->setup_story();
+        $this->fake_ai([self::reply(1), self::reply(1), self::reply(1, true, 'Talk to the officer.')]);
+        $this->setUser($fx->student);
+        $attempt = (int)$this->attempt($fx)->id;
+        $cook = $this->start($fx, $attempt, 'c-cook')['conversationid'];
+        $this->say($cook, 'One.');
+        $this->say($cook, 'Two.');
+        $places = [['id' => 'c-officer', 'name' => 'Security officer', 'words' => 'on your left']];
+        $again = $this->start($fx, $attempt, 'c-cook')['conversationid'];
+        $turn = $this->say($again, 'What should I do now?', -1, $places);
+        $this->assertSame(['point', 'c-officer'], [$turn['gesture'], $turn['point']]);
+        $this->assertNotSame('point', $this->say($again, 'Nice kitchen.', -1, $places)['gesture']);
+    }
+
+    /**
+     * A goal whose task is still locked cannot be reached: the room would not count it, and the student would be sent away
+     * with nothing done.
+     *
+     * @return void
+     */
+    public function test_a_goal_waits_for_its_task(): void {
+        $fx = $this->setup_story(['ai' => ['enabled' => true, 'steps' => 2, 'effort' => 2, 'effortcounts' => true]]);
+        $this->fake_ai([self::reply(1)]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $officer = $this->start($fx, (int)$attempt->id)['conversationid'];
+        foreach (['Here is my laptop.', 'And the liquids.', 'May I go through?'] as $line) {
+            $turn = $this->say($officer, $line);
+            $this->assertSame('', $turn['done']);
+            $this->assertEqualsWithDelta(0, $turn['progress'], 0.001);
+        }
+        $this->assertStringContainsString('NOT YET: something else', end($this->prompts));
+        $this->assertStringNotContainsString('THE LAST STEP: if', end($this->prompts));
+
+        $cook = $this->start($fx, (int)$attempt->id, 'c-cook')['conversationid'];
+        $this->say($cook, 'What do you need?');
+        $this->say($cook, 'I will bring it.');
+        $this->say($officer, 'Here is my laptop.');
+        $this->assertSame('goal', $this->say($officer, 'And the liquids.')['done']);
+        $this->assertSame(1, $this->endings($attempt, 'goal'));
+    }
+
+    /**
      * In a room whose teacher keeps the characters scripted, nobody can start or go on with a conversation.
      *
      * @return void
