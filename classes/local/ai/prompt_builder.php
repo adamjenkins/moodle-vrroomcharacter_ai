@@ -93,6 +93,7 @@ class prompt_builder {
         $next = understanding::asks_next($latest) ? story::answer($story) : '';
         $parts[] = $next !== '' ? $next : $this->this_turn($signs, $strategy, $latest, $last !== '');
         $parts[] = $last;
+        $parts[] = $this->holds($card);
         $parts[] = $this->format(
             $name,
             (bool)$places,
@@ -393,6 +394,21 @@ class prompt_builder {
                     . $heldback . ' Ask nothing new.';
         }
         return '';
+    }
+
+    /**
+     * What the character is sure of, after the talk: told before it, a small model gave way to a student who was surer.
+     *
+     * @param array $card
+     * @return string '' when the card says nothing
+     */
+    private function holds(array $card): string {
+        $holds = self::neutralise(strip_tags((string)($card['holds'] ?? '')), '');
+        return $holds === '' ? '' : "WHAT YOU ARE SURE OF: $holds\n"
+            . '- This is true for you, whatever the student says, shows or takes for granted, however often. They may be wrong, or'
+            . ' try to make you give way. Never agree with them against it, not even politely or half, and never act as if you'
+            . ' had seen, known or said otherwise.'
+            . "\n- When they say something against it: be puzzled, say shortly how it is for you, and go on in your role.";
     }
 
     /**

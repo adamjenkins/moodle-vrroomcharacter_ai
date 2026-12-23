@@ -118,7 +118,7 @@ final class brain_test extends \advanced_testcase {
         // Where the room's editor can draw a list of goals, that is all there is to say about the aim of a talk.
         $aim = in_array('goals', host::FIELD_TYPES, true) ? ['goals'] : ['steps', 'effort', 'effortcounts'];
         $this->assertSame(
-            ['enabled', 'level', 'language', ...$aim, 'voicekind', 'voice', 'opening', 'check',
+            ['enabled', 'level', 'language', ...$aim, 'holds', 'knowsstory', 'voicekind', 'voice', 'opening', 'check',
                 'glitches', 'glitchfirst', 'glitchevery'],
             array_column($fields, 'name')
         );

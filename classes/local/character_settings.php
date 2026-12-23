@@ -32,6 +32,8 @@ class character_settings {
     const KEY = 'ai';
     /** Longest opening line, persona or goal, in characters (mod_vrroom's MAX_LINE_TEXT). */
     const MAX_TEXT = 1000;
+    /** Longest text of what a character holds to. */
+    const MAX_HOLDS = 500;
     /** Longest language level or audience note. */
     const MAX_LEVEL = 200;
     /** Most progress a goal may need. */
@@ -47,7 +49,7 @@ class character_settings {
     /** The keys of the ai object. */
     const KEYS = ['enabled', 'level', 'language', 'steps', 'effort', 'effortcounts', 'voicekind', 'voice',
         'opening', 'check',
-        'glitches', 'glitchfirst', 'glitchevery', 'goals', 'closing'];
+        'glitches', 'glitchfirst', 'glitchevery', 'goals', 'closing', 'holds', 'knowsstory'];
 
     /**
      * Problems with a character's AI card, for the scene validator and the room editor.
@@ -72,13 +74,16 @@ class character_settings {
         foreach (array_diff(array_keys($ai), self::KEYS) as $unknown) {
             $bad((string)$unknown);
         }
-        foreach (['enabled', 'effortcounts', 'check'] as $key) {
+        foreach (['enabled', 'effortcounts', 'check', 'knowsstory'] as $key) {
             if (array_key_exists($key, $ai) && !is_bool($ai[$key])) {
                 $bad($key);
             }
         }
         if (array_key_exists('level', $ai) && !self::text_up_to($ai['level'], self::MAX_LEVEL)) {
             $bad('level');
+        }
+        if (array_key_exists('holds', $ai) && !self::text_up_to($ai['holds'], self::MAX_HOLDS)) {
+            $bad('holds');
         }
         $language = $ai['language'] ?? '';
         if ($language !== '' && (!is_string($language) || !preg_match(self::LANGUAGE_PATTERN, $language))) {
@@ -143,7 +148,7 @@ class character_settings {
      * @param array $character The scene character
      * @return array|null {enabled: true, persona, goal, name, level, language, steps, effort, effortcounts, voicekind, voice,
      *     opening,
-     *     check, glitches, glitchfirst, glitchevery, goals, closing, usualline}
+     *     check, glitches, glitchfirst, glitchevery, goals, closing, usualline, holds}
      */
     public static function of(array $character): ?array {
         $ai = $character[self::KEY] ?? null;
@@ -176,6 +181,7 @@ class character_settings {
             'goals' => $ai['goals'] ?? [],
             'closing' => $ai['closing'] ?? [],
             'usualline' => self::usual_line($character),
+            'holds' => trim((string)($ai['holds'] ?? '')),
         ];
     }
 

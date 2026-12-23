@@ -58,12 +58,38 @@ class story {
         foreach (['carries', 'met'] as $list) {
             $story[$list] = array_map(fn($entry) => array_map($line, $entry), $story[$list]);
         }
+        $character = conversation_manager::find_character((int)$cm->instance, $characterid) ?? [];
+        if (!$story['guide'] && empty($character[character_settings::KEY]['knowsstory'])) {
+            // The student's tasks, talks and clues are the student's own. Told of a clue as true, a teacher who was never to have
+            // heard of Pythagoras saw his picture too (the owner's talk, 2026-12-23). What the script lets the student show this
+            // very person is theirs to know: "I have it".
+            $shown = self::shown_to($character);
+            $story['carries'] = array_values(array_filter(
+                $story['carries'],
+                fn($thing) => in_array($thing['id'] ?? '', $shown, true)
+            ));
+            $story['done'] = $story['met'] = [];
+        }
         if ($story['next']) {
             foreach (['title', 'name', 'room'] as $key) {
                 $story['next'][$key] = $line($story['next'][$key]);
             }
         }
         return $story;
+    }
+
+    /**
+     * The items a student can show a character: those its script has a reply for.
+     *
+     * @param array $character The scene character
+     * @return string[] Item ids
+     */
+    private static function shown_to(array $character): array {
+        $replies = array_merge(...array_map(
+            fn($line) => array_values(array_filter((array)($line['replies'] ?? []), 'is_array')),
+            array_values(array_filter((array)($character['dialogue']['lines'] ?? []), 'is_array'))
+        ));
+        return array_values(array_filter(array_column($replies, 'show'), 'is_string'));
     }
 
     /**
@@ -98,8 +124,10 @@ class story {
         }
         if ($lines) {
             array_unshift($lines, 'THE STORY SO FAR (it is true; use it when it helps, never recite it):');
-            $lines[] = '- "It", "this", "I have it": the student means one of these things, or what they have just done.'
-                . ' Show that you understand.';
+            if ($story['done'] || $story['carries']) {
+                $lines[] = '- "It", "this", "I have it": the student means one of these things, or what they have just done.'
+                    . ' Show that you understand.';
+            }
             $lines[] = '- Speak only of what you could have seen, heard or been told. What your role does not know, you do'
                 . ' not know.';
         }

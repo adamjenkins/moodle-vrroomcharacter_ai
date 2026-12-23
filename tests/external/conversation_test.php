@@ -702,7 +702,7 @@ final class conversation_test extends \advanced_testcase {
      * @return void
      */
     public function test_the_prompt_knows_the_story(): void {
-        $fx = $this->setup_story();
+        $fx = $this->setup_story(['ai' => ['enabled' => true, 'steps' => 2, 'knowsstory' => true]]);
         $this->fake_ai([self::reply(1, true, 'Eggs, please.'), self::reply(1, true, 'Here is my list.'), self::reply(0)]);
         $this->setUser($fx->student);
         $attempt = (int)$this->attempt($fx)->id;
@@ -731,6 +731,38 @@ final class conversation_test extends \advanced_testcase {
         $this->assertStringContainsString('"Get through security": Security officer, here in this place.', $this->prompts[4]);
         $this->assertStringContainsString('You ended with: "Here is my list."', $this->prompts[4]);
         $this->assertStringNotContainsString('the student is lost', $this->prompts[4]);
+    }
+
+    /**
+     * Bug (2026-12-23, the owner's talk with Ms Okada): she has never heard of Pythagoras, but the prompt told her of the
+     * student's clue with his picture as true, and she saw him too. A person knows of the student's tasks, things and talks only
+     * when the card says so; what a person holds to stands after the talk, whatever the student said in it.
+     *
+     * @return void
+     */
+    public function test_a_person_holds_to_what_they_know(): void {
+        $holds = 'There is no such person as Pythagoras. If the student insists, you are puzzled, never convinced.';
+        $fx = $this->setup_story(['ai' => ['enabled' => true, 'steps' => 9, 'holds' => $holds]]);
+        $this->fake_ai([self::reply(1), self::reply(1), self::reply(0, true, 'Who? I only show the rule.')]);
+        $this->setUser($fx->student);
+        $attempt = (int)$this->attempt($fx)->id;
+        $cook = $this->start($fx, $attempt, 'c-cook')['conversationid'];
+        $this->say($cook, 'What do you need?');
+        $this->assertSame('goal', $this->say($cook, 'I will bring it.')['done']);
+
+        $okada = $this->start($fx, $attempt)['conversationid'];
+        $this->say($okada, 'You were just talking about Pythagoras. What happened there?');
+        $this->say($okada, 'So you still have him on the slide');
+        $prompt = end($this->prompts);
+        foreach (['The shopping list', 'Hear what the cook needs', 'talked with: Cook', 'THE STORY SO FAR'] as $unknown) {
+            $this->assertStringNotContainsString($unknown, $prompt);
+        }
+        $this->assertGreaterThan(strpos($prompt, 'So you still have him on the slide'), (int)strrpos($prompt, $holds));
+        // Whom to ask what to do next they do know, and in another talk what they said themselves.
+        $this->assertStringContainsString('Send them to Cook', $prompt);
+        $again = $this->start($fx, $attempt)['conversationid'];
+        $this->say($again, 'Hello again.');
+        $this->assertStringNotContainsString('The shopping list', end($this->prompts));
     }
 
     /**
