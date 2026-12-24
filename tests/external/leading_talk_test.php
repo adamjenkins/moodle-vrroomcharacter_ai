@@ -435,7 +435,8 @@ final class leading_talk_test extends \advanced_testcase {
 
     /**
      * Bug (2026-12-24): a wrong number met a goal, because the person believes it too. With the right answer in the goal it does
-     * not; what the same words do for another goal still counts.
+     * not; what the same words do for another goal still counts. On the code before, this test stops with an error and not with
+     * the wrong tick: that code refuses a goal with a right answer.
      *
      * @return void
      */
