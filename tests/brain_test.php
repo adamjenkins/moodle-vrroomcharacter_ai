@@ -133,6 +133,9 @@ final class brain_test extends \advanced_testcase {
         $goal = fn($right) => host::validate_character(self::ai_character(['goals' => [
             ['id' => 'often', 'text' => 'Says how often', 'right' => $right]]]), 'characters[0]');
         $this->assertSame([[], []], [$goal('twice a day'), $goal('')]);
+        // Nor is it taken unread. Asked of this plugin itself: a later mod_vrroom leaves out what it has no field for.
+        $goal = fn($right) => (new brain())->validate(self::ai_character(['goals' => [
+            ['id' => 'often', 'text' => 'Says how often', 'right' => $right]]]));
         $this->assertCount(1, $goal(str_repeat('a', 101)));
         $this->assertCount(1, $goal(2));
         $errors = host::validate_character(self::ai_character(['effort' => 99]), 'characters[0]');
