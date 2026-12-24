@@ -5,6 +5,7 @@
 - **The microphone works with Ollama.** Browsers record WebM or MP4, and Ollama refused the WebM; the page now sends WAV, which speech
   servers read.
 - When the microphone does not work, the student is told why in a few words, and can type.
+- A recording ends soon after the last word also where the room is drawn slowly. Before, it could go on to its limit of 15 seconds.
 - When one line of the student's has done all that was left, the character asks if there is anything else, and the talk ends
   with the next line. Before, they said one short sentence and the student did not know that anybody waited for them.
 - A student's question is less often passed over: the AI is shown what stands before the question mark. And a wrong guess with a

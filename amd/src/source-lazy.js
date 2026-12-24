@@ -43,6 +43,15 @@ const MAX_RECORDING = 15000;
 const SILENCE_END = 1500;
 /** Loudness (RMS, 0..1) taken as speech. */
 const SPEECH_LEVEL = 0.03;
+/** How often (ms) a recording is looked at for silence. Not with the frames: a slow room draws one in seconds, a headset none. */
+const LOOK = 250;
+/** How many samples are looked at each time: the most an analyser keeps (0.7 s), so that no word falls between two looks. */
+const LOOK_SAMPLES = 32768;
+/** The loudness is taken of so many samples at a time. */
+const LOUD_SAMPLES = 2048;
+/** How long (ms) the browser's speech recognition may take to begin: without HTTPS, and with (it may ask the student first). */
+const RECOGNITION_HTTP = 5000;
+const RECOGNITION_BEGIN = 30000;
 /** How often, and how many times, to ask the server whether it has stored the policy acceptance. */
 const POLICY_POLL_MS = 250;
 const POLICY_POLLS = 40;
@@ -275,6 +284,23 @@ const microphoneWords = (e) => {
 };
 
 /**
+ * How long ago the last speech in these samples was.
+ *
+ * @param {Float32Array} data The newest last
+ * @param {number} rate Samples a second
+ * @returns {number} In ms; -1 when there is none
+ */
+const lastSpeech = (data, rate) => {
+    for (let end = data.length; end >= LOUD_SAMPLES; end -= LOUD_SAMPLES) {
+        const part = data.subarray(end - LOUD_SAMPLES, end);
+        if (Math.sqrt(part.reduce((sum, v) => sum + v * v, 0) / LOUD_SAMPLES) > SPEECH_LEVEL) {
+            return (data.length - end) / rate * 1000;
+        }
+    }
+    return -1;
+};
+
+/**
  * Records the student until they stop, fall silent after speaking, or MAX_RECORDING passes.
  *
  * @param {Object} control {stop: function|null, closed: boolean}; stop is set while recording
@@ -292,14 +318,12 @@ const record = async(control) => {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     const audio = AudioContextClass ? new AudioContextClass() : null;
     let timer = null;
-    let frame = null;
+    let look = null;
     const done = new Promise((resolve) => {
         recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
         recorder.onstop = () => {
             clearTimeout(timer);
-            if (frame) {
-                cancelAnimationFrame(frame);
-            }
+            clearInterval(look);
             stream.getTracks().forEach((t) => t.stop());
             audio?.close();
             resolve(new Blob(chunks, {type: recorder.mimeType || 'audio/webm'}));
@@ -313,27 +337,18 @@ const record = async(control) => {
     if (audio) {
         // End on silence after speech.
         const analyser = audio.createAnalyser();
+        analyser.fftSize = LOOK_SAMPLES;
         audio.createMediaStreamSource(stream).connect(analyser);
-        const data = new Float32Array(analyser.fftSize);
-        let heard = false;
-        let quietsince = 0;
-        const watch = () => {
+        const data = new Float32Array(LOOK_SAMPLES);
+        let spoke = 0;
+        look = setInterval(() => {
             analyser.getFloatTimeDomainData(data);
-            const rms = Math.sqrt(data.reduce((sum, v) => sum + v * v, 0) / data.length);
-            const now = Date.now();
-            if (rms > SPEECH_LEVEL) {
-                heard = true;
-                quietsince = 0;
-            } else if (heard) {
-                quietsince = quietsince || now;
-                if (now - quietsince > SILENCE_END) {
-                    stop();
-                    return;
-                }
+            const ago = lastSpeech(data, audio.sampleRate);
+            spoke = ago < 0 ? spoke : Date.now() - ago;
+            if (spoke && Date.now() - spoke > SILENCE_END) {
+                stop();
             }
-            frame = requestAnimationFrame(watch);
-        };
-        watch();
+        }, LOOK);
     }
     const blob = await done;
     control.stop = null;
@@ -358,11 +373,22 @@ const recogniseInBrowser = (lang, control) => new Promise((resolve, reject) => {
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
     let text = '';
+    const http = window.isSecureContext === false;
+    // Some browsers neither begin nor say why not.
+    const begin = setTimeout(() => {
+        recognition.abort();
+        reject(new Error(http ? 'not-allowed' : 'Speech recognition did not begin'));
+    }, http ? RECOGNITION_HTTP : RECOGNITION_BEGIN);
+    recognition.onstart = () => clearTimeout(begin);
     recognition.onresult = (e) => {
         text = Array.from(e.results).map((r) => r[0].transcript).join(' ');
     };
-    recognition.onerror = (e) => reject(new Error(e.error || 'Speech recognition failed'));
+    recognition.onerror = (e) => {
+        clearTimeout(begin);
+        reject(new Error(e.error || 'Speech recognition failed'));
+    };
     recognition.onend = () => {
+        clearTimeout(begin);
         control.stop = null;
         resolve(text.trim());
     };

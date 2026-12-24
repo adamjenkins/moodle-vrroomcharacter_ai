@@ -199,3 +199,74 @@ test('in full screen it is said there', async() => {
     await settled();
     assert.deepEqual([regions, told], [[full], ['micempty']]);
 });
+
+/** A promise, or this word when it takes longer than so many ms. */
+const within = (promise, ms) => {
+    let timer = null;
+    return Promise.race([promise, new Promise((resolve) => {
+        timer = setTimeout(() => resolve('too late'), ms);
+    })]).finally(() => clearTimeout(timer));
+};
+
+/**
+ * Bug (Chromium, 2026-12-25): six frames were drawn in 16 s. The loudness was looked at once a frame, 43 ms of it, so nobody was
+ * heard speaking, and the recording went on to its limit of 15 s.
+ */
+test('a recording ends soon after the words, however slowly the room is drawn', async() => {
+    const {source} = browser();
+    const began = Date.now();
+    const frames = [];
+    globalThis.requestAnimationFrame = (f) => frames.push(setTimeout(f, 700));
+    globalThis.cancelAnimationFrame = () => frames.forEach(clearTimeout);
+    globalThis.MediaRecorder = class {
+        state = 'inactive';
+        start() {
+            this.state = 'recording';
+        }
+        stop() {
+            this.state = 'inactive';
+            this.ondataavailable({data: new Blob(['WEBM'])});
+            this.onstop();
+        }
+    };
+    globalThis.AudioContext = class {
+        sampleRate = 48000;
+        createAnalyser() {
+            // Somebody speaks from 0.1 s to 0.5 s; the newest sound comes last.
+            return {fftSize: 2048, getFloatTimeDomainData: (data) => data.forEach((value, i) => {
+                const at = (Date.now() - began) / 1000 - (data.length - i) / 48000;
+                data[i] = at > 0.1 && at < 0.5 ? 0.2 : 0;
+            })};
+        }
+        createMediaStreamSource() {
+            return {connect: () => undefined};
+        }
+        close() {
+            this.closed = true;
+        }
+    };
+    const heard = await within(source.listen(), 4000);
+    source.close();
+    delete globalThis.AudioContext;
+    assert.equal(heard, 'Hello.');
+    assert.ok(Date.now() - began > 1500, 'not before the silence was long enough');
+});
+
+/** Bug (Chromium over HTTP, 2026-12-25): the browser's recognition gave no sign at all, and the student was told nothing. */
+test('without HTTPS the student is told so, also when the browser says nothing', async() => {
+    const {source, told} = browser({secure: false, fallback: true, Recognition: class {
+        start() {
+            this.started = true;
+        }
+        abort() {
+            this.started = false;
+        }
+    }});
+    Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {}});
+    const page = createSource({policy: true, userid: 5, speech: {listen: 'server', browserfallback: true}},
+        {cmid: 2, attemptid: 3, characterid: 'c'});
+    source.close();
+    assert.equal(await within(page.listen().catch(() => 'refused'), 7000), 'refused');
+    await settled();
+    assert.deepEqual(told, ['micnohttps']);
+});

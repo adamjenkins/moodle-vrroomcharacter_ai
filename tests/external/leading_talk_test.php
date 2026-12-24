@@ -514,7 +514,7 @@ final class leading_talk_test extends \advanced_testcase {
                 + self::answer('Yes, exactly.', [3 => $quote])]);
             $this->assertSame($heard, $this->say($talk, $guess)['text'], $guess);
         }
-        // Bug (Mrs Gibbs, "Two pounds?" where it was 2.20, 2026-12-25): the AI took the guess for a question, and she said yes to it.
+        // Bug (Mrs Gibbs, "Two pounds?" where it was 2.20, 2026-12-25): the AI took the guess for a question; she said yes to it.
         $talk = $this->ama_talks([['asked' => 'Two pounds?', 'answer' => 'Yes, that is right, love.']
             + self::answer('Yes, exactly.', [3 => 'Two pounds?'])]);
         $this->assertSame($heard, $this->say($talk, 'Two pounds?')['text']);

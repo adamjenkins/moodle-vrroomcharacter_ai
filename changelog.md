@@ -12,6 +12,9 @@ All notable changes to this plugin are documented here. The format follows
   the recording as it was only when the browser cannot read it back.
 - When nothing comes of the microphone the student is told why in a few words, also in full screen, and can type; it ended without
   a word. Refused by the browser, no HTTPS, no microphone, nothing heard, the server failed: `mic...` strings.
+- A recording ended at its limit of 15 s where few frames were drawn (6 in 16 s in a loaded Chromium): the loudness was looked at
+  once a frame, 43 ms of it. It is looked at 4 times a second now, 0.7 s of it, without the frames.
+- Browser recognition that neither begins nor says why (Chromium without HTTPS) is given up: after 5 s without HTTPS, 30 s with.
 - When the server fails and the browser's own recognition takes over, the student is asked to say it again (it began to listen a
   second time without telling them), and the browser listens for the rest of that talk.
 - A failed speech request carries the server's answer as the exception's debug info, and the API key is taken out of it.
