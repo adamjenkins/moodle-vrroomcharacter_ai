@@ -26,7 +26,7 @@ defined('MOODLE_INTERNAL') || die();
 
 $string['aitimeout'] = 'AI time limit';
 $string['aitimeout_desc'] = 'How many seconds one AI reply may take before the character gives up on it (at most 44: the VR room stops waiting at 45 seconds and uses the scripted dialogue). A turn sent while the previous one is still waiting gets a "still thinking" answer instead of queueing behind it. Thinking models (for example qwen3 or deepseek-r1) are often too slow for live conversation; prefer a fast instruction model such as gemma3:12b.';
-$string['answerheard'] = 'All right. Thank you.';
+$string['answerheard'] = 'I see. Thank you.';
 $string['answersatonce'] = 'AI answers at once';
 $string['answersatonce_desc'] = 'How many answers the whole site asks the AI for at the same time. Other students wait without holding up the web server, and who has waited longest is next; where the line is too long, the scripted dialogue steps in. 3 is right for an AI server of your own that answers one after the other; a cloud service can do more, for example 20. 0 = no limit.';
 $string['browserspeech'] = 'Browser speech as fallback';

@@ -39,6 +39,9 @@ class story {
     /** The guide, for somebody who has never heard their name. */
     const A_GUIDE = 'the person here who shows them around (you do not know their name)';
 
+    /** Parts of a name that many people share. */
+    const TITLES = ['the', 'mr', 'mrs', 'ms', 'miss', 'mx', 'dr', 'prof', 'professor', 'sir', 'lady', 'st'];
+
     /**
      * The story so far for a character, its texts plain.
      *
@@ -107,22 +110,26 @@ class story {
     }
 
     /**
-     * Whether a card names somebody: by the whole name, or by a part of it, as "Kuba" for Kuba Nowak. A part has to be written
-     * like a name, with a capital and never without: "The" of "The guide" is none.
+     * Whether a card names somebody: by the whole name, or by a part of it, as "Kuba" for Kuba Nowak. A name with capitals has to
+     * stand there as it is written ("You will help" names no Will), and its title alone names nobody.
      *
      * @param string $card The card's texts
      * @param string $name
      * @return bool
      */
     private static function names(string $card, string $name): bool {
-        if (goals::find($name, $card)) {
+        if ($name === \core_text::strtolower($name)) {
+            // Japanese and other writing without capitals.
+            return (bool)goals::find($name, $card);
+        }
+        $has = fn(string $words): bool =>
+            (bool)preg_match('/(?<![\p{L}\p{M}\p{N}])' . preg_quote($words, '/') . '(?![\p{L}\p{M}\p{N}])/u', $card);
+        if ($has(trim($name))) {
             return true;
         }
         foreach (preg_split('/[^\p{L}\p{M}\p{N}]+/u', $name, -1, PREG_SPLIT_NO_EMPTY) as $part) {
             $small = \core_text::strtolower($part);
-            $has = fn(string $word): bool =>
-                (bool)preg_match('/(?<![\p{L}\p{N}])' . preg_quote($word, '/') . '(?![\p{L}\p{N}])/u', $card);
-            if ($part !== $small && $has($part) && !$has($small)) {
+            if ($part !== $small && !in_array($small, self::TITLES, true) && $has($part) && !$has($small)) {
                 return true;
             }
         }

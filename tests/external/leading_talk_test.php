@@ -379,7 +379,7 @@ final class leading_talk_test extends \advanced_testcase {
         $talk = $this->open($fx, (int)$this->attempt($fx)->id);
         $turn = $this->say($talk, "Are you OK? I don't know.");
         $this->assertSame(1, $turn['goals']['met']);
-        $this->assertStringStartsWith('All right. Thank you.', $turn['text']);
+        $this->assertStringStartsWith('I see. Thank you.', $turn['text']);
         $this->assertCount(1, $this->prompts, 'the AI is asked once for each line');
 
         $talk = $this->kuba_talks([
@@ -421,7 +421,7 @@ final class leading_talk_test extends \advanced_testcase {
         $this->setUser($another);
         $turn = $this->say($this->open($fx, (int)$this->attempt($fx, $another)->id), "£800? I don't know.");
         $this->assertSame(1, $turn['goals']['met']);
-        $this->assertStringStartsWith('All right. Thank you.', $turn['text']);
+        $this->assertStringStartsWith('I see. Thank you.', $turn['text']);
     }
 
     /**
@@ -429,12 +429,12 @@ final class leading_talk_test extends \advanced_testcase {
      *
      * @return void
      */
-    public function test_a_tick_of_the_same_moment_is_kept(): void {
+    public function test_another_request_of_the_same_moment_waits(): void {
         global $DB;
         $talk = $this->kuba_talks([self::answer('Hm.')]);
         $other = new class ((int)$talk['conversationid']) extends \vrroomcharacter_ai\local\places {
-            /** @var int Ticks the other request has stored. */
-            public int $ticked = 0;
+            /** @var bool[] Whether the other request was let in, each time it tried. */
+            public array $letin = [];
 
             /**
              * Constructor.
@@ -451,10 +451,10 @@ final class leading_talk_test extends \advanced_testcase {
             public function allowed_ids(\cm_info $cm, string $characterid, ?\stdClass $attempt): array {
                 global $DB;
                 // The other request, in the middle of this one: it does its work if it is let in.
-                $lock = conversation_manager::pending_lock((object)['id' => $this->convid]);
+                $lock = conversation_manager::pending_lock($DB->get_record('vrroomcharacter_ai_conv', ['id' => $this->convid]));
+                $this->letin[] = (bool)$lock;
                 if ($lock) {
                     $DB->set_field(goals::TABLE, 'timemet', 100, ['goalid' => 'ok']);
-                    $this->ticked = 1;
                     $lock->release();
                 }
                 return [];
@@ -462,7 +462,8 @@ final class leading_talk_test extends \advanced_testcase {
         };
         \core\di::set(\vrroomcharacter_ai\local\places::class, $other);
         say::execute($talk['conversationid'], 'Hello.', -1, [['id' => 'x', 'name' => 'Door', 'words' => 'left']]);
-        $this->assertSame($other->ticked, $DB->count_records_select(goals::TABLE, 'timemet IS NOT NULL'));
+        $this->assertSame([false], $other->letin, 'it asked, and had to wait');
+        $this->assertSame(0, $DB->count_records_select(goals::TABLE, 'timemet IS NOT NULL'));
     }
 
     /**
@@ -477,6 +478,19 @@ final class leading_talk_test extends \advanced_testcase {
         $meanwhile = function () use ($talk, &$said): void {
             $said = $this->bring($talk, false)['text'];
         };
+        $this->while_the_ai_answers($meanwhile);
+        $this->assertSame('Hm. ' . self::SORRY[0], $this->say($talk, 'Hello.')['text']);
+        $this->assertSame('', $said);
+        $this->assertSame(3, $DB->count_records('vrroomcharacter_ai_turn', ['convid' => $talk['conversationid']]));
+    }
+
+    /**
+     * An AI that says "Hm." and nothing else, and what happens meanwhile, once.
+     *
+     * @param \Closure $meanwhile
+     * @return void
+     */
+    private function while_the_ai_answers(\Closure $meanwhile): void {
         \core\di::set(\core_ai\manager::class, new class ($meanwhile) extends \core_ai\manager {
             /**
              * Constructor (none of the parent's dependencies).
@@ -496,15 +510,32 @@ final class leading_talk_test extends \advanced_testcase {
 
             #[\Override]
             public function process_action(\core_ai\aiactions\base $action): \core_ai\aiactions\responses\response_base {
-                ($this->meanwhile)();
+                [$meanwhile, $this->meanwhile] = [$this->meanwhile, fn() => null];
+                $meanwhile();
                 $response = new \core_ai\aiactions\responses\response_generate_text(success: true);
                 $response->set_response_data(['generatedcontent' => '{"reply": "Hm.", "check": {}}']);
                 return $response;
             }
         });
-        $this->assertSame('Hm. ' . self::SORRY[0], $this->say($talk, 'Hello.')['text']);
-        $this->assertSame('', $said);
-        $this->assertSame(3, $DB->count_records('vrroomcharacter_ai_turn', ['convid' => $talk['conversationid']]));
+    }
+
+    /**
+     * Bug: a new conversation with the same person did not wait for the old one's answer, which then took back its ticks.
+     *
+     * @return void
+     */
+    public function test_a_new_talk_waits_for_the_answer_of_the_old_one(): void {
+        global $DB;
+        $talk = $this->kuba_talks([]);
+        $said = null;
+        $this->while_the_ai_answers(function () use ($DB, $talk, &$said): void {
+            $new = $DB->get_record('vrroomcharacter_ai_conv', ['id' => $talk['conversationid']]);
+            unset($new->id);
+            $new->id = $DB->insert_record('vrroomcharacter_ai_conv', $new);
+            $said = $this->say(['conversationid' => $new->id], 'Are you OK?')['text'];
+        });
+        $this->assertStringStartsWith('Hm.', $this->say($talk, 'Hello.')['text']);
+        $this->assertSame(get_string('stillthinking', 'vrroomcharacter_ai'), $said);
     }
 
     /**

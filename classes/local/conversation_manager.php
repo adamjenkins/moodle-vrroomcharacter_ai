@@ -437,10 +437,12 @@ class conversation_manager {
         return self::held(
             $conv,
             fn() => self::resume_held($conv, $card, $opening),
-            function () use ($conv) {
+            function () use ($conv, $card) {
                 // Closed and opened again while the AI answers their last line: the same talk, and that answer is stored in it.
                 $line = self::latest_line($conv);
-                return $line ? [$conv, self::turn($conv, (string)$line->text, 'neutral', 'wave')] : null;
+                $list = goals::for_talk($card, $conv->opening);
+                return $line ? [$conv, self::turn($conv, (string)$line->text, 'neutral', 'wave')
+                    + self::goal_count($list ? goals::rows($conv, $list) : [])] : null;
             }
         );
     }
@@ -1217,7 +1219,8 @@ class conversation_manager {
     }
 
     /**
-     * Takes the conversation's "turn pending" lock, or returns false when another request holds it. It is a lock row
+     * Takes the "turn pending" lock of a student's talks with a character, or returns false when another request holds it. One for
+     * all conversations of the two: they share the goals, and an old one may still be answered when a new one has begun. A lock row
      * (core's db_record_lock_factory, not the site's lock factory: MariaDB's GET_LOCK is re-entrant within a
      * connection and ignores the lifetime) that expires on its own a little after the AI call's own time limit, so a
      * request that died cannot block the conversation.
@@ -1227,7 +1230,8 @@ class conversation_manager {
      */
     public static function pending_lock(\stdClass $conv): \core\lock\lock|false {
         $factory = new \core\lock\db_record_lock_factory('vrroomcharacter_ai');
-        return $factory->get_lock('conv_' . $conv->id, 0, ai_client::timeout() + self::PENDING_GRACE);
+        $talk = 'talk_' . $conv->attemptid . '_' . $conv->characterid;
+        return $factory->get_lock($talk, 0, ai_client::timeout() + self::PENDING_GRACE);
     }
 
     /**

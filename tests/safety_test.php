@@ -192,7 +192,7 @@ final class safety_test extends \advanced_testcase {
         $place->release();
         $this->assertSame(get_string('onemomentopening', 'vrroomcharacter_ai'), $talk['turn']['text']);
 
-        $lock = (new \core\lock\db_record_lock_factory('vrroomcharacter_ai'))->get_lock('conv_' . $talk['conversationid'], 0, 60);
+        $lock = (new \core\lock\db_record_lock_factory('vrroomcharacter_ai'))->get_lock("talk_{$attempt}_c-officer", 0, 60);
         $this->assertSame('', $this->error_of($talk, 'Hello'));
         $lock->release();
         $this->assertSame([], $this->prompts);

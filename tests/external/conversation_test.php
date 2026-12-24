@@ -780,6 +780,9 @@ final class conversation_test extends \advanced_testcase {
             'in the opening' => ['Kuba', ['ai' => ['opening' => 'Did Kuba send you?']], true],
             'in Japanese' => ['クバ', ['persona' => 'あなたはサムです。クバさんの友だちです。'], true],
             'not at all' => ['Kuba Nowak', [], false],
+            'the same title' => ['Mr Fox', ['persona' => 'You are Sam. You work for Mr Davies.'], false],
+            'with the title' => ['Mr Fox', ['persona' => 'You are Sam. Old Fox is your uncle.'], true],
+            'a word like the name' => ['Will', ['persona' => 'You are Sam. You will help the student.'], false],
             'another word' => ['The Cook', ['persona' => 'You are Sam. The rules are strict, and you like the rules.'], false],
         ];
     }
@@ -1009,7 +1012,7 @@ final class conversation_test extends \advanced_testcase {
 
         // The student's earlier turn is still waiting on the AI: that request holds the conversation's pending lock.
         $lock = (new \core\lock\db_record_lock_factory('vrroomcharacter_ai'))
-            ->get_lock('conv_' . $started['conversationid'], 0, 60);
+            ->get_lock("talk_{$attempt->id}_c-officer", 0, 60);
         $this->assertNotFalse($lock);
         try {
             $turn = $this->say($started['conversationid'], 'Hello again?');
