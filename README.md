@@ -191,8 +191,9 @@ places and from its role, and points at the place. A role that says where things
 - The AI judges what the student's words mean, and it makes mistakes: now and then a right answer is not ticked at once, or
   a loose one is. Use the goals for practice, not for marks that matter.
 - A goal's right answer catches most wrong answers, not all: in our test with one character, 9 of 141 wrong answers still
-  counted (74 without it), and 8 of 93 right ones did not count at once. If the character believes a wrong number
-  itself, a student who says that number may well meet the goal.
+  counted (74 without it), and 8 of 93 right ones did not count at once. That character knew the right answer. It hardly
+  helps where the character does not know it or believes a wrong one: with two such characters, it caught none of 12 wrong
+  answers.
 - Tested with `gemma3:12b` on Ollama. Other models may follow the instructions less well.
 - Recordings from Firefox and Safari have not been tried with the real browsers.
 
