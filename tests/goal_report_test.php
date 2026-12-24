@@ -374,6 +374,11 @@ final class goal_report_test extends \advanced_testcase {
         $html = $table->html();
         $this->assertSame([1, 1], [substr_count($html, 'Went on without it'), substr_count($html, '>Open<')]);
         $this->assertSame(['g2', 'g1'], array_column($table->sorted(['state' => SORT_ASC]), 'goalid'));
+
+        // Bug: with words found good in the talk's last line, the report counted it as passed over and the transcript did not.
+        $goals[array_key_first($goals)]->timeclaimed = 101;
+        $html = (new \vrroomcharacter_ai\output\talk_goals_table($PAGE->url, $goals))->html();
+        $this->assertSame(1, substr_count($html, 'Went on without it'));
     }
 
     /**

@@ -130,8 +130,8 @@ class goal_prompt {
             $lines[] = 'THIS TURN: "reply" is ONE very short reaction to the student\'s latest turn, eight words at most, in your'
                 . ' role: sorry at something bad (also when they only say yes to it), glad only at something good, amused at a'
                 . ' joke. It asks nothing, wants nothing from them and tells no fact: no number, time, place or name they have'
-                . ' not just said. When "check" shows that they have done a goal, they were right, however unsure they sound:'
-                . ' let them hear that; never "Oh dear" then.'
+                . ' not just said. When "check" shows that they have done a goal, they have answered, however unsure they'
+                . ' sound: let them hear that you heard it; never "Oh dear" then.'
                 . ' Right after it you say this, and it is added for you, so do not write it: "'
                 . self::line($plan['lead']) . '"';
             if (!empty($plan['pressed'])) {

@@ -171,6 +171,35 @@ final class safety_test extends \advanced_testcase {
     }
 
     /**
+     * Bug: a line that was told "still thinking", and an opening for which the AI had no place, counted as calls to the AI.
+     *
+     * @return void
+     */
+    public function test_what_the_ai_was_not_asked_does_not_count(): void {
+        global $CFG;
+        $character = self::ai_character();
+        $character['dialogue']['lines']['hello']['text'] = '';
+        $fx = $this->setup_room([$character]);
+        $CFG->lock_factory = '\\core\\lock\\db_record_lock_factory';
+        set_config('answersatonce', 1, 'vrroomcharacter_ai');
+        set_config('ratetalk', 1, 'vrroomcharacter_ai');
+        $this->fake_ai([self::reply(0)]);
+        $this->setUser($fx->student);
+        $attempt = (int)$this->attempt($fx)->id;
+
+        $place = \core\lock\lock_config::get_lock_factory('vrroomcharacter_ai_answer')->get_lock('answer0', 1);
+        $talk = $this->open($fx, $attempt);
+        $place->release();
+        $this->assertSame(get_string('onemomentopening', 'vrroomcharacter_ai'), $talk['turn']['text']);
+
+        $lock = (new \core\lock\db_record_lock_factory('vrroomcharacter_ai'))->get_lock('conv_' . $talk['conversationid'], 0, 60);
+        $this->assertSame('', $this->error_of($talk, 'Hello'));
+        $lock->release();
+        $this->assertSame([], $this->prompts);
+        $this->assertTrue(rate_limiter::allows('talk', (int)$fx->student->id), 'the one call of this minute is still there');
+    }
+
+    /**
      * What a teacher can switch off while a student talks.
      *
      * @return array[]
@@ -266,6 +295,12 @@ final class safety_test extends \advanced_testcase {
         // 300 frames of 1024 samples: 6 seconds at 48000 samples a second, 38 at 8000.
         $this->assertSame('Hello.', $send('audio/mp4', self::sound('mp4', 300)));
         $this->assertSame('error:speechfailed', $send('audio/mp4', self::sound('mp4', 300, 8000)));
+        // Thinner than any browser's was taken for 48000; and of two rates the last one counted, not the longer recording's.
+        $this->assertSame('error:speechfailed', $send('audio/mp4', self::sound('mp4', 300, 7350)));
+        $this->assertSame(
+            'error:speechfailed',
+            $send('audio/mp4', self::sound('mp4', 300, 8000) . substr(self::sound('mp4', 1), 12))
+        );
         // Something else under a known name, and one kind under the name of another.
         $this->assertSame('error:speechfailed', $send('audio/webm', 'no recording at all'));
         $this->assertSame('error:speechfailed', $send('audio/webm', self::sound('ogg', 10)));

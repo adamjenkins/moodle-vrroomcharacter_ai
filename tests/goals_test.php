@@ -286,7 +286,7 @@ final class goals_test extends \basic_testcase {
     }
 
     /**
-     * Bug (2026-12-24): a last line that begins with one or two words was joined to the same words of the AI's.
+     * A last line that begins with one or two words of the AI's comes once, too. No mended bug: it was so before this test.
      *
      * @return void
      */

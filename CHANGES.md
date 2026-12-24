@@ -9,8 +9,9 @@ First version. Needs Moodle 5.3 and VR room (`mod_vrroom`) 0.2.9 (2026122402) or
 - **Goals.** Write what the student does in the talk, one thing each ("Asks how much something costs"), and tick
   *Optional* where a talk can do without it. That is all a teacher sets. The AI reports a goal only with the student's own
   words as proof; Moodle checks the words, ticks one goal for each line, keeps the ticks, and ends the talk when every
-  required goal is met, or when the character has helped with the rest and gone on. The AI never decides that. After two lines
-  without progress, or on *Hint*, the student sees a hint on the screen.
+  required goal is met, or when the character has helped with the rest and gone on. The AI never decides that. On *Hint*
+  the character brings up the next goal itself; a goal without lead lines also shows a hint on the screen after two lines
+  without progress.
   Characters with one goal in words work as before until you write a list.
 - **Talks that lead.** For each goal you can write up to three lines with which the character brings the student to it, from
   gentle to plain. It says each once, helps after the last, and goes on, so that nobody is stuck.
@@ -35,9 +36,9 @@ First version. Needs Moodle 5.3 and VR room (`mod_vrroom`) 0.2.9 (2026122402) or
 - **Checks understanding.** When a student seems lost, the character asks whether they understood and says it again more
   simply. Can be switched off for a character. Who says "I don't understand" is not asked back: they hear it in easier words.
 - **Knows the story.** A character knows what the student has done, what they carry and whom they talked to, from the
-  room's own record: "I have it" is understood. A character marked as a guide also knows what comes next: "What should
-  I do now?" gets a plain answer, and the others send the student to the guide. A talk whose task is still locked can't
-  end before its time. Needs a VR room version with guides.
+  room's own record: "I have it" is understood. A character marked as a guide also knows what comes next: "What should I
+  do now?" gets a plain answer, and the others send the student to the guide, by name when their own card names the guide.
+  A talk whose task is still locked can't end before its time. Needs a VR room version with guides.
 - **Says it clearly when asked.** "What do you mean?" gets an explanation, and a character whose role mumbles or holds
   something back until the student asks says it then. The last reply of a talk carries what the goal is about.
 - **Asking again counts.** "Sorry, what was that?" and other communication strategies never cost progress, and are counted

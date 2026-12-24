@@ -85,7 +85,7 @@ class response_parser {
             'attempt' => $attempt === true || $attempt === 1 || $attempt === 'true',
             'met' => $this->claims($data['check'] ?? null),
             'hint' => $this->hint($data['hint'] ?? null),
-            'help' => is_string($data['help'] ?? null) && trim($data['help']) !== '' ? $this->clean_for_speech($data['help']) : '',
+            'help' => $this->is_empty($data['help'] ?? null) ? '' : $this->clean_for_speech($data['help']),
             'lost' => is_string($data['lost'] ?? null) ? trim($data['lost']) : '',
             'stuck' => in_array($data['stuck'] ?? false, [true, 1, 'true'], true),
         ];
@@ -108,13 +108,23 @@ class response_parser {
     }
 
     /**
+     * Whether a field of the model's says nothing: also when it writes that it is empty in place of leaving it so.
+     *
+     * @param mixed $value
+     * @return bool
+     */
+    private function is_empty($value): bool {
+        return !is_string($value) || preg_match('/^[^\p{L}\p{N}]*(?:(?:empty|none|null|n\/a)[^\p{L}\p{N}]*)?$/iu', $value);
+    }
+
+    /**
      * The model's hint, or '' when it can not be shown.
      *
      * @param mixed $hint
      * @return string
      */
     private function hint($hint): string {
-        $hint = is_string($hint) && trim($hint) !== '' ? $this->clean_for_speech(clean_param($hint, PARAM_TEXT)) : '';
+        $hint = !$this->is_empty($hint) ? $this->clean_for_speech(clean_param($hint, PARAM_TEXT)) : '';
         return \core_text::strlen($hint) < self::MIN_HINT || \core_text::strlen($hint) > self::MAX_HINT ? '' : $hint;
     }
 

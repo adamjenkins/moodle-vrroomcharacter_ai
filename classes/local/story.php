@@ -37,7 +37,7 @@ class story {
     /** Longest line quoted from an earlier talk, in characters. */
     const MAX_LINE = 120;
     /** The guide, for somebody who has never heard their name. */
-    const THEIR_FRIEND = 'whoever they came with ("your friend"; you do not know a name)';
+    const A_GUIDE = 'the person here who shows them around (you do not know their name)';
 
     /**
      * The story so far for a character, its texts plain.
@@ -63,9 +63,9 @@ class story {
         $character = conversation_manager::find_character((int)$cm->instance, $characterid) ?? [];
         if (empty($character[character_settings::KEY]['knowsstory'])) {
             // A woman of ancient Croton sent the student to "Kuba" (2026-12-24): only who has a name in their card can know it.
-            $card = goals::normalise(implode(' ', self::texts($character)));
+            $card = implode("\n", array_map($line, self::texts($character)));
             $story['guides'] = array_values(array_unique(array_map(
-                fn($name) => str_contains(" $card ", ' ' . goals::normalise($name) . ' ') ? $name : self::THEIR_FRIEND,
+                fn($name) => self::names($card, $name) ? $name : self::A_GUIDE,
                 $story['guides']
             )));
         }
@@ -96,14 +96,37 @@ class story {
      */
     private static function texts(array $character): array {
         $ai = (array)($character[character_settings::KEY] ?? []);
-        $lists = [$ai['goals'] ?? [], $ai['closing'] ?? [], $character['dialogue']['lines'] ?? []];
-        $texts = [$character['persona'] ?? '', $character['goal'] ?? '', $ai['holds'] ?? '', $ai['wants'] ?? ''];
+        $lists = [$ai['goals'] ?? [], $ai['closing'] ?? [], $ai['wants'] ?? [], $character['dialogue']['lines'] ?? []];
+        $texts = [$character['persona'] ?? '', $character['goal'] ?? '', $ai['holds'] ?? '', $ai['opening'] ?? ''];
         foreach ($lists as $list) {
             foreach (array_filter((array)$list, 'is_array') as $entry) {
                 $texts = array_merge($texts, [$entry['text'] ?? ''], (array)($entry['leads'] ?? []));
             }
         }
         return array_filter($texts, 'is_string');
+    }
+
+    /**
+     * Whether a card names somebody: by the whole name, or by a part of it, as "Kuba" for Kuba Nowak. A part has to be written
+     * like a name, with a capital and never without: "The" of "The guide" is none.
+     *
+     * @param string $card The card's texts
+     * @param string $name
+     * @return bool
+     */
+    private static function names(string $card, string $name): bool {
+        if (goals::find($name, $card)) {
+            return true;
+        }
+        foreach (preg_split('/[^\p{L}\p{M}\p{N}]+/u', $name, -1, PREG_SPLIT_NO_EMPTY) as $part) {
+            $small = \core_text::strtolower($part);
+            $has = fn(string $word): bool =>
+                (bool)preg_match('/(?<![\p{L}\p{N}])' . preg_quote($word, '/') . '(?![\p{L}\p{N}])/u', $card);
+            if ($part !== $small && $has($part) && !$has($small)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

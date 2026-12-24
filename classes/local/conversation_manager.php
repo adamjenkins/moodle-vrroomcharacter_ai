@@ -267,7 +267,13 @@ class conversation_manager {
         }
         $rows = $list ? goals::rows($conv, $list) : [];
         self::count_goals($conv, $rows);
-        $place = $opening === '' && rate_limiter::allows('talk', (int)$USER->id) ? waiting_room::now_or_not() : null;
+        $place = null;
+        if ($opening === '' && rate_limiter::allows('talk', (int)$USER->id)) {
+            $place = waiting_room::now_or_not();
+            if (!$place) {
+                rate_limiter::give_back('talk', (int)$USER->id);
+            }
+        }
         if ($opening === '' && !$place) {
             $opening = self::own_words('onemomentopening', $card);
         } else if ($opening === '') {
@@ -428,6 +434,30 @@ class conversation_manager {
         ) {
             return null;
         }
+        return self::held(
+            $conv,
+            fn() => self::resume_held($conv, $card, $opening),
+            function () use ($conv) {
+                // Closed and opened again while the AI answers their last line: the same talk, and that answer is stored in it.
+                $line = self::latest_line($conv);
+                return $line ? [$conv, self::turn($conv, (string)$line->text, 'neutral', 'wave')] : null;
+            }
+        );
+    }
+
+    /**
+     * resume(), with the conversation held.
+     *
+     * @param \stdClass $conv
+     * @param array $card
+     * @param string|null $opening
+     * @return array|null [conversation, turn], or null to start afresh
+     */
+    private static function resume_held(\stdClass $conv, array $card, ?string $opening): ?array {
+        global $DB;
+        if ($conv->status !== self::OPEN || $conv->fallback !== null) {
+            return null;
+        }
         $lines = self::turns($conv);
         $said = count(array_filter($lines, fn($line) => $line->speaker === 'student'));
         $last = end($lines) ?: null;
@@ -497,13 +527,95 @@ class conversation_manager {
         int $interrupted = -1,
         array $places = []
     ): array {
-        global $DB;
-        if ($conv->status !== self::OPEN) {
-            throw new \moodle_exception('error:ended', 'vrroomcharacter_ai');
-        }
         $text = trim(\core_text::substr(trim($text), 0, self::MAX_TEXT));
         if ($text === '') {
             throw new \moodle_exception('error:emptytext', 'vrroomcharacter_ai');
+        }
+        return self::held(
+            $conv,
+            fn() => self::say_held($conv, $attempt, $card, $text, $interrupted, $places),
+            // The student's previous turn still waits for the AI (a thinking model, or Ollama serving one request at a time):
+            // nothing is stored or counted, and no second call queues behind the first.
+            fn() => self::turn($conv, self::own_words('stillthinking', $card), 'thinking', '')
+        );
+    }
+
+    /**
+     * Does something with a conversation while no other request does: from reading it and its goals to storing them. Two at the
+     * same moment would each store what they had read, and one could take back the other's tick.
+     *
+     * @param \stdClass $conv Brought up to date in place once the lock is taken; a preview lives in the session and needs none
+     * @param callable $do
+     * @param callable $busy What to do instead when another request holds the conversation
+     * @return mixed What either returns
+     * @throws \moodle_exception error:noconversation when it has been deleted
+     */
+    private static function held(\stdClass $conv, callable $do, callable $busy) {
+        global $DB;
+        if (self::is_preview($conv)) {
+            return $do();
+        }
+        $lock = self::pending_lock($conv);
+        if (!$lock) {
+            return $busy();
+        }
+        try {
+            self::require_stored($conv);
+            foreach ((array)$DB->get_record(self::CONVS, ['id' => $conv->id], '*', MUST_EXIST) as $field => $value) {
+                $conv->$field = $value;
+            }
+            return $do();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Stores what a turn changed, all of it or nothing.
+     *
+     * @param \stdClass $conv
+     * @param callable $store
+     * @return mixed What $store returns
+     * @throws \moodle_exception error:noconversation
+     */
+    private static function stored(\stdClass $conv, callable $store) {
+        global $DB;
+        $transaction = $DB->start_delegated_transaction();
+        try {
+            self::require_stored($conv);
+            $result = $store();
+            $DB->update_record(self::CONVS, $conv);
+            $transaction->allow_commit();
+            return $result;
+        } catch (\Throwable $e) {
+            // Undone here and not at the end of the request: the conversation's lock is given back after it, for good.
+            $transaction->rollback($e);
+        }
+    }
+
+    /**
+     * say(), with the conversation held.
+     *
+     * @param \stdClass $conv
+     * @param \stdClass|null $attempt
+     * @param array $card
+     * @param string $text Not empty
+     * @param int $interrupted
+     * @param array $places
+     * @return array The turn
+     * @throws \moodle_exception As say()
+     */
+    private static function say_held(
+        \stdClass $conv,
+        ?\stdClass $attempt,
+        array $card,
+        string $text,
+        int $interrupted,
+        array $places
+    ): array {
+        global $DB;
+        if ($conv->status !== self::OPEN) {
+            throw new \moodle_exception('error:ended', 'vrroomcharacter_ai');
         }
         $list = goals::for_talk($card, $conv->opening ?? null);
         $maxturns = $list ? goals::setting('goalturns') : (int)(get_config('vrroomcharacter_ai', 'maxturns') ?: 40);
@@ -590,9 +702,6 @@ class conversation_manager {
             }
             return self::goes_on($conv, $rows, $inhand, $turns, $text, $line, $cut);
         }
-        if (!$result) {
-            return self::turn($conv, self::own_words('stillthinking', $card), 'thinking', '');
-        }
 
         $pointed = array_values(array_filter($places, fn($p) => $p['id'] === $result['point']))[0] ?? null;
         if ($pointed && !places::is_about($pointed, $text, $result['reply'])) {
@@ -671,12 +780,13 @@ class conversation_manager {
             $result['reply'] = $open === '' ? (string)(end($lines)->text ?? $result['reply']) : $open;
         }
         if ($list) {
-            // Right, but unsure: gemma3:12b said "Oh dear" to nearly every "Water? I don't know" (2026-12-24).
+            // They have answered, but unsure: gemma3:12b said "Oh dear" to nearly every "Water? I don't know" (2026-12-24). Not
+            // that they are right: a goal may be met by what the person holds to be wrong.
             $unsure = $plan['amounts'] && $ticked && $result['stuck'];
             if ($ending !== '' ? $plan['closing'] !== '' : $leads && goals::lead(goals::in_hand($rows)) !== '') {
                 // The author's line follows: before it the AI only takes up what was said; who is sure of an amount and got no
                 // right answer says nothing of the AI's, which may be a yes to a wrong one.
-                $result['reply'] = $unsure ? self::own_words('thatisright', $card) : $result['reply'];
+                $result['reply'] = $unsure ? self::own_words('answerheard', $card) : $result['reply'];
                 $result['reply'] = $plan['amounts'] && !$ticked ? '' : spoken::small(
                     $result['reply'],
                     implode(' ', [$card['persona'], $card['holds'] ?? '', $plan['wants'], $plan['closing'], ...$before,
@@ -686,7 +796,7 @@ class conversation_manager {
                 );
             } else if ($unsure) {
                 $asks = array_filter(spoken::sentences($result['reply']), fn($sentence) => spoken::asks($sentence));
-                $result['reply'] = implode(' ', [self::own_words('thatisright', $card), ...$asks]);
+                $result['reply'] = implode(' ', [self::own_words('answerheard', $card), ...$asks]);
             }
             $result['reply'] = self::spoken($result, $plan, $rows, $before, $ending !== '', $leads, $passed);
             $line = $inhand && !$plan['leads'] && $ending === '' ? (string)($inhand->lines[(int)$inhand->leads - 1] ?? '') : '';
@@ -727,16 +837,15 @@ class conversation_manager {
             return $answer;
         }
 
-        $transaction = $DB->start_delegated_transaction();
-        self::require_stored($conv);
-        if ($cut !== null) {
-            $DB->set_field(self::TURNS, 'spokenchars', $cut, ['id' => $last->id]);
-        }
-        $lineid = $DB->insert_record(self::TURNS, $student + ['convid' => $conv->id]);
-        $DB->insert_record(self::TURNS, $reply + ['convid' => $conv->id]);
-        goals::save($conv, $rows, (int)$lineid);
-        $DB->update_record(self::CONVS, $conv);
-        $transaction->allow_commit();
+        $lineid = self::stored($conv, function () use ($DB, $conv, $rows, $cut, $last, $student, $reply) {
+            if ($cut !== null) {
+                $DB->set_field(self::TURNS, 'spokenchars', $cut, ['id' => $last->id]);
+            }
+            $lineid = (int)$DB->insert_record(self::TURNS, $student + ['convid' => $conv->id]);
+            $DB->insert_record(self::TURNS, $reply + ['convid' => $conv->id]);
+            goals::save($conv, $rows, $lineid);
+            return $lineid;
+        });
 
         if ($counted && $attempt) {
             self::record_strategy($attempt, (string)$conv->characterid, $strategy, (int)$lineid);
@@ -751,7 +860,7 @@ class conversation_manager {
     }
 
     /**
-     * The AI's answer, once it is this conversation's turn: one call at a time for a conversation, a few for the site.
+     * The AI's answer, once there is a place for it: a few at a time for the site, and one for a conversation (held()).
      *
      * @param array $card
      * @param \stdClass[] $turns
@@ -763,8 +872,7 @@ class conversation_manager {
      * @param array|null $story
      * @param array|null $plan
      * @param int $patience Seconds from the first asking to the answer
-     * @return array|null ask(); null when the student's previous turn still waits for the AI (a thinking model, or Ollama serving
-     *     one request at a time): nothing is stored then, and no second call queues behind the first
+     * @return array ask()
      * @throws \moodle_exception
      */
     private static function answer(
@@ -778,19 +886,14 @@ class conversation_manager {
         ?array $story,
         ?array $plan,
         int $patience = waiting_room::PATIENCE
-    ): ?array {
-        global $DB;
-        $preview = self::is_preview($conv);
-        $lock = $preview ? null : self::pending_lock($conv);
-        if ($lock === false) {
-            return null;
-        }
+    ): array {
         $place = null;
         $result = null;
         try {
-            if (!$preview) {
+            if (!self::is_preview($conv)) {
                 // A turn the viewer gave up on must not hold the student's session lock either, or the next turn
-                // would wait for it before reaching the check above. A preview keeps its session: it is stored there.
+                // would wait for it before it could be told that the AI still thinks. A preview keeps its
+                // session: it is stored there.
                 \core\session\manager::write_close();
             }
             $place = waiting_room::enter($conv, $patience);
@@ -814,7 +917,6 @@ class conversation_manager {
             throw $e;
         } finally {
             waiting_room::leave($place, $result !== null);
-            $lock?->release();
         }
         return $result;
     }
@@ -871,16 +973,14 @@ class conversation_manager {
             self::preview_store($conv, array_merge($turns, [(object)$student, (object)$reply]));
             return $answer;
         }
-        $transaction = $DB->start_delegated_transaction();
-        self::require_stored($conv);
-        if ($cut !== null) {
-            $DB->set_field(self::TURNS, 'spokenchars', $cut, ['id' => $last->id]);
-        }
-        $DB->insert_record(self::TURNS, $student + ['convid' => $conv->id]);
-        $DB->insert_record(self::TURNS, $reply + ['convid' => $conv->id]);
-        goals::save($conv, $rows);
-        $DB->update_record(self::CONVS, $conv);
-        $transaction->allow_commit();
+        self::stored($conv, function () use ($DB, $conv, $rows, $cut, $last, $student, $reply) {
+            if ($cut !== null) {
+                $DB->set_field(self::TURNS, 'spokenchars', $cut, ['id' => $last->id]);
+            }
+            $DB->insert_record(self::TURNS, $student + ['convid' => $conv->id]);
+            $DB->insert_record(self::TURNS, $reply + ['convid' => $conv->id]);
+            goals::save($conv, $rows);
+        });
         return $answer;
     }
 
@@ -908,6 +1008,26 @@ class conversation_manager {
      * @throws \moodle_exception As say()
      */
     public static function bring(\stdClass $conv, ?\stdClass $attempt, array $card, bool $pressed): array {
+        return self::held(
+            $conv,
+            fn() => self::bring_held($conv, $attempt, $card, $pressed),
+            // While the AI answers the student there is no silence to break.
+            fn() => $pressed ? self::turn($conv, self::own_words('stillthinking', $card), 'thinking', '')
+                : self::turn($conv, '', 'neutral', '')
+        );
+    }
+
+    /**
+     * bring(), with the conversation held.
+     *
+     * @param \stdClass $conv
+     * @param \stdClass|null $attempt
+     * @param array $card
+     * @param bool $pressed
+     * @return array The turn
+     * @throws \moodle_exception As say()
+     */
+    private static function bring_held(\stdClass $conv, ?\stdClass $attempt, array $card, bool $pressed): array {
         global $DB;
         if ($conv->status !== self::OPEN) {
             throw new \moodle_exception('error:ended', 'vrroomcharacter_ai');
@@ -950,9 +1070,6 @@ class conversation_manager {
                 // The author's line needs no AI.
                 $result = ['reply' => ''] + $result;
             }
-            if (!$result) {
-                return self::turn($conv, self::own_words('stillthinking', $card), 'thinking', '');
-            }
             $said = self::said($lines);
             $result['reply'] = $line !== '' ? spoken::leading($result['reply'], $line, $said)
                 : spoken::once($result['reply'], $said);
@@ -971,12 +1088,10 @@ class conversation_manager {
             self::preview_store($conv, array_merge($turns, [(object)$reply]));
             return $answer;
         }
-        $transaction = $DB->start_delegated_transaction();
-        self::require_stored($conv);
-        $DB->insert_record(self::TURNS, $reply + ['convid' => $conv->id]);
-        goals::save($conv, $rows);
-        $DB->update_record(self::CONVS, $conv);
-        $transaction->allow_commit();
+        self::stored($conv, function () use ($DB, $conv, $rows, $reply) {
+            $DB->insert_record(self::TURNS, $reply + ['convid' => $conv->id]);
+            goals::save($conv, $rows);
+        });
         return $answer;
     }
 

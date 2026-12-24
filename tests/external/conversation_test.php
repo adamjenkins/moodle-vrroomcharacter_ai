@@ -759,11 +759,55 @@ final class conversation_test extends \advanced_testcase {
         }
         $this->assertGreaterThan(strpos($prompt, 'So you still have him on the slide'), (int)strrpos($prompt, $holds));
         // Nor the guide's name, which stands nowhere in this card (bug, 2026-12-24: a woman of ancient Croton sent them to "Kuba").
-        $this->assertStringContainsString('Send them to whoever they came with', $prompt);
+        $this->assertStringContainsString('Send them to the person here who shows them around', $prompt);
         $this->assertStringNotContainsString('Cook', $prompt);
+        $this->assertStringNotContainsString('friend', $prompt, 'nobody said that they came with one');
         $again = $this->start($fx, $attempt)['conversationid'];
         $this->say($again, 'Hello again.');
         $this->assertStringNotContainsString('The shopping list', end($this->prompts));
+    }
+
+    /**
+     * Cards that name the guide, or do not.
+     *
+     * @return array[]
+     */
+    public static function guides(): array {
+        return [
+            'in the role' => ['Kuba Nowak', ['persona' => 'You are Sam. Kuba Nowak is your brother.'], true],
+            'by the first name' => ['Kuba Nowak', ['persona' => 'You are Sam. You like Kuba.'], true],
+            'in what they want' => ['Kuba', ['ai' => ['wants' => [['text' => 'You want Kuba to come home.']]]], true],
+            'in the opening' => ['Kuba', ['ai' => ['opening' => 'Did Kuba send you?']], true],
+            'in Japanese' => ['クバ', ['persona' => 'あなたはサムです。クバさんの友だちです。'], true],
+            'not at all' => ['Kuba Nowak', [], false],
+            'another word' => ['The Cook', ['persona' => 'You are Sam. The rules are strict, and you like the rules.'], false],
+        ];
+    }
+
+    /**
+     * Bug (2026-12-24): a person whose card names the guide did not send the student to them: "Kuba" for Kuba Nowak, a name in what
+     * the person wants or opens with, and any name in Japanese were not seen.
+     *
+     * @dataProvider guides
+     * @param string $name
+     * @param array $officer
+     * @param bool $known
+     * @return void
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('guides')]
+    public function test_a_person_who_knows_the_guide_names_them(string $name, array $officer, bool $known): void {
+        global $DB;
+        $officer = isset($officer['ai']) ? ['ai' => $officer['ai'] + ['enabled' => true, 'steps' => 2]] : $officer;
+        $fx = $this->setup_story($officer);
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $fx->vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true);
+        $scene['characters'][1]['name'] = $name;
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        $this->fake_ai([self::reply(0)]);
+        $this->setUser($fx->student);
+        $this->say($this->start($fx, (int)$this->attempt($fx)->id)['conversationid'], 'What should I do now?');
+        $this->assertSame($known, str_contains($this->prompts[0], "Send them to $name"));
+        $this->assertSame(!$known, str_contains($this->prompts[0], 'Send them to the person here who shows them around'));
     }
 
     /**

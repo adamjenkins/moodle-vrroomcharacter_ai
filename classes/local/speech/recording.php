@@ -32,6 +32,8 @@ class recording {
     const MP4_FRAME = 1024;
     /** Samples in a second, at the most. */
     const MP4_RATE = 48000;
+    /** And at the least. */
+    const MP4_LEAST_RATE = 8000;
 
     /**
      * The length of a recording.
@@ -180,9 +182,14 @@ class recording {
                 return 0;
             }
             if ($type === 'stsd' && $at + 50 <= $length) {
-                $rate = unpack('n', substr($audio, $at + 48, 2))[1];
-                // What no browser records in is no reason to take a recording for shorter.
-                $rate = $rate >= 8000 && $rate <= self::MP4_RATE ? $rate : self::MP4_RATE;
+                $given = unpack('n', substr($audio, $at + 48, 2))[1];
+                if ($given > 0 && $given < self::MP4_LEAST_RATE) {
+                    // No browser records so thin a sound, and taken for more it would pass as shorter than it is.
+                    return 0;
+                }
+                $given = $given === 0 || $given > self::MP4_RATE ? self::MP4_RATE : $given;
+                // Of several, the one that makes the recording longest.
+                $rate = $rate ? min($rate, $given) : $given;
             }
             if ($type === 'stsz' && $at + 20 <= $length) {
                 $frames += unpack('N', substr($audio, $at + 16, 4))[1];

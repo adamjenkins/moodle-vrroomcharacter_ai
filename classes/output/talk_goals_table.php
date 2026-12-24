@@ -100,8 +100,9 @@ class talk_goals_table extends \core_table\flexible_table {
         // Words found good may wait for their tick: only so many goals are ticked in a turn.
         $state = match (true) {
             $goal->timemet !== null => 'met',
-            $goal->timeclaimed !== null => 'waiting',
+            // Before "waiting", as the goal report counts it: the talk had gone on without it when the words came.
             $goal->timepassed !== null => 'passed',
+            $goal->timeclaimed !== null => 'waiting',
             default => 'open',
         };
         return get_string('transcriptgoals_' . $state, 'vrroomcharacter_ai');

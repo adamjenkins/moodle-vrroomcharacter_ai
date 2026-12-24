@@ -379,7 +379,7 @@ final class leading_talk_test extends \advanced_testcase {
         $talk = $this->open($fx, (int)$this->attempt($fx)->id);
         $turn = $this->say($talk, "Are you OK? I don't know.");
         $this->assertSame(1, $turn['goals']['met']);
-        $this->assertStringStartsWith('Yes, that is right.', $turn['text']);
+        $this->assertStringStartsWith('All right. Thank you.', $turn['text']);
         $this->assertCount(1, $this->prompts, 'the AI is asked once for each line');
 
         $talk = $this->kuba_talks([
@@ -413,6 +413,132 @@ final class leading_talk_test extends \advanced_testcase {
         $this->assertSame(1, $turn['goals']['met']);
         $this->assertStringNotContainsString('£700 a month.', $turn['text']);
         $this->assertStringContainsString('also when you disagree', $this->prompts[0]);
+
+        // Bug: with "I don't know" beside it, she said "Yes, that is right." to an amount that she holds to be wrong.
+        $this->fake_ai([self::answer('Oh dear.', [1 => '£800?']) + ['stuck' => true, 'lost' => "I don't know."]]);
+        $another = $this->getDataGenerator()->create_and_enrol($fx->course, 'student');
+        \core_ai\manager::user_policy_accepted((int)$another->id, $fx->context->id);
+        $this->setUser($another);
+        $turn = $this->say($this->open($fx, (int)$this->attempt($fx, $another)->id), "£800? I don't know.");
+        $this->assertSame(1, $turn['goals']['met']);
+        $this->assertStringStartsWith('All right. Thank you.', $turn['text']);
+    }
+
+    /**
+     * Bug: a turn read the goals before it held the conversation, so what another request stored at that moment was lost with it.
+     *
+     * @return void
+     */
+    public function test_a_tick_of_the_same_moment_is_kept(): void {
+        global $DB;
+        $talk = $this->kuba_talks([self::answer('Hm.')]);
+        $other = new class ((int)$talk['conversationid']) extends \vrroomcharacter_ai\local\places {
+            /** @var int Ticks the other request has stored. */
+            public int $ticked = 0;
+
+            /**
+             * Constructor.
+             *
+             * @param int $convid
+             */
+            public function __construct(
+                /** @var int The conversation. */
+                private int $convid
+            ) {
+            }
+
+            #[\Override]
+            public function allowed_ids(\cm_info $cm, string $characterid, ?\stdClass $attempt): array {
+                global $DB;
+                // The other request, in the middle of this one: it does its work if it is let in.
+                $lock = conversation_manager::pending_lock((object)['id' => $this->convid]);
+                if ($lock) {
+                    $DB->set_field(goals::TABLE, 'timemet', 100, ['goalid' => 'ok']);
+                    $this->ticked = 1;
+                    $lock->release();
+                }
+                return [];
+            }
+        };
+        \core\di::set(\vrroomcharacter_ai\local\places::class, $other);
+        say::execute($talk['conversationid'], 'Hello.', -1, [['id' => 'x', 'name' => 'Door', 'words' => 'left']]);
+        $this->assertSame($other->ticked, $DB->count_records_select(goals::TABLE, 'timemet IS NOT NULL'));
+    }
+
+    /**
+     * Bug: the silent way on took no notice of a line the AI was just answering: the person said something else meanwhile.
+     *
+     * @return void
+     */
+    public function test_no_silence_while_the_ai_answers(): void {
+        global $DB;
+        $talk = $this->kuba_talks([self::answer('Hm.')]);
+        $said = null;
+        $meanwhile = function () use ($talk, &$said): void {
+            $said = $this->bring($talk, false)['text'];
+        };
+        \core\di::set(\core_ai\manager::class, new class ($meanwhile) extends \core_ai\manager {
+            /**
+             * Constructor (none of the parent's dependencies).
+             *
+             * @param \Closure $meanwhile
+             */
+            public function __construct(
+                /** @var \Closure What happens while the AI thinks. */
+                private \Closure $meanwhile
+            ) {
+            }
+
+            #[\Override]
+            public function is_action_available(string $actionclass): bool {
+                return true;
+            }
+
+            #[\Override]
+            public function process_action(\core_ai\aiactions\base $action): \core_ai\aiactions\responses\response_base {
+                ($this->meanwhile)();
+                $response = new \core_ai\aiactions\responses\response_generate_text(success: true);
+                $response->set_response_data(['generatedcontent' => '{"reply": "Hm.", "check": {}}']);
+                return $response;
+            }
+        });
+        $this->assertSame('Hm. ' . self::SORRY[0], $this->say($talk, 'Hello.')['text']);
+        $this->assertSame('', $said);
+        $this->assertSame(3, $DB->count_records('vrroomcharacter_ai_turn', ['convid' => $talk['conversationid']]));
+    }
+
+    /**
+     * Bug: a request that had read the conversation before another one ended it went on with it as if it were open.
+     *
+     * @return void
+     */
+    public function test_a_talk_ended_meanwhile_is_ended(): void {
+        $talk = $this->kuba_talks([
+            self::answer('Hm.', [1 => 'Are you OK?']),
+            self::answer('Hm.', [2 => 'What went wrong?']),
+            self::answer('Hm.'),
+        ]);
+        [$conv, $cm] = conversation_manager::own_conversation($talk['conversationid']);
+        [$attempt, , $card] = conversation_manager::require_can_continue($conv, $cm);
+        $this->say($talk, 'Are you OK?');
+        $this->assertSame('goal', $this->say($talk, 'What went wrong?')['done']);
+        $this->expectExceptionMessage(get_string('error:ended', 'vrroomcharacter_ai'));
+        conversation_manager::say($conv, $attempt, $card, 'Hello?');
+    }
+
+    /**
+     * Bug: a model that wrote "none" where it had no help to give let the person say it.
+     *
+     * @return void
+     */
+    public function test_an_empty_field_is_not_spoken(): void {
+        $parser = new \vrroomcharacter_ai\local\ai\response_parser();
+        foreach (['none', 'None.', 'empty', '<empty>', ' ', 'N/A'] as $nothing) {
+            $answer = $parser->parse(json_encode(['reply' => 'Hm.', 'help' => $nothing, 'hint' => $nothing]));
+            $this->assertSame(['', ''], [$answer['help'], $answer['hint']], $nothing);
+        }
+        $help = 'None of them knows it.';
+        $this->assertSame($help, $parser->parse(json_encode(['reply' => 'Hm.', 'help' => $help]))['help']);
     }
 
     /**

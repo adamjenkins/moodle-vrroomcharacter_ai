@@ -126,17 +126,20 @@ The persona and the goal never reach the browser: the student would read the ans
 
 ### Goals, and lines that lead to them
 
-Write what the student does, one thing each ("Asks how much something costs"), up to eight, and tick *Optional* where a talk
-can do without it. For each goal you can write up to three **lead lines**: what the character says to bring the student to
-it, from gentle to plain. The character says them word for word, each once. After the last one it helps, and then goes on
-to the next goal, so that nobody is stuck. A goal passed over like this is not ticked, and the report and the transcript say
-*Went on without it*; the talk can still finish, which counts for objectives, grade and completion. A student who asks
-(*Hint*), or says several lines without meeting a goal, sees a hint on the screen. Hints and help never cost anything: taking
-a hint is part of talking with people, and a goal met after one is met in full. You can hide the *Hint* button in the
-activity's settings; the character still helps a student who gets no further.
+Write what the student does, one thing each ("Asks how much something costs"), up to eight, and tick *Optional* where a
+talk can do without it. For each goal you can write up to three **lead lines**: what the character says to bring the
+student to it, from gentle to plain. The character says them word for word, each once. After the last one it helps, and
+then goes on to the next goal, so that nobody is stuck. A goal passed over like this is not ticked, and the report and the
+transcript say *Went on without it*; the talk can still finish, which counts for objectives, grade and completion. When a
+student presses *Hint*, the character speaks: it brings up the next goal, with your next lead line if there is one left. A
+goal without lead lines also gets a hint on the screen after several lines that meet no goal. Hints and help never cost
+anything: taking a hint is part of talking with people, and a goal met after one is met in full. You can hide the *Hint*
+button in the activity's settings; the character still helps a student who gets no further.
 
-*Holds to* is what the character is sure of, for example that the rent is £700. It does not give way there. It does not decide
-what meets a goal: a student who reads the £800 on the door says it rightly, also when the landlady disagrees.
+*Holds to* is what the character is sure of, for example that the rent is £700. It does not give way there. It does not
+decide what meets a goal: a student who reads the £800 on the door says it rightly, also when the landlady disagrees. When
+this field names an amount and the student says a wrong one, the character does not correct it if one of your lead lines
+comes next: it only says your line.
 
 *Wants*, what the character wants from the talk, is shown in the editor when your version of VR room has this field. With an
 older one it can only be set in a room's scenario file.

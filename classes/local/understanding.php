@@ -104,8 +104,9 @@ class understanding {
         '\b(?:dont|do not) know (?:what|where) (?:to|i should|i have to) (?:do|go)\b',
         '\bim (?:lost|stuck)$',
         '\b(?:help me|give me (?:a |some )?(?:hint|help))(?: please)?$',
-        // Only their own need: "He needs help" tells of somebody else.
-        '(?:^|\b(?:i|we|please|and|but|so|sorry|yes|ok|okay) )(?:really |just |do )?(?:need|want) (?:a |some )?(?:hint|help)'
+        // Only their own need: "He needs help" tells of somebody else, and so does "He is sick and need help".
+        '(?:^(?:and |but |so )?|\b(?:i|we|please|sorry|yes|ok|okay) |^(?:i|im|we|were)\b.* (?:and|but|so) )'
+            . '(?:really |just |do )?(?:need|want) (?:a |some )?(?:hint|help)'
             . '(?: please)?$',
         'どうすれば|どうしたら|何をすれば|なにをすれば|何をしたら|どこ(?:に|へ)行けば|次は(?:何|なに|どこ)',
     ];
