@@ -744,7 +744,14 @@ class conversation_manager {
             }
             ksort($said);
             $said = array_diff_key($said, [0 => 1]) + [0 => $text];
+            $marked = array_values(array_filter(spoken::sentences($text), fn($part) => spoken::asks($part)));
+            $asked = $result['asked'] !== '' && goals::says($text, $result['asked']);
             $claims = goals::without_lost(goal_prompt::claims($plan, $result['met']), $text, $result['lost']);
+            $claims = goals::with_question($claims, match (true) {
+                $asked => $result['asked'],
+                $result['asked'] === '' && count($marked) === 1 => $marked[0],
+                default => '',
+            });
             goals::claim($rows, $claims, $said, goals::setting('ticksperturn'));
             $ticked = $waits ? 0 : goals::tick($rows, goals::setting('ticksperturn'), self::lines_said($conv, $turns) + 1);
             if ($ticked) {
@@ -763,7 +770,8 @@ class conversation_manager {
         }
         $conv->progress = max(0, (int)$conv->progress + $result['progress']);
         self::count_goals($conv, $rows);
-        if (!$waits && ($result['wayto'] === '' || $result['progress'] > 0)) {
+        $elsewhere = $list && $result['point'] === '' && !$result['roleway'];
+        if (!$waits && ($result['wayto'] === '' || $elsewhere || $result['progress'] > 0)) {
             // A turn that was only asking the way is left out of the effort count: neither a try nor a wasted turn. So are those
             // while the goal waits for the story.
             $conv->turns = (int)$conv->turns + 1;
@@ -783,14 +791,23 @@ class conversation_manager {
         $guess = false;
         if ($list) {
             // A question gets its answer, but no yes to what may be a wrong guess at an amount. The way to a place is in the reply.
-            $asked = $result['asked'] !== '' && goals::says($text, $result['asked']);
-            $marked = (bool)array_filter(spoken::sentences($text), fn($part) => spoken::asks($part));
-            $guess = $plan['amounts'] && $marked && !$asked;
-            $answers = $plan['amounts'] ? $asked && ($ticked || spoken::is_open($result['asked'], self::language($card)[0]))
-                : $asked || $marked;
+            $language = self::language($card)[0];
+            $guess = $plan['amounts'] && $marked && !$asked && spoken::may_guess($text, $rows, (bool)$ticked, $language);
+            $answers = match (true) {
+                !$plan['amounts'] => $asked || $marked,
+                $asked => $ticked || spoken::is_open($result['asked'], $language),
+                // The AI left the question out; its answer stands all the same.
+                default => $marked && !$guess,
+            };
             // Who asks what to say is helped by the reply.
             $answers = $answers && ($ticked || !($plan['stuck'] || $result['stuck']));
-            $answer = $answers && $result['point'] === '' ? spoken::uncopied($result['answer'], $plan['lead']) : '';
+            // Nor is a line that leads to a goal they have just met an answer.
+            $met = array_filter($rows, fn($row) => $row->timemet !== null && $row->turnid === 0);
+            $answer = $answers && $result['point'] === '' ? array_reduce(
+                array_merge([$plan['lead']], ...array_values(array_map(fn($row) => $row->lines, $met))),
+                fn($answer, $line) => spoken::uncopied($answer, $line),
+                $result['answer']
+            ) : '';
         }
         if ($list && $ending === '') {
             // The last words send the student on to what opens only when the goals are done.
@@ -849,7 +866,8 @@ class conversation_manager {
         $over = !empty($extra['over']);
 
         $student = self::line('student', $text, $result['progress'], $result['attempt'], null);
-        $waysonly = $result['wayto'] !== '' && $result['progress'] === 0;
+        // The way to a place that is not in the room is a matter of the talk, as any other.
+        $waysonly = $result['wayto'] !== '' && $result['progress'] === 0 && !$elsewhere;
         $student['signs'] = $signs ? implode(',', $signs) : ($waysonly ? 'way' : null);
         $counted = $strategy !== '' && self::strategies($conv) < self::MAX_STRATEGIES;
         $student['strategy'] = $counted ? $strategy : null;

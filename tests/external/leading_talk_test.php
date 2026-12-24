@@ -48,6 +48,8 @@ final class leading_talk_test extends \advanced_testcase {
     /** Lead lines of more than one sentence. */
     const TILE = ['This tile is a square. I made the sides twice as long. What am I doing wrong?',
         'Two tiles are long and thin. What would you try?'];
+    /** A goal that asking the way meets. */
+    const WAY = 'Says they want to go to Park Road, or asks how to get there';
     /** How he ends. */
     const CLOSING = 'Come on. We have work to do.';
 
@@ -400,6 +402,117 @@ final class leading_talk_test extends \advanced_testcase {
         $talk = $this->kuba_talks([$says('Is he on the slide?', self::SORRY[0], [1 => 'Are you OK?'])]);
         $turn = $this->say($talk, 'Are you OK? Is he on the slide?');
         $this->assertSame('Well. ' . self::WRONG[0], $turn['text'], 'the next line, copied, is no answer');
+    }
+
+    /**
+     * A talk with a person whom the student asks the way, as Tom in the night bus.
+     *
+     * @param array $replies What the AI answers
+     * @return array open(), with the attempt
+     */
+    private function tom_talks(array $replies): array {
+        $person = self::kuba();
+        $person['ai']['holds'] = 'Get off at Market Square and take the N24. The last one goes at five past one.';
+        $person['ai']['goals'] = [
+            ['id' => 'way', 'text' => self::WAY, 'leads' => ['Which street do you need?', 'What is the name of your street?']],
+            ['id' => 'last', 'text' => 'Says when the last N24 goes', 'leads' => ['Read my phone. When does the last one go?']],
+            ['id' => 'tom', 'text' => 'Asks Tom where he is going', 'optional' => true],
+        ];
+        $fx = $this->setup_room([$person]);
+        $this->fake_ai($replies);
+        $this->setUser($fx->student);
+        $attempt = (int)$this->attempt($fx)->id;
+        return $this->open($fx, $attempt) + ['attempt' => $attempt];
+    }
+
+    /**
+     * Bug (Tom in the night bus, 2026-12-24): "How can I get to Park Road?" was what the goal asks for. The AI said so, but wrote
+     * the goal's words in place of the student's (about one time in three), and he asked for the street they had just named. The
+     * question it copied beside that is the proof.
+     *
+     * @return void
+     */
+    public function test_asking_the_way_meets_a_goal_that_wants_it(): void {
+        global $DB;
+        $way = ['wayto' => 'Park Road', 'asked' => 'How can I get to Park Road?', 'answer' => 'Which street do you need?'];
+        $talk = $this->tom_talks([
+            $way + self::answer('Right.', [1 => self::WAY]),
+            self::answer('Right.', [2 => 'At one oh five.']),
+        ]);
+        $turn = $this->say($talk, 'Hi. How can I get to Park Road?');
+        $this->assertSame('Right. Read my phone. When does the last one go?', $turn['text']);
+        $this->assertSame(1, $turn['goals']['met']);
+        $this->assertSame('How can I get to Park Road?', $DB->get_field('vrroomcharacter_ai_goal', 'quote', ['goalid' => 'way']));
+        // And a time in words is a time.
+        $this->assertSame('goal', $this->say($talk, 'At one oh five.')['done']);
+    }
+
+    /**
+     * The goal's words in place of the student's prove nothing without a question of theirs, for a goal that asks for none, or
+     * beside another goal.
+     *
+     * @return void
+     */
+    public function test_the_goals_own_words_alone_prove_nothing(): void {
+        $asked = ['asked' => 'Is it late?', 'answer' => 'Very late.'];
+        $talk = $this->tom_talks([['asked' => ''] + self::answer('Hm.', [1 => self::WAY])]);
+        $this->assertSame(0, $this->say($talk, 'I am tired.')['goals']['met'], 'no question');
+        $talk = $this->tom_talks([$asked + self::answer('Hm.', [2 => 'Says when the last N24 goes'])]);
+        $this->assertSame(0, $this->say($talk, 'Is it late?')['goals']['met'], 'a goal to say something');
+        $talk = $this->tom_talks([$asked + self::answer('Hm.', [1 => self::WAY, 3 => 'Asks Tom where he is going'])]);
+        $this->assertSame(0, $this->say($talk, 'Is it late?')['goals']['met'], 'two goals');
+        $talk = $this->tom_talks([['asked' => 'Where is it?'] + self::answer('Hm.', [1 => self::WAY])]);
+        $this->assertSame(0, $this->say($talk, 'Is it late?')['goals']['met'], 'a question they did not ask');
+    }
+
+    /**
+     * Bug (Tom, 2026-12-24): asking the way to a place that is not in the room was left out as if it were asking for a way inside
+     * it, so nobody noticed that the talk stood still.
+     *
+     * @return void
+     */
+    public function test_the_way_to_somewhere_else_is_a_turn_of_the_talk(): void {
+        global $DB;
+        $talk = $this->tom_talks([['wayto' => 'the harbour'] + self::answer('Hm.')]);
+        $this->say($talk, 'I look for the harbour.');
+        $this->assertNull($DB->get_field('vrroomcharacter_ai_turn', 'signs', ['speaker' => 'student']));
+        $this->assertSame(1, (int)$DB->get_field('vrroomcharacter_ai_conv', 'turns', ['id' => $talk['conversationid']]));
+    }
+
+    /**
+     * Bug (Kieran, Toby and Priya, 2026-12-24): somebody sure of the matter also asked something else, the AI left "asked" empty,
+     * and the character said "I see. Thank you." as to a guess at an amount.
+     *
+     * @return void
+     */
+    public function test_a_question_of_another_matter_is_no_guess(): void {
+        $says = fn(string $reply, array $met, string $answer = '') => ['asked' => '', 'answer' => $answer]
+            + self::answer($reply, $met);
+        $talk = $this->ama_talks([$says('That sounds lovely!', [1 => 'I make pasta for my friends tonight.'])]);
+        $turn = $this->say($talk, 'I make pasta for my friends tonight. Do you like pasta?');
+        $this->assertSame('That sounds lovely! ' . self::WRONG[0], $turn['text']);
+        $water = 'I think it is water. Is it wet?';
+        $talk = $this->ama_talks([$says('Oh dear!', [1 => $water], 'It might be. I never touched it.')]);
+        $this->assertSame('It might be. I never touched it. ' . self::WRONG[0], $this->say($talk, $water)['text']);
+        // An answer that only leads to the goal just done is none.
+        $talk = $this->ama_talks([$says('Oh dear!', [1 => $water], self::SORRY[0])]);
+        $this->assertSame('Oh dear! ' . self::WRONG[0], $this->say($talk, $water)['text']);
+    }
+
+    /**
+     * What stays: a guess with a question mark that is itself what met the goal, or one with an amount beside it, gets no yes.
+     *
+     * @return void
+     */
+    public function test_a_guess_at_an_amount_still_gets_no_yes(): void {
+        $heard = get_string('answerheard', 'vrroomcharacter_ai') . ' ' . self::WRONG[0];
+        $guesses = ['Always after food, morning and evening?' => 'Always after food, morning and evening',
+            'Eighty pounds. Is that the right price?' => 'Eighty pounds.', 'Twice a day?' => 'Twice a day?'];
+        foreach ($guesses as $guess => $quote) {
+            $talk = $this->ama_talks([['asked' => '', 'answer' => 'Yes, that is right.']
+                + self::answer('Yes, exactly.', [1 => $quote])]);
+            $this->assertSame($heard, $this->say($talk, $guess)['text'], $guess);
+        }
     }
 
     /**

@@ -273,6 +273,37 @@ class goals {
     }
 
     /**
+     * Whether a goal is met by asking something.
+     *
+     * @param string $goal
+     * @return bool
+     */
+    public static function is_question(string $goal): bool {
+        return (bool)preg_match('/\\b(?:ask|asks|asking)\\b|尋ね|聞[いくけこ]|訊/iu', $goal);
+    }
+
+    /**
+     * The claims, with the student's question where the AI copied the goal's words in place of theirs. It does so for about one
+     * right claim in three where the goal and the question are nearly the same words ("How can I get to Park Road?", gemma3:12b,
+     * 2026-12-24), and copies the question itself beside it. Only a goal that asks for a question, and only when the AI claims
+     * no other: with two such claims it was wrong most times.
+     *
+     * @param array $claims {goal, quote}
+     * @param string $question The student's own question in the latest turn, '' for none
+     * @return array
+     */
+    public static function with_question(array $claims, string $question): array {
+        $claim = reset($claims);
+        if (
+            count($claims) === 1 && $question !== '' && self::is_question((string)$claim['goal'])
+                && self::normalise((string)$claim['quote']) === self::normalise((string)$claim['goal'])
+        ) {
+            return [['quote' => $question] + $claim];
+        }
+        return $claims;
+    }
+
+    /**
      * Takes the AI's claims that hold: the goal is on the list and not claimed yet, and the quoted words are the student's own,
      * in one message, and prove no other goal. At most one more than may be ticked, so that no single answer fills the list; a
      * claim not taken can be made again from the same message.

@@ -274,6 +274,33 @@ class spoken {
     }
 
     /**
+     * Whether a question the AI did not report may be a guess at an amount: it has a number in it or beside it, or its words are
+     * themselves what met a goal ("After food, twice a day?"). Without such a goal only a longer one is taken for a question of
+     * its own, as in is_open().
+     *
+     * @param string $text The student's turn
+     * @param array $rows goals::rows() after the claims
+     * @param bool $ticked Whether the turn met a goal
+     * @param string $language As in "en" or "en-US"
+     * @return bool
+     */
+    public static function may_guess(string $text, array $rows, bool $ticked, string $language): bool {
+        if (self::amounts($text, $language)) {
+            return true;
+        }
+        $proofs = array_filter($rows, fn($row) => $row->timeclaimed !== null && $row->turnid === 0
+            && !goals::is_question($row->goaltext));
+        foreach (array_filter(self::sentences($text), fn($sentence) => self::asks($sentence)) as $question) {
+            $guess = $ticked ? array_filter($proofs, fn($row) => goals::find((string)$row->quote, $question))
+                : !self::is_open($question, $language);
+            if ($guess) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Whether a word stands in a text as a word of its own.
      *
      * @param string $text
