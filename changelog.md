@@ -3,6 +3,15 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- When the student's latest words prove all that was left (one goal is ticked a turn), the character asks the new string
+  `anythingelse`, and the talk ends with the next line; it said only "Good to hear." and left the student in silence.
+- The prompt quotes what stands before a question mark in the latest turn where the AI fills in `asked` (`plan['marked']`): in 3 of
+  54 such turns gemma3:12b had seen no question ("Do you like pasta?"), and it was passed over.
+
 ## [0.1.0] - 2026-12-25
 
 Requires Moodle 5.3 and `mod_vrroom` 0.2.9 (2026122402) or later (the `vrroomcharacter` sub-plugin type and its host).

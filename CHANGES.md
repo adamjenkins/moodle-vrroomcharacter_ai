@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- When one line of the student's has done all that was left, the character asks if there is anything else, and the talk ends
+  with the next line. Before, they said one short sentence and the student did not know that anybody waited for them.
+- A student's question is less often passed over: the AI is shown what stands before the question mark.
+
 ## 0.1.0 (beta)
 
 First version. Needs Moodle 5.3 and VR room (`mod_vrroom`) 0.2.9 (2026122402) or later.

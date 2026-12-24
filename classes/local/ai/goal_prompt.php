@@ -33,7 +33,7 @@ class goal_prompt {
      *
      * @param array $plan {goals: [{text, open, optional}], closing, ends: ''|'now'|'if', last: number, hint: number, leads: bool,
      *     now: number, then: number, lead: string, help: bool, stuck: bool, said: string[],
-     *     before: string} (conversation_manager::plan())
+     *     before: string, marked: string} (conversation_manager::plan())
      * @return string[] Lines
      */
     public static function instructions(array $plan): array {
@@ -218,7 +218,10 @@ class goal_prompt {
     public static function answer_field(array $plan): string {
         return self::stuck_field($plan) === '' && ($plan['ends'] === '' || !empty($plan['pressed'])) ? ''
             : '  "asked": "<the question in the latest turn that waits for an answer from you, copied; empty when they ask you'
-                . ' nothing, or only answer or guess with a question mark>",' . "\n"
+                . ' nothing, or only answer or guess with a question mark'
+                // In 3 of 54 such turns gemma3:12b saw no question, though nothing else could be meant (2026-12-24).
+                . (($plan['marked'] ?? '') === '' ? '' : '. Their turn has a question mark behind this: "'
+                    . self::line($plan['marked']) . '"') . '>",' . "\n"
                 . '  "answer": "<only when asked is not empty: your true answer to it in one short sentence, from your role and'
                 . ' what you are sure of. When these do not tell you, say in your own way that you do not know.'
                 . ' Never put it off, never ask back>",';

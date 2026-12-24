@@ -680,9 +680,11 @@ class conversation_manager {
 
         $strategy = understanding::strategy($text);
         $signs = $card['check'] && !$asksnext ? understanding::signs($text, $turns, self::language($card)[0]) : [];
+        $marked = array_values(array_filter(spoken::sentences($text), fn($part) => spoken::asks($part)));
         if ($plan) {
-            $plan = self::lead_plan($plan, $card, $conv, $rows, $heard, $inhand && !$asksnext && !self::asks_first($text, $turns)
-                ? $inhand : null, understanding::is_sure($signs) || (!empty($story['busy']) && understanding::asks_next($text)));
+            $now = $inhand && !$asksnext && !self::asks_first($text, $turns) ? $inhand : null;
+            $lost = understanding::is_sure($signs) || (!empty($story['busy']) && understanding::asks_next($text));
+            $plan = ['marked' => implode(' ', $marked)] + self::lead_plan($plan, $card, $conv, $rows, $heard, $now, $lost);
         }
 
         $line = $plan && $plan['leads'] && !self::is_alone($turns) ? ($plan['lead'] ?: (string)(end($inhand->lines) ?: '')) : '';
@@ -744,7 +746,6 @@ class conversation_manager {
             }
             ksort($said);
             $said = array_diff_key($said, [0 => 1]) + [0 => $text];
-            $marked = array_values(array_filter(spoken::sentences($text), fn($part) => spoken::asks($part)));
             $asked = $result['asked'] !== '' && goals::says($text, $result['asked']);
             $claims = goals::without_lost(goal_prompt::claims($plan, $result['met']), $text, $result['lost']);
             $claims = goals::with_question($claims, match (true) {
@@ -841,7 +842,7 @@ class conversation_manager {
                 $asks = array_filter(spoken::sentences($result['reply']), fn($sentence) => spoken::asks($sentence));
                 $result['reply'] = implode(' ', [self::own_words('answerheard', $card), ...$asks]);
             }
-            $result['reply'] = self::spoken($result, $plan, $rows, $before, $ending !== '', $leads, $passed, $answer !== '');
+            $result['reply'] = self::spoken($result, $card, $plan, $rows, $before, $ending !== '', $leads, $passed, $answer !== '');
             if ($inhand && !$plan['leads'] && !empty($inhand->repeats)) {
                 // Asked to hear the line that was cut off.
                 $inhand->repeats = false;
@@ -1579,6 +1580,7 @@ class conversation_manager {
      * What the person says in the end: the AI's answer and, for the goal now in hand, the author's next line; or the last line.
      *
      * @param array $result ask()
+     * @param array $card
      * @param array $plan lead_plan() before the turn
      * @param \stdClass[] $rows After the turn; the line said is counted
      * @param string[] $said What the person said before
@@ -1590,6 +1592,7 @@ class conversation_manager {
      */
     private static function spoken(
         array $result,
+        array $card,
         array $plan,
         array $rows,
         array $said,
@@ -1616,6 +1619,11 @@ class conversation_manager {
         }
         if ($line === '') {
             $once = $answers ? $reply : spoken::once($reply, $said);
+            if (!goals::in_hand($rows) && !goals::complete($rows) && !spoken::asks($once)) {
+                // Their last words proved all that was left, and one tick a turn is the limit: the talk ends with their next
+                // line, so something is asked that they can answer.
+                return trim($once . ' ' . self::own_words('anythingelse', $card));
+            }
             // Who is lost may hear the question again: without it nothing would be left that they could answer.
             $lost = $plan['stuck'] || !empty($result['stuck']);
             return $lost && str_contains($reply, '?') && !str_contains($once, '?') ? $reply : $once;

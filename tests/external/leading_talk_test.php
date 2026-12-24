@@ -550,8 +550,41 @@ final class leading_talk_test extends \advanced_testcase {
     public function test_nobody_asks_for_what_was_just_said(): void {
         $both = [1 => 'Are you OK?', 2 => 'What went wrong?'];
         $talk = $this->kuba_talks([self::answer('Good to hear.', $both), self::answer('I see.')]);
-        $this->assertSame('Good to hear.', $this->say($talk, 'Are you OK? What went wrong?')['text']);
+        $this->assertStringNotContainsString(self::WRONG[0], $this->say($talk, 'Are you OK? What went wrong?')['text']);
         $this->assertSame('goal', $this->say($talk, 'You shouted at him.')['done']);
+    }
+
+    /**
+     * Bug (2026-12-25): one line had proved all that was left. With one tick a turn the talk goes on, but the character only said
+     * "Good to hear.", and the student did not know that anybody waited for them. They are asked something they can answer.
+     *
+     * @return void
+     */
+    public function test_who_has_done_all_at_once_is_not_left_in_silence(): void {
+        $both = [1 => 'Are you OK?', 2 => 'What went wrong?'];
+        $more = get_string('anythingelse', 'vrroomcharacter_ai');
+        $talk = $this->kuba_talks([self::answer('Good to hear.', $both), self::answer('I see.')]);
+        $turn = $this->say($talk, 'Are you OK? What went wrong?');
+        $this->assertSame([1, '', 'Good to hear. ' . $more], [$turn['goals']['met'], $turn['done'], $turn['text']]);
+        $turn = $this->say($talk, 'No, thank you.');
+        $this->assertSame([2, 'goal', 'I see. ' . self::CLOSING], [$turn['goals']['met'], $turn['done'], $turn['text']]);
+        $talk = $this->kuba_talks([self::answer('Good. And how are you today, my friend?', $both)]);
+        $turn = $this->say($talk, 'Are you OK? What went wrong?');
+        $this->assertStringNotContainsString($more, $turn['text'], 'one question is enough');
+    }
+
+    /**
+     * Bug (Kieran, "Do you like pasta?", and two others of 54, 2026-12-24): the AI left "asked" and "answer" empty, and the question
+     * was passed over. What stands before a question mark is shown to it where it fills them in.
+     *
+     * @return void
+     */
+    public function test_the_ai_is_shown_the_question(): void {
+        $talk = $this->kuba_talks([self::answer('Hm.'), self::answer('Hm.')]);
+        $this->say($talk, 'I make pasta tonight. Do you like pasta?');
+        $this->say($talk, 'I make pasta tonight.');
+        $this->assertStringContainsString('a question mark behind this: "Do you like pasta?"', $this->prompts[0]);
+        $this->assertStringNotContainsString('a question mark behind this', $this->prompts[1]);
     }
 
     /**
