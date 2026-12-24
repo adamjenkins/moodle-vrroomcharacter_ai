@@ -31,6 +31,6 @@ $plugin->maturity = MATURITY_ALPHA;
 // Moodle 5.3.0 (the v5.3.0 tag's public/version.php: 2026100500.00). Moodle 5.3 only, as mod_vrroom.
 $plugin->requires = 2026100500;
 $plugin->supported = [503, 503];
-// Needs mod_vrroom with the vrroomcharacter sub-plugin type, the brain base class and host::record_ending()
-// (feat/character-host, version 2026122100).
-$plugin->dependencies = ['mod_vrroom' => 2026122100];
+// Needs mod_vrroom with the vrroomcharacter sub-plugin type and all of its character host that this plugin asks: the
+// activity's setting Characters, the student's story and tasks, places and counted strategies (2026122300, in 0.2.9).
+$plugin->dependencies = ['mod_vrroom' => 2026122300];

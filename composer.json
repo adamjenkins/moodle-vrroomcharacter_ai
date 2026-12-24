@@ -5,7 +5,7 @@
     "require": {
         "moodle/moodle": ">=5.3 <5.4",
         "moodle/composer-installer": "^1.0",
-        "adamjenkins/moodle-mod_vrroom": ">=0.2.8"
+        "adamjenkins/moodle-mod_vrroom": ">=0.2.9"
     },
     "license": "GPL-3.0-or-later"
 }

@@ -23,7 +23,7 @@ the AI's own goal counts.
 
 - Moodle 5.3 (`$plugin->requires` 5.3.0, `$plugin->supported = [503, 503]`), with an AI provider that offers
   *Generate text* (*Site administration > General > AI*), for example Ollama.
-- `mod_vrroom` version 2026122100 or later (the `vrroomcharacter` sub-plugin type, the brain base class and
+- `mod_vrroom` 0.2.9 (version 2026122300) or later (the `vrroomcharacter` sub-plugin type, the brain base class and
   `host::record_ending()`).
 - Optional: a speech server with the OpenAI-style audio API (`/audio/speech`, `/audio/transcriptions`) for voices and
   speech recognition. Without one, the browser's own speech can be used.

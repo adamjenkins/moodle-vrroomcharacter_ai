@@ -85,7 +85,7 @@ jobs:
 
       # This is a sub-plugin of mod_vrroom (installed at mod/vrroom/character/ai). moodle-plugin-ci installs
       # mod_vrroom first (a sub-plugin's parent is an implied dependency), then this plugin into it, so
-      # mod_vrroom's main branch on GitHub must declare the vrroomcharacter type (version 2026122100 or later).
+      # mod_vrroom's main branch on GitHub must be the version in version.php's dependencies or later.
       # mod_vrroom is public, so it is cloned without a token (a stale token secret makes the clone fail
       # instead of falling back to anonymous access).
       - name: Add mod_vrroom

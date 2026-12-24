@@ -5,7 +5,7 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [0.1.0] - unreleased
 
-Requires Moodle 5.3 and `mod_vrroom` 2026122100 or later (the `vrroomcharacter` sub-plugin type).
+Requires Moodle 5.3 and `mod_vrroom` 0.2.9 (2026122300) or later (the `vrroomcharacter` sub-plugin type and its host).
 
 ### Added
 

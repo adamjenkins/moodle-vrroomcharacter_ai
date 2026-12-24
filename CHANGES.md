@@ -2,7 +2,7 @@
 
 ## 0.1.0 (unreleased) — ALPHA
 
-First version. Needs Moodle 5.3 and VR room (`mod_vrroom`) 2026122100 or later.
+First version. Needs Moodle 5.3 and VR room (`mod_vrroom`) 0.2.9 (2026122300) or later.
 
 - **AI characters.** A room character with its AI card switched on talks freely in role through the site's AI
   (Moodle's AI subsystem, *Generate text*), steering towards its goal. Its persona and goal stay on the server.
