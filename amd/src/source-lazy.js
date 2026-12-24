@@ -231,11 +231,16 @@ const toBase64 = (blob) => new Promise((resolve, reject) => {
 /**
  * Records the student until they stop, fall silent after speaking, or MAX_RECORDING passes.
  *
- * @param {Object} control {stop: function|null}; stop is set while recording
- * @returns {Promise<Blob>}
+ * @param {Object} control {stop: function|null, closed: boolean}; stop is set while recording
+ * @returns {Promise<Blob>} Empty when the talk was closed before it began
  */
 const record = async(control) => {
     const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    if (control.closed) {
+        // Closed while the browser asked for the microphone.
+        stream.getTracks().forEach((t) => t.stop());
+        return new Blob([]);
+    }
     const recorder = new MediaRecorder(stream);
     const chunks = [];
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -336,7 +341,7 @@ export const createSource = (config, context) => {
     let closed = false;
     // Speaking: the line being spoken, how much of it has been heard, and how to stop it.
     let speaking = null;
-    const recording = {stop: null};
+    const recording = {stop: null, closed: false};
 
     const stopSpeaking = () => {
         if (speaking) {
@@ -466,6 +471,7 @@ export const createSource = (config, context) => {
          */
         close() {
             closed = true;
+            recording.closed = true;
             try {
                 stopSpeaking();
                 recording.stop?.();
@@ -593,6 +599,9 @@ export const createSource = (config, context) => {
          */
         const listen = async() => {
             await ensureConsent(speech.consent);
+            if (closed) {
+                return '';
+            }
             stopSpeaking();
             if (serverListen) {
                 try {
