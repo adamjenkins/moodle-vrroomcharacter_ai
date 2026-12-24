@@ -136,8 +136,8 @@ a hint is part of talking with people, and a goal met after one is met in full. 
 activity's settings; the character still helps a student who gets no further.
 
 A goal can have a **right answer** (`right`): the number, time or thing the student has to say, such as "twice a day" or
-"£800". Another number or thing then does not meet the goal, whatever the character believes. Leave it out when more than one
-answer is right: then the goal is met by whatever does what it says.
+"£800". The AI then compares the student's answer with it. Leave it out when any fitting answer, a guess or a question is
+enough: then the goal is met by whatever does what it says.
 
 *Holds to* is what the character is sure of, for example that the rent is £700. It does not give way there. It does not decide
 what meets a goal: a student who reads the £800 on the door says it rightly, also when the landlady disagrees.
@@ -190,6 +190,9 @@ places and from its role, and points at the place. A role that says where things
 
 - The AI judges what the student's words mean, and it makes mistakes: now and then a right answer is not ticked at once, or
   a loose one is. Use the goals for practice, not for marks that matter.
+- A goal's right answer catches most wrong answers, not all: in our test with one character, 9 of 141 wrong answers still
+  counted (74 without it), and 8 of 93 right ones did not count at once. If the character believes a wrong number
+  itself, a student who says that number may well meet the goal.
 - Tested with `gemma3:12b` on Ollama. Other models may follow the instructions less well.
 - Recordings from Firefox and Safari have not been tried with the real browsers.
 
