@@ -510,7 +510,6 @@ class prompt_builder {
                 : '',
             $plan ? goal_prompt::stuck_field($plan) : '',
             $plan ? goal_prompt::means_field($plan) : '',
-            $plan ? goal_prompt::right_field($plan) : '',
             $plan ? goal_prompt::check_field($plan) : '',
             $plan ? goal_prompt::lost_field($plan) : '',
             $plan ? $mood : '',

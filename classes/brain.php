@@ -136,7 +136,7 @@ class brain extends \mod_vrroom\local\character\brain {
         $aim = in_array('goals', \mod_vrroom\local\character\host::FIELD_TYPES, true) ? [
             ['name' => 'goals', 'type' => 'goals', 'label' => $str('field_goals'), 'help' => $str('field_goals_help'),
                 'max' => goals::MOST, 'maxlength' => goals::MAX_TEXT, 'leads' => goals::MOST_LEADS,
-                'leadlength' => goals::MAX_LEAD, 'right' => goals::MAX_RIGHT],
+                'leadlength' => goals::MAX_LEAD],
         ] : [
             ['name' => 'steps', 'type' => 'number', 'label' => $str('field_steps'), 'help' => $str('field_steps_help'),
                 'default' => max(1, min(character_settings::MAX_STEPS, (int)($config->defaultsteps ?? 3))),

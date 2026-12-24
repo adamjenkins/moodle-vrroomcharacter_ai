@@ -139,7 +139,6 @@ $string['lastturn'] = 'Last turn';
 $string['line'] = 'Line';
 $string['maxturns'] = 'Most turns in a conversation';
 $string['maxturns_desc'] = 'A conversation ends after this many student turns (each turn sends the whole conversation to the AI).';
-$string['notright'] = 'No, that is not right.';
 $string['onemoment'] = 'One moment, please. Give me a minute, then say it again.';
 $string['onemomentopening'] = 'Hello! One moment, please.';
 $string['pluginname'] = 'VR Room Character AI';

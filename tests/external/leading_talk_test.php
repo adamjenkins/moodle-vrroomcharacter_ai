@@ -345,59 +345,42 @@ final class leading_talk_test extends \advanced_testcase {
 
     /**
      * Bug (the pharmacist, 2026-12-24: "Lunchtime, I guess?" got "Lunchtime is good."): before the author's line the AI's own
-     * sentence says no yes to what may be wrong, puts the student right, and brings no numbers or names of its own.
+     * sentence says no yes to what may be wrong, and brings no numbers or names of its own.
      *
      * @return void
      */
     public function test_the_ais_own_sentence_does_no_harm(): void {
         $person = self::kuba();
         $person['ai']['holds'] = 'One in the morning and one in the evening, so two tablets a day.';
-        $person['ai']['goals'][0]['right'] = 'twice a day, so two tablets';
         $fx = $this->setup_room([$person]);
         $this->fake_ai([
             self::answer('Lunchtime is good.'),
-            self::answer('Yes, after each meal.', [1 => 'one after each meal'])
-                + ['match' => 'no', 'right' => 'No, only twice a day, morning and evening.'],
-            self::answer('Yes, that is right.', [1 => 'Are you OK?']) + ['match' => 'yes', 'right' => 'No, twice.'],
+            self::answer('Yes, that is right.', [1 => 'Are you OK?']),
         ]);
         $this->setUser($fx->student);
         $talk = $this->open($fx, (int)$this->attempt($fx)->id);
         $this->assertSame(self::SORRY[0], $this->say($talk, 'Lunchtime, I guess?')['text']);
-        $this->assertStringContainsString('which is: twice a day, so two tablets.', $this->prompts[0]);
-        $turn = $this->say($talk, 'So one after each meal, right?');
-        $this->assertSame('No, only twice a day, morning and evening. ' . self::SORRY[1], $turn['text']);
-        $this->assertSame(0, $turn['goals']['met'], 'a wrong amount meets no goal');
         $this->assertSame('Yes, that is right. ' . self::WRONG[0], $this->say($talk, 'Are you OK?')['text']);
     }
 
     /**
-     * Bugs (2026-12-24): "Four is correct?" ticked, the pharmacist's "No" was cut off where the author's line said the same, and
-     * Kallias took "I don't know." for an answer.
+     * Bugs (2026-12-24): a right answer beside "I don't know" got an "Oh dear", and Kallias took "I don't know." for an answer.
      *
      * @return void
      */
-    public function test_a_wrong_number_and_not_knowing_meet_nothing(): void {
+    public function test_not_knowing_meets_nothing(): void {
         $person = self::kuba();
         $person['ai']['holds'] = 'One in the morning and one in the evening, so two tablets a day.';
-        $person['ai']['goals'][0]['right'] = 'twice a day, so two tablets';
         $fx = $this->setup_room([$person]);
-        $no = 'No, one in the morning. ' . self::SORRY[1];
         $this->fake_ai([
-            self::answer('Four is right.', [1 => 'Four is correct?']) + ['given' => 'four', 'match' => 'no'],
-            self::answer('Hm.') + ['given' => 'two in the evening', 'match' => 'no', 'right' => $no],
-            self::answer('Oh dear.', [1 => 'Are you OK?']) + ['match' => 'no', 'stuck' => true, 'lost' => "I don't know."],
+            self::answer('Oh dear.', [1 => 'Are you OK?']) + ['stuck' => true, 'lost' => "I don't know."],
         ]);
         $this->setUser($fx->student);
         $talk = $this->open($fx, (int)$this->attempt($fx)->id);
-        $turn = $this->say($talk, 'Four is correct?');
-        $this->assertSame(0, $turn['goals']['met'], 'a wrong amount, also as a question');
-        $this->assertSame('No, that is not right. ' . self::SORRY[0], $turn['text']);
-        $turn = $this->say($talk, 'Two in the evening, none in the morning.');
-        $this->assertStringStartsWith('No, one in the morning.', $turn['text']);
         $turn = $this->say($talk, "Are you OK? I don't know.");
         $this->assertSame(1, $turn['goals']['met']);
         $this->assertStringStartsWith('Yes, that is right.', $turn['text']);
-        $this->assertCount(3, $this->prompts, 'the AI is asked once for each line');
+        $this->assertCount(1, $this->prompts, 'the AI is asked once for each line');
 
         $talk = $this->kuba_talks([
             self::answer('Hm.', [1 => "I... I don't know."]) + ['stuck' => true, 'lost' => "I... I don't know."],
@@ -429,38 +412,7 @@ final class leading_talk_test extends \advanced_testcase {
         $turn = $this->say($this->open($fx, (int)$this->attempt($fx)->id), "It's £800.");
         $this->assertSame(1, $turn['goals']['met']);
         $this->assertStringNotContainsString('£700 a month.', $turn['text']);
-        $this->assertStringNotContainsString('"match"', $this->prompts[0], 'no right answer, nothing to compare');
         $this->assertStringContainsString('also when you disagree', $this->prompts[0]);
-    }
-
-    /**
-     * Bug (2026-12-24): a wrong number met a goal, because the person believes it too. With the right answer in the goal it does
-     * not; what the same words do for another goal still counts. On the code before, this test stops with an error and not with
-     * the wrong tick: that code refuses a goal with a right answer.
-     *
-     * @return void
-     */
-    public function test_a_wrong_answer_meets_nothing_also_when_the_person_agrees(): void {
-        $person = self::kuba();
-        $person['ai']['holds'] = 'Your ticket is number forty-eight. You believe that this red bike is yours.';
-        $goal = ['text' => 'Says what is on their ticket', 'right' => 'forty-seven'];
-        $person['ai']['goals'][0] = $goal + $person['ai']['goals'][0];
-        $fx = $this->setup_room([$person]);
-        $wrong = ['given' => 'forty-eight', 'match' => 'no', 'right' => 'No, look at your ticket again.'];
-        $this->fake_ai([
-            self::answer('Yes!', [1 => 'Forty-eight.']) + $wrong,
-            self::answer('Hm.', [1 => 'Forty-eight.', 2 => 'What went wrong with him?']) + $wrong,
-            self::answer('Oh!', [1 => 'Forty-seven.']) + ['given' => 'forty-seven', 'match' => 'yes', 'right' => ''],
-        ]);
-        $this->setUser($fx->student);
-        $talk = $this->open($fx, (int)$this->attempt($fx)->id);
-        $turn = $this->say($talk, 'Forty-eight.');
-        $this->assertSame(0, $turn['goals']['met']);
-        $this->assertStringStartsWith('No, look at your ticket again.', $turn['text']);
-        $turn = $this->say($talk, 'Forty-eight. What went wrong with him?');
-        $this->assertSame(1, $turn['goals']['met'], 'the other goal');
-        $this->assertStringNotContainsString('No, look', $turn['text']);
-        $this->assertSame(2, $this->say($talk, 'Forty-seven.')['goals']['met']);
     }
 
     /**

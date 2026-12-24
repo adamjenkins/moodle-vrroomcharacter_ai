@@ -52,7 +52,7 @@ class goals {
     const MOST_LEADS = 3;
     /** Longest lead line, in characters. */
     const MAX_LEAD = 200;
-    /** Longest right answer of a goal, in characters. */
+    /** Longest `right` of a goal, in characters: a key of later versions, which this one accepts and does not use. */
     const MAX_RIGHT = 100;
     /** Lines a student may say with a goal in hand and not meet it; after them, and the last lead line, the person helps. */
     const TRIES = 2;
@@ -166,7 +166,7 @@ class goals {
      *
      * @param array $card The character's card (character_settings::of())
      * @param string|null $opening The line it opened with, when by condition
-     * @return array|null {talk, goals: [{id, text, optional, leads, right}], closing}; null for a card without a list
+     * @return array|null {talk, goals: [{id, text, optional, leads}], closing}; null for a card without a list
      */
     public static function for_talk(array $card, ?string $opening): ?array {
         foreach ([$opening ?? $card['usualline'] ?? '', null] as $line) {
@@ -178,7 +178,7 @@ class goals {
                     'talk' => $line ?? self::EVERY,
                     'goals' => array_map(fn($goal) => ['id' => $goal['id'], 'text' => trim($goal['text']),
                         'optional' => !empty($goal['optional']),
-                        'leads' => array_map('trim', $goal['leads'] ?? []), 'right' => trim($goal['right'] ?? '')], $goals),
+                        'leads' => array_map('trim', $goal['leads'] ?? [])], $goals),
                     'closing' => trim((string)($closing[0]['text'] ?? '')),
                 ];
             }
@@ -213,7 +213,6 @@ class goals {
             $row->goaltext = $goal['text'];
             $row->optional = (int)$goal['optional'];
             $row->lines = $goal['leads'] ?? [];
-            $row->right = $goal['right'] ?? '';
             $rows[$goal['id']] = $row;
         }
         return $rows;

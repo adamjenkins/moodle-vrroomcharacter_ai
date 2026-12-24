@@ -206,28 +206,6 @@ class goal_prompt {
     }
 
     /**
-     * The fields that compare the student's words with the right answer, when the goal in hand has one.
-     *
-     * The answer is the author's. Left to take it from what the person is sure of, or from the goal's words, gemma3:12b judged
-     * whether the person agrees: "It's £800", read off the card on the door, was wrong for a landlady who wants £700
-     * (2026-12-24).
-     *
-     * @param array $plan As instructions()
-     * @return string '' when nothing is compared
-     */
-    public static function right_field(array $plan): string {
-        return ($plan['right'] ?? '') === '' || !empty($plan['pressed']) ? ''
-            : '  "given": "<the student\'s answer, in a few words with every number, time or thing in it, also a guess or a'
-                . ' question; empty when they gave none>",' . "\n"
-                . '  "match": "<given beside the right answer to your question, which is: ' . self::line($plan['right']) . '. yes:'
-                . ' it is that, also when it is shorter, in other words or only a guess; no: a number, time or thing in given is'
-                . ' another one; none: given is empty>",' . "\n"
-                . '  "right": "<only when match is no: what you say to put it right, one short sentence that begins with a no; it'
-                . ' gives the right number, time or thing only when you are sure of it, else it asks them to look again; else'
-                . ' empty>",';
-    }
-
-    /**
      * The field for the help, when the student has tried long enough: used only if this turn does not meet the goal either.
      *
      * @param array $plan As instructions()

@@ -217,17 +217,10 @@ final class card_and_prompt_test extends \advanced_testcase {
             ['reply' => 'Next please', 'mood' => 'happy', 'gesture' => '', 'point' => '', 'wayto' => '',
                 'askedway' => false, 'roleway' => false, 'progress' => 1, 'attempt' => true, 'met' => [], 'hint' => '',
                 'help' => '',
-                'against' => false,
-                'right' => '',
                 'lost' => '',
                 'stuck' => false],
             $r
         );
-        // Only a no says that something is wrong; an answer that cannot be compared is not.
-        $matches = ['no' => true, 'No: another number' => true, 'none' => false, 'yes' => false, 'not said' => false];
-        foreach ($matches as $match => $wrong) {
-            $this->assertSame($wrong, $parser->parse(json_encode(['reply' => 'Yes.', 'match' => $match]))['against'], $match);
-        }
         $r = $parser->parse('Sure! {"reply":"Go on.","progress":-3,"attempt":"no"} Hope that helps');
         $this->assertSame(-1, $r['progress']);
         $this->assertFalse($r['attempt']);

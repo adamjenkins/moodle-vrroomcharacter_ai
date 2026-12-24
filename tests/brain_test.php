@@ -129,6 +129,7 @@ final class brain_test extends \advanced_testcase {
             $this->assertStringNotContainsString('[[', $field['label'] . ($field['help'] ?? ''));
         }
         $this->assertSame([], host::validate_character(self::ai_character(), 'characters[0]'));
+        // A room of a later version with a right answer is not refused.
         $goal = fn($right) => host::validate_character(self::ai_character(['goals' => [
             ['id' => 'often', 'text' => 'Says how often', 'right' => $right]]]), 'characters[0]');
         $this->assertSame([[], []], [$goal('twice a day'), $goal('')]);

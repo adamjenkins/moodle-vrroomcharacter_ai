@@ -86,8 +86,6 @@ class response_parser {
             'met' => $this->claims($data['check'] ?? null),
             'hint' => $this->hint($data['hint'] ?? null),
             'help' => is_string($data['help'] ?? null) && trim($data['help']) !== '' ? $this->clean_for_speech($data['help']) : '',
-            'against' => is_string($data['match'] ?? null) && preg_match('/^\W*no\b/i', $data['match']) === 1,
-            'right' => $this->right($data['right'] ?? null),
             'lost' => is_string($data['lost'] ?? null) ? trim($data['lost']) : '',
             'stuck' => in_array($data['stuck'] ?? false, [true, 1, 'true'], true),
         ];
@@ -107,19 +105,6 @@ class response_parser {
             }
         }
         return $claims;
-    }
-
-    /**
-     * How the person puts the student right, or '' when there is nothing to put right.
-     *
-     * @param mixed $right
-     * @return string
-     */
-    private function right($right): string {
-        $right = is_string($right) && trim($right) !== '' ? $this->clean_for_speech($right) : '';
-        // The word "none" or "nothing wrong" says that nothing was.
-        $none = preg_match('/^\W*(?:none|empty|nothing|n\/a)\b.{0,12}$/iu', $right);
-        return $none || \core_text::strlen($right) < 4 ? '' : $right;
     }
 
     /**
@@ -180,7 +165,7 @@ class response_parser {
         return ['reply' => $this->clean_for_speech($text), 'mood' => 'neutral', 'gesture' => '', 'point' => '',
             'wayto' => '',
             'askedway' => false, 'roleway' => false, 'progress' => 0, 'attempt' => false, 'met' => [], 'hint' => '',
-            'help' => '', 'against' => false, 'right' => '',
+            'help' => '',
             'lost' => '', 'stuck' => false];
     }
 }
