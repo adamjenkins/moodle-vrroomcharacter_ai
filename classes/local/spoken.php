@@ -288,16 +288,24 @@ class spoken {
         if (self::amounts($text, $language)) {
             return true;
         }
-        $proofs = array_filter($rows, fn($row) => $row->timeclaimed !== null && $row->turnid === 0
-            && !goals::is_question($row->goaltext));
         foreach (array_filter(self::sentences($text), fn($sentence) => self::asks($sentence)) as $question) {
-            $guess = $ticked ? array_filter($proofs, fn($row) => goals::find((string)$row->quote, $question))
-                : !self::is_open($question, $language);
-            if ($guess) {
+            if ($ticked ? self::is_proof($question, $rows) : !self::is_open($question, $language)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Whether a question holds the very words that met a goal to tell something now: it is the student's own answer.
+     *
+     * @param string $question
+     * @param array $rows goals::rows() after the claims
+     * @return bool
+     */
+    public static function is_proof(string $question, array $rows): bool {
+        return (bool)array_filter($rows, fn($row) => $row->timeclaimed !== null && $row->turnid === 0
+            && !goals::is_question($row->goaltext) && goals::find((string)$row->quote, $question));
     }
 
     /**

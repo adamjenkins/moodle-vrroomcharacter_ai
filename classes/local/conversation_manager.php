@@ -793,10 +793,11 @@ class conversation_manager {
         if ($list) {
             // A question gets its answer, but no yes to what may be a wrong guess at an amount. The way to a place is in the reply.
             $language = self::language($card)[0];
-            $guess = $plan['amounts'] && $marked && !$asked && spoken::may_guess($text, $rows, (bool)$ticked, $language);
+            $guess = $plan['amounts'] && $marked && ($asked ? $ticked && spoken::is_proof($result['asked'], $rows)
+                : spoken::may_guess($text, $rows, (bool)$ticked, $language));
             $answers = match (true) {
                 !$plan['amounts'] => $asked || $marked,
-                $asked => $ticked || spoken::is_open($result['asked'], $language),
+                $asked => !$guess && ($ticked || spoken::is_open($result['asked'], $language)),
                 // The AI left the question out; its answer stands all the same.
                 default => $marked && !$guess,
             };

@@ -17,8 +17,11 @@ All notable changes to this plugin are documented here. The format follows
 - A failed speech request carries the server's answer as the exception's debug info, and the API key is taken out of it.
 - When the student's latest words prove all that was left (one goal is ticked a turn), the character asks the new string
   `anythingelse`, and the talk ends with the next line; it said only "Good to hear." and left the student in silence.
-- The prompt quotes what stands before a question mark in the latest turn where the AI fills in `asked` (`plan['marked']`): in 3 of
-  54 such turns gemma3:12b had seen no question ("Do you like pasta?"), and it was passed over.
+- The prompt quotes what stands before a question mark where the AI fills in `asked` (`plan['marked']`), in place of asking it to
+  look for a question. On the same 54 questions gemma3:12b left `asked` empty 11 times before and never after; 4 of the 11 had no
+  answer either ("Do you like pasta?").
+- No yes to a guess that the AI took for a question and that met a goal by itself ("Two pounds?" where it is 2.20):
+  `spoken::is_proof()`.
 
 ## [0.1.0] - 2026-12-25
 

@@ -514,6 +514,10 @@ final class leading_talk_test extends \advanced_testcase {
                 + self::answer('Yes, exactly.', [3 => $quote])]);
             $this->assertSame($heard, $this->say($talk, $guess)['text'], $guess);
         }
+        // Bug (Mrs Gibbs, "Two pounds?" where it was 2.20, 2026-12-25): the AI took the guess for a question, and she said yes to it.
+        $talk = $this->ama_talks([['asked' => 'Two pounds?', 'answer' => 'Yes, that is right, love.']
+            + self::answer('Yes, exactly.', [3 => 'Two pounds?'])]);
+        $this->assertSame($heard, $this->say($talk, 'Two pounds?')['text']);
     }
 
     /**
@@ -583,8 +587,8 @@ final class leading_talk_test extends \advanced_testcase {
         $talk = $this->kuba_talks([self::answer('Hm.'), self::answer('Hm.')]);
         $this->say($talk, 'I make pasta tonight. Do you like pasta?');
         $this->say($talk, 'I make pasta tonight.');
-        $this->assertStringContainsString('a question mark behind this: "Do you like pasta?"', $this->prompts[0]);
-        $this->assertStringNotContainsString('a question mark behind this', $this->prompts[1]);
+        $this->assertStringContainsString('they said "Do you like pasta?"', $this->prompts[0]);
+        $this->assertStringNotContainsString('they said "', $this->prompts[1]);
     }
 
     /**

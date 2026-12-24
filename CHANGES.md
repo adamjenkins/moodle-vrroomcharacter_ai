@@ -7,7 +7,11 @@
 - When the microphone does not work, the student is told why in a few words, and can type.
 - When one line of the student's has done all that was left, the character asks if there is anything else, and the talk ends
   with the next line. Before, they said one short sentence and the student did not know that anybody waited for them.
-- A student's question is less often passed over: the AI is shown what stands before the question mark.
+- A student's question is less often passed over: the AI is shown what stands before the question mark. And a wrong guess with a
+  question mark ("Two pounds?") gets no yes, also when the AI takes it for a question.
+
+Known limit: the AI may still tick a goal for a wrong guess ("Two pounds?" for two pounds twenty). The character then says the
+right price in their next line, where the author has written it there.
 
 ## 0.1.0 (beta)
 

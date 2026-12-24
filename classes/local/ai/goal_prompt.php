@@ -217,11 +217,13 @@ class goal_prompt {
      */
     public static function answer_field(array $plan): string {
         return self::stuck_field($plan) === '' && ($plan['ends'] === '' || !empty($plan['pressed'])) ? ''
-            : '  "asked": "<the question in the latest turn that waits for an answer from you, copied; empty when they ask you'
-                . ' nothing, or only answer or guess with a question mark'
-                // In 3 of 54 such turns gemma3:12b saw no question, though nothing else could be meant (2026-12-24).
-                . (($plan['marked'] ?? '') === '' ? '' : '. Their turn has a question mark behind this: "'
-                    . self::line($plan['marked']) . '"') . '>",' . "\n"
+            : '  "asked": "<' . (($plan['marked'] ?? '') === ''
+                ? 'the question in the latest turn that waits for an answer from you, copied; empty when they ask you nothing'
+                // Asked to look for a question, gemma3:12b passed 11 of 54 over; shown it, none (2026-12-25). It takes a guess for
+                // one too: spoken::is_proof().
+                : 'they said "' . self::line($plan['marked']) . '": copy it here when they want to hear something from you with it;'
+                    . ' empty only when it is their own answer or guess to what you asked')
+                . '>",' . "\n"
                 . '  "answer": "<only when asked is not empty: your true answer to it in one short sentence, from your role and'
                 . ' what you are sure of. When these do not tell you, say in your own way that you do not know.'
                 . ' Never put it off, never ask back>",';
