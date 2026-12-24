@@ -200,4 +200,25 @@ final class understanding_test extends \basic_testcase {
         $this->assertStringContainsString('Kuba', story::answer($story));
         $this->assertSame('', story::answer(['busy' => true] + $story));
     }
+
+    /**
+     * A guide who has no task to name says what lies beyond the open door; with an older mod_vrroom, which does not tell it,
+     * nothing changes.
+     *
+     * @return void
+     */
+    public function test_a_guide_knows_what_lies_beyond_the_door(): void {
+        $story = ['guide' => true, 'guides' => [], 'next' => null, 'done' => [], 'carries' => [], 'met' => [], 'waits' => false];
+        $this->assertSame('', story::prompt($story));
+        $this->assertSame('', story::answer($story));
+        $this->assertSame('', story::prompt(['onward' => ''] + $story));
+        $open = ['onward' => 'The far land'] + $story;
+        $this->assertStringContainsString('"The far land"', story::prompt($open));
+        $this->assertStringContainsString('Never make up', story::prompt($open));
+        $this->assertStringContainsString('"The far land"', story::answer($open));
+        $this->assertSame('', story::answer(['busy' => true] + $open), 'their own talk comes first');
+        $task = ['title' => 'Find the vase', 'name' => 'The vase', 'room' => '', 'here' => true, 'self' => false];
+        $this->assertStringNotContainsString('The far land', story::prompt(['next' => $task] + $open), 'a task here comes first');
+        $this->assertStringNotContainsString('The far land', story::prompt(['guide' => false] + $open), 'only a guide');
+    }
 }

@@ -734,6 +734,41 @@ final class conversation_test extends \advanced_testcase {
     }
 
     /**
+     * The guide of a room whose guides speak of it only is told the name of the room beyond its open door.
+     *
+     * @return void
+     */
+    public function test_a_guide_is_told_where_the_door_leads(): void {
+        global $DB;
+        $fx = $this->setup_room([self::ai_character(['steps' => 9], ['guide' => true])]);
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $fx->vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true);
+        $second = clone $row;
+        unset($second->id);
+        [$second->idnumber, $second->name, $second->sortorder] = ['far', 'The far land', (int)$row->sortorder + 1];
+        $second->scenejson = json_encode(['id' => 'far', 'name' => 'The far land', 'characters' => [], 'interactables' => []]
+            + $scene);
+        $DB->insert_record('vrroom_scenes', $second);
+        $scene['guides'] = 'room';
+        $scene['interactables'][] = ['id' => 'p-on', 'kind' => 'portal', 'name' => 'A door', 'position' => [0, 0, 0],
+            'target' => ['scene' => 'far', 'spawn' => 's']];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        $graph = \mod_vrroom\local\instance_manager::get_graph((int)$fx->vrroom->id);
+        [$graph['objectives'], $graph['rules']] = [[], []];
+        $DB->set_field('vrroom', 'graphjson', json_encode($graph), ['id' => $fx->vrroom->id]);
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $fx->vrroom->id]);
+        $this->fake_ai([self::reply(0)]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        if (!isset(\mod_vrroom\local\character\host::story($fx->cm, 'c-officer', $attempt)['onward'])) {
+            $this->markTestSkipped('This mod_vrroom does not say where a door leads.');
+        }
+        $this->say($this->start($fx, (int)$attempt->id)['conversationid'], 'What should I do now?');
+        $this->assertStringContainsString('"The far land"', $this->prompts[0]);
+        $this->assertStringContainsString('THIS TURN: the student asks what to do.', $this->prompts[0]);
+    }
+
+    /**
      * Bug (2026-12-23, a talk with Ms Okada): she has never heard of Pythagoras, but the prompt told her of the
      * student's clue with his picture as true, and she saw him too. A person knows of the student's tasks, things and talks only
      * when the card says so; what a person holds to stands after the talk, whatever the student said in it.

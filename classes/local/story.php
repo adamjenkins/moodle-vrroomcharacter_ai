@@ -83,6 +83,8 @@ class story {
             ));
             $story['done'] = $story['met'] = [];
         }
+        // The room beyond an open door, for a guide who speaks of their own room only; an older mod_vrroom does not tell it.
+        $story['onward'] = $line($story['onward'] ?? '');
         if ($story['next']) {
             foreach (['title', 'name', 'room'] as $key) {
                 $story['next'][$key] = $line($story['next'][$key]);
@@ -215,6 +217,10 @@ class story {
             $lines[] = '- Of that task you know only what stands here and in your role. Never make up a detail, a thing or a'
                 . ' question for it.'
                 . ($next['name'] === '' || $next['self'] ? '' : ' Asked for more, you say: ask ' . $next['name'] . '.');
+        } else if ($story['guide'] && ($story['onward'] ?? '') !== '') {
+            $lines[] = 'THE WAY ON: a door here is open and leads to "' . $story['onward'] . '".';
+            $lines[] = '- When the student asks where it leads or what lies behind it, say so in your own words. Of that place you'
+                . ' know only its name and what stands in your role. Never make up who or what is there.';
         } else if (!$story['guide'] && $story['guides'] && empty($story['busy'])) {
             $lines[] = 'WHEN THE STUDENT ASKS WHAT TO DO NEXT: you do not know it. Send them to '
                 . implode(' or ', $story['guides']) . ', who does.';
@@ -241,6 +247,10 @@ class story {
         if ($story && $story['guide'] && $story['next']) {
             return 'THIS TURN: the student asks what to do. Tell them now, in one or two short and easy sentences, what comes next'
                 . ' (see WHAT COMES NEXT), as your role would. No riddle, and do not ask whether they understood.';
+        }
+        if ($story && $story['guide'] && ($story['onward'] ?? '') !== '') {
+            return 'THIS TURN: the student asks what to do. Tell them now, in one or two short and easy sentences, that the way on'
+                . ' is open and leads to "' . $story['onward'] . '" (see THE WAY ON), as your role would.';
         }
         if ($story && !$story['guide'] && $story['guides']) {
             return 'THIS TURN: the student asks what to do. Send them kindly to ' . implode(' or ', $story['guides']) . '.';

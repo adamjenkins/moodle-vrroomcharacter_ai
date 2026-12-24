@@ -505,12 +505,13 @@ final class leading_talk_test extends \advanced_testcase {
      * @return void
      */
     public function test_a_guess_at_an_amount_still_gets_no_yes(): void {
-        $heard = get_string('answerheard', 'vrroomcharacter_ai') . ' ' . self::WRONG[0];
+        // The goal to tell something; a question that a goal asks for is answered.
+        $heard = get_string('answerheard', 'vrroomcharacter_ai') . ' ' . self::SORRY[0];
         $guesses = ['Always after food, morning and evening?' => 'Always after food, morning and evening',
             'Eighty pounds. Is that the right price?' => 'Eighty pounds.', 'Twice a day?' => 'Twice a day?'];
         foreach ($guesses as $guess => $quote) {
             $talk = $this->ama_talks([['asked' => '', 'answer' => 'Yes, that is right.']
-                + self::answer('Yes, exactly.', [1 => $quote])]);
+                + self::answer('Yes, exactly.', [3 => $quote])]);
             $this->assertSame($heard, $this->say($talk, $guess)['text'], $guess);
         }
     }
