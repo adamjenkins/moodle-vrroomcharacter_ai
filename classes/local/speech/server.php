@@ -45,8 +45,10 @@ class server {
         'audio/webm' => 'webm',
         'audio/ogg' => 'ogg',
         'audio/mp4' => 'mp4',
-        'audio/mpeg' => 'mp3',
     ];
+
+    /** Longest recording, in seconds: a little more than the page's own limit (MAX_RECORDING in source-lazy.js). */
+    const MAX_SECONDS = 20;
 
     /** Audio formats the server may be asked to produce, with their MIME types. */
     const OUTPUT_FORMATS = [
@@ -280,6 +282,11 @@ class server {
             throw new \moodle_exception('error:speechnotconfigured', 'vrroomcharacter_ai');
         }
         if ($audio === '' || strlen($audio) > self::MAX_UPLOAD_BYTES || !isset(self::UPLOAD_TYPES[$mimetype])) {
+            throw new \moodle_exception('error:speechfailed', 'vrroomcharacter_ai');
+        }
+        // The page stops after 15 seconds; what comes from elsewhere may be hours in few bytes.
+        $seconds = recording::seconds($audio, $mimetype, self::MAX_SECONDS);
+        if ($seconds === null || $seconds > self::MAX_SECONDS) {
             throw new \moodle_exception('error:speechfailed', 'vrroomcharacter_ai');
         }
         $multipart = [

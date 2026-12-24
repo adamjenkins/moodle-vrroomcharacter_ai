@@ -20,7 +20,7 @@ namespace vrroomcharacter_ai\local;
  * The list of goals a student meets in a talk with an AI character: what a teacher writes, what the AI claims, what counts.
  *
  * The AI reports the goals it thinks the student has met, each with the student's own words. Here plain PHP checks each
- * claim, keeps the record and says when the list is done; the AI never decides that (owner's brief, 2026-12-23). The check
+ * claim, keeps the record and says when the list is done; the AI never decides that. The check
  * proves that the student said the words, not that they meet the goal: that judgement stays the AI's.
  *
  * @package    vrroomcharacter_ai

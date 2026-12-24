@@ -1,29 +1,33 @@
 # VR Room Character AI (`vrroomcharacter_ai`)
 
 AI characters for the VR room activity (`mod_vrroom`). A teacher switches a room character to AI in the room
-editor and gives it a **persona** (who it is, how it behaves) and a **goal** (where to take the conversation).
+editor and gives it a **persona** (who it is, how it behaves) and **goals** (what the student does in the talk).
 In the room, a student walks up to the character and talks with it freely, by typing or, when speech is set up, out
-loud. The character answers in role through the site's AI and steers the conversation towards its goal.
+loud. The character answers in role through the site's AI and leads the conversation from one goal to the next.
 
-It is built for practice, not testing. Each turn the AI judges whether the student moved towards the goal (+1, 0
-or −1); the server keeps the count. When the progress reaches the goal, the character closes the scene in its own
-words and the VR room records the character's **goal** ending, so objectives, grades and completion work as they do
-for a scripted dialogue. A teacher can also set a "that's enough" close: after a number of turns, a student who kept
-trying and made some progress is let go kindly (the **effort** ending, which can count as the goal too).
+**Needs VR room 0.2.9 or later and an AI provider in Moodle.** Without a provider the characters play their scripts.
+
+It is built for practice, not testing. The AI reports a goal as met only with the student's own words as proof; Moodle
+checks that the student said them, ticks the goal and keeps the tick. When every required goal is met, the character closes
+the scene and the VR room records the character's **goal** ending, so objectives, grades and completion work as they do for
+a scripted dialogue. The AI never decides that a talk is complete.
+
+A character can also have one goal in words instead of a list. Then the AI judges each turn (+1, 0 or -1), the server keeps
+the count, and a "that's enough" close can let a student go kindly who kept trying (the **effort** ending).
 
 Every character keeps its scripted dialogue as the fallback. Without an AI provider, with AI tools switched off in the
-course, or with this plugin disabled or uninstalled, the character runs its script exactly as before. The teacher can
+course or the activity, or with this plugin disabled or uninstalled, the character runs its script exactly as before. The teacher can
 also keep all the characters of one activity to their scripts (*Characters* in the activity's settings).
 
-The script takes over too when the AI fails, at the turn limit, and for a student who has not accepted the site's AI
-policy. A scripted ending called `goal` then counts as the AI's would, so give the script one. While the AI talks, only
+The script takes over too when the AI fails, at the turn limit, at the limit of one person for the hour or the day, when
+the AI is switched off during a talk, and for a student who has not accepted the site's AI policy. A scripted ending called `goal` then counts as the AI's would, so give the script one. While the AI talks, only
 the AI's own goal counts.
 
 ## Requirements
 
 - Moodle 5.3 (`$plugin->requires` 5.3.0, `$plugin->supported = [503, 503]`), with an AI provider that offers
   *Generate text* (*Site administration > General > AI*), for example Ollama.
-- `mod_vrroom` 0.2.9 (version 2026122300) or later (the `vrroomcharacter` sub-plugin type, the brain base class and
+- `mod_vrroom` 0.2.9 (version 2026122402) or later (the `vrroomcharacter` sub-plugin type, the brain base class and
   `host::record_ending()`).
 - Optional: a speech server with the OpenAI-style audio API (`/audio/speech`, `/audio/transcriptions`) for voices and
   speech recognition. Without one, the browser's own speech can be used.
@@ -32,8 +36,25 @@ the AI's own goal counts.
 
 1. Copy this repository to `public/mod/vrroom/character/ai` in your Moodle code.
 2. Visit *Site administration > Notifications* to install it.
-3. Set up an AI provider with *Generate text*, if the site has none.
-4. Optionally enter a speech server in the settings below.
+3. Connect the AI and, if you want them, the voices, as follows.
+
+### Connect the AI
+
+1. *Site administration > General > AI > AI providers*: create a provider, for example Ollama with the address of your
+   Ollama server, or a cloud service with its key.
+2. In the provider's settings switch on *Generate text* and enter the model, for example `gemma3:12b`.
+3. In the course and the activity leave the AI tools switched on. Each student accepts the site's AI policy once, when they
+   first talk to a character.
+
+### Connect the voices
+
+1. In this plugin's settings enter the address of a speech server that offers `/v1/audio/speech`, the way OpenAI does, and
+   its key if it needs one. For an Ollama server with the model `lfm3-audio` its address is enough.
+2. Enter the speech model and the default voices, one female and one male.
+3. For students who speak, enter a speech recognition model that the same server offers (`/v1/audio/transcriptions`).
+
+Without a speech server the browser's own voices and recognition are used, where the browser has them. If your server is on
+your own network, allow its address and port in *Site administration > General > Security > HTTP security*.
 
 When you update mod_vrroom with `rsync --delete`, add `--exclude='/character/*/'` or the update deletes this
 plugin. Do not exclude `character` itself: mod_vrroom's `character/README.txt` must stay, or the `vrroomcharacter`
@@ -49,16 +70,26 @@ characters off site-wide on the VR room's sub-plugin page; their characters then
 | Default progress to reach the goal | `defaultsteps` | 3 |
 | Default "that's enough" turns | `defaulteffort` | 0 (off) |
 | Most turns in a conversation | `maxturns` | 40 |
+| Goals met with one line (1 or 2) | `ticksperturn` | 1 |
+| Student lines in a talk with goals | `goalturns` | 30 |
+| Lines before a hint | `hintafter` | 2 |
 | AI time limit, seconds (at most 44) | `aitimeout` | 40 |
-| AI turns per user per minute | `ratetalk` | 20 |
+| AI turns per user per minute, hour, day (0 = no limit) | `ratetalk`, `ratetalkhour`, `ratetalkday` | 20, 300, 1000 |
+| AI answers at once, for the whole site | `answersatonce` | 3 |
 | Speech server URL (Ollama's address is enough, with model `lfm3-audio` and voice `female` or `male`) | `speechurl` | empty (no server) |
 | API key | `speechapikey` | empty |
 | Default female voice, default male voice | `voicefemale`, `voicemale` | female, male |
 | Speech model / default voice / audio format | `ttsmodel`, `voice`, `speechformat` | empty, empty, mp3 |
+| Speed of speech, words a minute | `speechpace` | 145 |
+| Read scripted lines aloud | `readscript` | on |
+| Space for voices made in advance, MB | `speechspace` | 300 |
 | Speech recognition model | `sttmodel` | empty |
 | Browser speech as fallback | `browserspeech` | on |
-| Speech calls per user per minute | `ratespeech` | 60 |
+| Speech calls per user per minute, hour, day (0 = no limit) | `ratespeech`, `ratespeechhour`, `ratespeechday` | 60, 900, 3000 |
 | Consent notice for speech recognition | `consent` | a short notice |
+
+The limits for the hour and the day are far above what a student needs. Who reaches one, a teacher too, goes on with the
+character's script. A recording may be 20 seconds long; the page stops recording at 15.
 
 ### Choosing the AI model
 
@@ -67,7 +98,7 @@ at the AI time limit, and a turn the student sends while the previous one is sti
 thinking" answer instead of queueing behind it (Ollama answers one request at a time).
 
 Use a fast instruction model for live conversation. Thinking models, such as qwen3 or deepseek-r1 (including tunes
-built on them), think before every reply and often take longer than the VR room waits. On the MAVR test server,
+built on them), think before every reply and often take longer than the VR room waits. On a test server,
 gemma3:12b on Ollama answered a warm turn in 2.7 s with clean JSON (2026-12-22).
 
 ## A character's AI card
@@ -76,7 +107,8 @@ In the room editor's character panel (drawn by mod_vrroom), stored on the charac
 
 | Field | Meaning |
 |---|---|
-| AI character (`enabled`) | Switches the character to AI. Needs the persona and the goal. |
+| AI character (`enabled`) | Switches the character to AI. Needs the persona and a goal or a list of goals. |
+| Goals (`goals`), last words (`closing`) | See below. |
 | Language level or audience (`level`) | Optional, e.g. "A2 learners of English". |
 | Speaks (`language`) | The language of the character's lines, its voice and the microphone. Default: the student's Moodle language. |
 | Progress to reach the goal (`steps`) | 1–20. |
@@ -89,6 +121,20 @@ In the room editor's character panel (drawn by mod_vrroom), stored on the charac
 | Glitch lines (`glitches`), first at reply (`glitchfirst`), then every (`glitchevery`) | Optional, see below. |
 
 The persona and the goal never reach the browser: the student would read the answer key.
+
+### Goals, and lines that lead to them
+
+Write what the student does, one thing each ("Asks how much something costs"), up to eight, and tick *Optional* where a talk
+can do without it. For each goal you can write up to three **lead lines**: what the character says to bring the student to
+it, from gentle to plain. The character says them word for word, each once. After the last one it helps, and then goes on
+to the next goal, so that nobody is stuck; a goal passed over like this is not ticked. A student who asks (*Hint*), or says
+several lines without meeting a goal, sees a hint on the screen.
+
+*Holds to* is what the character is sure of, for example a dose or a price. It does not give way there, and an answer
+against it meets no goal.
+
+What a character **wants** from the talk (`wants`) has no field in the editor in this version. It can only be set in a
+room's scenario file.
 
 ### A talk that was broken off
 
@@ -131,10 +177,17 @@ places and from its role, and points at the place. A role that says where things
   that there is none.
 - It may give the right words without pointing. It points only at a place that the student or its answer speaks of.
 
+## Known limits
+
+- The AI judges what the student's words mean, and it makes mistakes: now and then a right answer is not ticked at once, or
+  a loose one is. Use the goals for practice, not for marks that matter.
+- Tested with `gemma3:12b` on Ollama. Other models may follow the instructions less well.
+- Recordings from Safari have not been tried on a real device.
+
 ## Teachers
 
 *AI conversations* in the activity's navigation lists every conversation (sortable by student, character, status,
-progress, turns, real attempts and dates) and shows each transcript. A teacher's preview of the room can talk to the
+progress, turns, real attempts and dates) and shows each transcript. A report shows for each goal how many students meet it. A teacher's preview of the room can talk to the
 characters too; previews are not recorded.
 
 ## Privacy

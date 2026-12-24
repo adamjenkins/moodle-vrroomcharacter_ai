@@ -20,7 +20,7 @@ namespace vrroomcharacter_ai\local;
  * What a character says in the end: the AI's sentences, without those said before, and the author's own line behind them.
  *
  * The AI is asked to say things once, to ask nothing at the end and to leave the author's line alone; a small model does not
- * keep to it (the owner's talks, 2026-12-24: "It is the way of things" in seven of eight answers). So the code does.
+ * keep to it (test talks, 2026-12-24: "It is the way of things" in seven of eight answers). So the code does.
  *
  * @package    vrroomcharacter_ai
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>

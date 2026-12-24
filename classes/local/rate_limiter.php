@@ -27,18 +27,24 @@ namespace vrroomcharacter_ai\local;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class rate_limiter {
-    /** Length of the sliding window, in seconds. */
-    const WINDOW = 60;
+    /** The shortest window, in seconds: over its limit the user only has to wait a moment. */
+    const WINDOW = MINSECS;
 
-    /** The services with their setting and default limit per minute. */
+    /** The services with their setting, and the default limits: calls in so many seconds. */
     const SERVICES = [
-        'talk' => ['ratetalk', 20],
-        'speak' => ['ratespeech', 60],
-        'transcribe' => ['ratespeech', 60],
+        'talk' => ['ratetalk', [MINSECS => 20, HOURSECS => 300, DAYSECS => 1000]],
+        'speak' => ['ratespeech', [MINSECS => 60, HOURSECS => 900, DAYSECS => 3000]],
+        'transcribe' => ['ratespeech', [MINSECS => 60, HOURSECS => 900, DAYSECS => 3000]],
     ];
 
+    /** What the name of each window's setting ends in. */
+    const SETTINGS = [MINSECS => '', HOURSECS => 'hour', DAYSECS => 'day'];
+
+    /** Seconds to wait for another call of the same user to be counted. */
+    const TURN = 5;
+
     /**
-     * Records one call, or says that the user has used up the window's budget.
+     * Records one call, or says that the user has used up a budget.
      *
      * @param string $service A key of SERVICES
      * @param int $userid
@@ -54,7 +60,56 @@ class rate_limiter {
     }
 
     /**
-     * Records one call, or refuses it when the user has used up the window's budget.
+     * Whether the user has used up the budget of the hour or the day: waiting a moment does not help.
+     *
+     * @param string $service A key of SERVICES
+     * @param int $userid
+     * @param int|null $now The current time, for tests
+     * @return bool
+     */
+    public static function used_up(string $service, int $userid, ?int $now = null): bool {
+        $stamps = \cache::make('vrroomcharacter_ai', 'rate')->get($service . '_' . $userid);
+        $limits = array_diff_key(self::limits($service), [self::WINDOW => 0]);
+        return is_array($stamps) && self::is_over($stamps, $limits, $now ?? time());
+    }
+
+    /**
+     * The limits of a service that the site has not switched off.
+     *
+     * @param string $service A key of SERVICES
+     * @return int[] Seconds => most calls
+     */
+    private static function limits(string $service): array {
+        if (!isset(self::SERVICES[$service])) {
+            throw new \coding_exception('Unknown service ' . $service);
+        }
+        [$setting, $limits] = self::SERVICES[$service];
+        foreach ($limits as $window => $default) {
+            $limit = get_config('vrroomcharacter_ai', $setting . self::SETTINGS[$window]);
+            $limits[$window] = $limit === false ? $default : (int)$limit;
+        }
+        return array_filter($limits, fn($limit) => $limit > 0);
+    }
+
+    /**
+     * Whether one of the budgets is used up.
+     *
+     * @param int[] $stamps When the calls were
+     * @param int[] $limits Seconds => most calls
+     * @param int $now
+     * @return bool
+     */
+    private static function is_over(array $stamps, array $limits, int $now): bool {
+        foreach ($limits as $window => $limit) {
+            if (count(array_filter($stamps, fn($stamp) => (int)$stamp > $now - $window)) >= $limit) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Records one call, or refuses it when the user has used up a budget: of the minute, the hour or the day.
      *
      * @param string $service A key of SERVICES
      * @param int $userid
@@ -62,25 +117,32 @@ class rate_limiter {
      * @throws \moodle_exception error:ratelimit when the limit is reached
      */
     public static function check(string $service, int $userid, ?int $now = null): void {
-        if (!isset(self::SERVICES[$service])) {
-            throw new \coding_exception('Unknown service ' . $service);
-        }
-        [$setting, $default] = self::SERVICES[$service];
-        $limit = get_config('vrroomcharacter_ai', $setting);
-        $limit = $limit === false ? $default : (int)$limit;
-        if ($limit <= 0) {
+        $limits = self::limits($service);
+        if (!$limits) {
             return;
         }
         $now = $now ?? time();
-        $cache = \cache::make('vrroomcharacter_ai', 'rate');
         $key = $service . '_' . $userid;
-        $stamps = $cache->get($key);
-        $stamps = array_values(array_filter(is_array($stamps) ? $stamps : [], fn($t) => (int)$t > $now - self::WINDOW));
-        if (count($stamps) >= $limit) {
+        // Counted and recorded one after the other: calls sent at once would all pass the count.
+        $lock = \core\lock\lock_config::get_lock_factory('vrroomcharacter_ai_rate')->get_lock($key, self::TURN);
+        if (!$lock) {
             throw new \moodle_exception('error:ratelimit', 'vrroomcharacter_ai');
         }
-        $stamps[] = $now;
-        $cache->set($key, $stamps);
+        try {
+            $cache = \cache::make('vrroomcharacter_ai', 'rate');
+            $stamps = $cache->get($key);
+            $stamps = array_values(array_filter(
+                is_array($stamps) ? $stamps : [],
+                fn($stamp) => (int)$stamp > $now - max(array_keys($limits))
+            ));
+            if (self::is_over($stamps, $limits, $now)) {
+                throw new \moodle_exception('error:ratelimit', 'vrroomcharacter_ai');
+            }
+            $stamps[] = $now;
+            $cache->set($key, $stamps);
+        } finally {
+            $lock->release();
+        }
     }
 
     /**

@@ -22,6 +22,10 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+use vrroomcharacter_ai\local\conversation_manager;
+use vrroomcharacter_ai\local\glitches;
+use vrroomcharacter_ai\local\understanding;
+
 /**
  * Restores the conversations and goals under each restored attempt.
  *
@@ -56,9 +60,14 @@ class restore_vrroomcharacter_ai_subplugin extends restore_subplugin {
         $data->attemptid = $this->get_new_parentid('vrroom_attempt');
         $data->vrroomid = $this->get_new_parentid('vrroom');
         $data->userid = $this->get_mappingid('user', $data->userid);
-        if (!$data->attemptid || !$data->vrroomid || !$data->userid) {
+        if (!$this->is_of_attempt($data)) {
+            // Its lines come next, and would go to the conversation before it.
+            $this->set_mapping($this->get_namefor('conv'), $oldid, 0);
             return;
         }
+        $known = [conversation_manager::OPEN, conversation_manager::GOAL, conversation_manager::EFFORT,
+            conversation_manager::CLOSED];
+        $data->status = in_array($data->status, $known, true) ? $data->status : conversation_manager::CLOSED;
         $newid = $DB->insert_record('vrroomcharacter_ai_conv', $data);
         $this->set_mapping($this->get_namefor('conv'), $oldid, $newid);
     }
@@ -77,6 +86,11 @@ class restore_vrroomcharacter_ai_subplugin extends restore_subplugin {
             return;
         }
         $oldid = $data->id;
+        $data->speaker = $data->speaker === 'student' ? 'student' : 'character';
+        // The transcript has words for these and no others.
+        $data->signs = conversation_manager::known_signs((string)($data->signs ?? '')) ?: null;
+        $data->strategy = self::known($data->strategy ?? null, array_keys(understanding::STRATEGIES));
+        $data->glitch = self::known($data->glitch ?? null, glitches::KINDS);
         $newid = $DB->insert_record('vrroomcharacter_ai_turn', $data);
         $this->set_mapping($this->get_namefor('line'), $oldid, $newid);
     }
@@ -93,12 +107,38 @@ class restore_vrroomcharacter_ai_subplugin extends restore_subplugin {
         $data->attemptid = $this->get_new_parentid('vrroom_attempt');
         $data->vrroomid = $this->get_new_parentid('vrroom');
         $data->userid = $this->get_mappingid('user', $data->userid);
-        if (!$data->attemptid || !$data->vrroomid || !$data->userid) {
+        if (!$this->is_of_attempt($data)) {
             return;
         }
         // The line is restored by now: the conversations come before the goals in the backup.
         $data->turnid = empty($data->turnid) ? null
             : ($this->get_mappingid($this->get_namefor('line'), $data->turnid) ?: null);
         $DB->insert_record('vrroomcharacter_ai_goal', $data);
+    }
+
+    /**
+     * Whether a record belongs to the attempt restored last: that one is of the same activity and the same user. An attempt that
+     * was not restored leaves the one before it there.
+     *
+     * @param \stdClass $data attemptid, vrroomid, userid: the new ones
+     * @return bool
+     */
+    private function is_of_attempt(\stdClass $data): bool {
+        global $DB;
+        return $data->attemptid && $data->vrroomid && $data->userid && $DB->record_exists(
+            'vrroom_attempts',
+            ['id' => $data->attemptid, 'vrroomid' => $data->vrroomid, 'userid' => $data->userid]
+        );
+    }
+
+    /**
+     * A value that the plugin knows.
+     *
+     * @param string|null $value
+     * @param string[] $known
+     * @return string|null
+     */
+    private static function known(?string $value, array $known): ?string {
+        return in_array($value, $known, true) ? $value : null;
     }
 }

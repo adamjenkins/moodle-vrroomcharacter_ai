@@ -734,7 +734,7 @@ final class conversation_test extends \advanced_testcase {
     }
 
     /**
-     * Bug (2026-12-23, the owner's talk with Ms Okada): she has never heard of Pythagoras, but the prompt told her of the
+     * Bug (2026-12-23, a talk with Ms Okada): she has never heard of Pythagoras, but the prompt told her of the
      * student's clue with his picture as true, and she saw him too. A person knows of the student's tasks, things and talks only
      * when the card says so; what a person holds to stands after the talk, whatever the student said in it.
      *
@@ -941,6 +941,7 @@ final class conversation_test extends \advanced_testcase {
         $attempt = $this->attempt($fx);
         $this->fake_ai([self::reply(0)]);
         $first = $this->start($fx, (int)$attempt->id);
+        $DB->set_field('vrroomcharacter_ai_conv', 'opening', 'another', ['id' => $first['conversationid']]);
         $second = $this->start($fx, (int)$attempt->id);
         $this->assertSame('closed', $DB->get_field('vrroomcharacter_ai_conv', 'status', ['id' => $first['conversationid']]));
         $this->assertSame('open', $DB->get_field('vrroomcharacter_ai_conv', 'status', ['id' => $second['conversationid']]));
@@ -949,7 +950,7 @@ final class conversation_test extends \advanced_testcase {
     /**
      * A turn while the student's previous AI call is still running is not queued behind it: the answer is "still
      * thinking" at once, with no AI call and nothing stored (ornith on Ollama serves one request at a time; a turn the
-     * viewer gave up on kept the next one waiting, VR Assign's live run 2026-12-22).
+     * viewer gave up on kept the next one waiting, 2026-12-22).
      *
      * @return void
      */

@@ -19,7 +19,7 @@ namespace vrroomcharacter_ai\local;
 use vrroomcharacter_ai\local\ai\prompt_builder;
 
 /**
- * The places a character may send the student to in one turn, and point at (DESIGN.md "Giving directions and pointing").
+ * The places a character may send the student to in one turn, and point at.
  *
  * The room's viewer sends them with each student turn: an id, a name and where it is from where the visitor stands. All of
  * it is untrusted text from the browser. mod_vrroom's host::place_ids() says which ids the character may point at (the

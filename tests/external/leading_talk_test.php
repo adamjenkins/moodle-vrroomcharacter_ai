@@ -27,7 +27,7 @@ require_once($CFG->dirroot . '/mod/vrroom/character/ai/tests/classes/fixtures_tr
 
 /**
  * A talk that leads: the person brings the student to the next goal, says nothing twice, and leaves nobody stuck. The cases are
- * the owner's own talks of week 1 (2026-12-24).
+ * talks with the real AI (2026-12-24).
  *
  * @package    vrroomcharacter_ai
  * @category   test
@@ -128,7 +128,7 @@ final class leading_talk_test extends \advanced_testcase {
     }
 
     /**
-     * The owner's talk with Kuba: no turn of theirs meets a goal, and each answer brings the next line of the author's, once, for
+     * A talk with Kuba: no turn of theirs meets a goal, and each answer brings the next line of the author's, once, for
      * the goal that is next; a second question of the AI's is dropped.
      *
      * @return void
@@ -224,7 +224,7 @@ final class leading_talk_test extends \advanced_testcase {
     }
 
     /**
-     * Bug (read by VR Assign, 2026-12-24): the line that leads stands last, so a student who cuts in has not heard it. It counted
+     * Bug (2026-12-24): the line that leads stands last, so a student who cuts in has not heard it. It counted
      * as said, never came again, and their "Yes" was taken for an answer to it.
      *
      * @return void
@@ -243,7 +243,7 @@ final class leading_talk_test extends \advanced_testcase {
     }
 
     /**
-     * Bug (read by VR Assign, 2026-12-24): an old "Yes" ticked a goal of now. A few old words prove nothing without the line they
+     * Bug (2026-12-24): an old "Yes" ticked a goal of now. A few old words prove nothing without the line they
      * answered; a question proves itself.
      *
      * @return void
@@ -284,7 +284,6 @@ final class leading_talk_test extends \advanced_testcase {
             self::answer('Yes, after each meal.', [1 => 'one after each meal'])
                 + ['against' => true, 'right' => 'No, only twice a day, morning and evening.'],
             self::answer('Yes, that is right.', [1 => 'Are you OK?']) + ['against' => false, 'right' => 'No, twice.'],
-            ['same' => true],
         ]);
         $this->setUser($fx->student);
         $talk = $this->open($fx, (int)$this->attempt($fx)->id);
@@ -308,27 +307,21 @@ final class leading_talk_test extends \advanced_testcase {
         $fx = $this->setup_room([$person]);
         $no = 'No, one in the morning. ' . self::SORRY[1];
         $this->fake_ai([
-            self::answer('Four is right.', [1 => 'Four is correct?']) + ['sure' => 'two tablets a day', 'against' => false],
-            ['says' => 'Four a day.', 'facts' => 'Two a day.', 'same' => false],
+            self::answer('Four is right.', [1 => 'Four is correct?']) + ['sure' => 'two tablets a day', 'against' => true],
             self::answer('Hm.') + ['sure' => 'two tablets a day', 'against' => true, 'right' => $no],
-            self::answer('Good.', [1 => 'Are you OK?']),
-            'no answer at all',
             self::answer('Oh dear.', [1 => 'Are you OK?']) + ['against' => true, 'stuck' => true, 'lost' => "I don't know."],
-            ['same' => true],
         ]);
         $this->setUser($fx->student);
         $talk = $this->open($fx, (int)$this->attempt($fx)->id);
         $turn = $this->say($talk, 'Four is correct?');
-        $this->assertSame(0, $turn['goals']['met'], 'the second question finds it');
-        $this->assertStringContainsString('They answered: "Four is correct?"', $this->prompts[1]);
+        $this->assertSame(0, $turn['goals']['met'], 'a wrong amount, also as a question');
         $this->assertSame('No, that is not right. ' . self::SORRY[0], $turn['text']);
         $turn = $this->say($talk, 'Two in the evening, none in the morning.');
         $this->assertStringStartsWith('No, one in the morning.', $turn['text']);
-        $this->assertCount(3, $this->prompts, 'nothing to tick, nothing to ask');
-        $this->assertSame(0, $this->say($talk, 'Are you OK?')['goals']['met'], 'nobody could say whether it is right');
         $turn = $this->say($talk, "Are you OK? I don't know.");
         $this->assertSame(1, $turn['goals']['met']);
         $this->assertStringStartsWith('Yes, that is right.', $turn['text']);
+        $this->assertCount(3, $this->prompts, 'the AI is asked once for each line');
 
         $talk = $this->kuba_talks([
             self::answer('Hm.', [1 => "I... I don't know."]) + ['stuck' => true, 'lost' => "I... I don't know."],
@@ -341,6 +334,24 @@ final class leading_talk_test extends \advanced_testcase {
         $left = fn(string $text) => \vrroomcharacter_ai\local\goals::without_lost($claims, $text, "I... I don't know.");
         $this->assertSame('water', $left("Water? I... I don't know.")[0]['quote']);
         $this->assertSame([], $left("Tile? I... I don't know."));
+    }
+
+    /**
+     * A right answer that got no tick, because the AI gave no answer or did not see it, counts with the student's next line.
+     *
+     * @return void
+     */
+    public function test_a_right_answer_not_judged_counts_later(): void {
+        $talk = $this->kuba_talks([
+            'no answer in the form asked for',
+            self::answer('Thank you.', [1 => 'Are you OK, Kuba?']),
+            self::answer('Hm.'),
+            self::answer('Oh.', [2 => 'What went wrong with him?']),
+        ]);
+        $this->assertSame(0, $this->say($talk, 'Are you OK, Kuba?')['goals']['met']);
+        $this->assertSame(1, $this->say($talk, 'Hello?')['goals']['met'], 'the AI had given no answer');
+        $this->assertSame(1, $this->say($talk, 'What went wrong with him?')['goals']['met']);
+        $this->assertSame(2, $this->say($talk, 'I asked you something.')['goals']['met'], 'the AI had not seen it');
     }
 
     /**
@@ -475,7 +486,7 @@ final class leading_talk_test extends \advanced_testcase {
     }
 
     /**
-     * Bug (the owner's talk with Kallias): "It is the way of things" in seven answers of eight. No sentence comes twice in a talk.
+     * Bug (a talk with Kallias): "It is the way of things" in seven answers of eight. No sentence comes twice in a talk.
      *
      * @return void
      */

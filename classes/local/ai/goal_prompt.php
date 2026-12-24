@@ -194,33 +194,6 @@ class goal_prompt {
     }
 
     /**
-     * The one question before a tick by somebody who is sure of an amount.
-     *
-     * @param string $facts What they are sure of
-     * @param string $asked Their line before
-     * @param string $said The student's answer
-     * @return string
-     */
-    public static function second_question(string $facts, string $asked, string $said): string {
-        $flat = fn(string $text): string => trim(preg_replace('/[\s"]+/u', ' ', $text) ?? '');
-        return implode("\n", [
-            'THE FACTS: ' . $flat($facts),
-            '',
-            'Somebody was asked: "' . $flat($asked) . '"',
-            'They answered: "' . $flat($said) . '"',
-            '',
-            'Does the answer go against the facts? Look at every number, every time of day and every thing in it, also in a guess or'
-                . ' a question. "I don\'t know" beside an answer changes nothing.',
-            'Respond with ONLY this JSON object:',
-            '{',
-            '  "says": "<what the answer says, as a full sentence with its numbers and times>",',
-            '  "facts": "<what the facts say about that, with their numbers and times>",',
-            '  "same": <true when both say the same or the answer is a part of the facts; false when anything in it is different>',
-            '}',
-        ]);
-    }
-
-    /**
      * The field that says what the latest turn means after the line it answers, before the goals are judged. Without it gemma3:12b
      * took a "Yes" to anything for a goal, 8 times of 8, and called bad news good (2026-12-24).
      *
@@ -234,7 +207,7 @@ class goal_prompt {
     }
 
     /**
-     * The fields that compare the student's words with what the person is sure of, for a person who is sure of an amount. Asked only
+     * The fields that compare the student's words with what the person is sure of, for a person sure of an amount. Asked only
      * not to agree, or for a correction when one is due, gemma3:12b said yes to wrong times for the tablets; made to copy the
      * facts first, it saw nearly all of 42 wrong guesses. Of others it asks nothing: there it found fault where none was
      * (2026-12-24).

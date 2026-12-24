@@ -39,6 +39,7 @@ class repair extends external_api {
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'conversationid' => new external_value(PARAM_INT, 'The conversation'),
+            // Raw: a student may write "<" in a sentence. It is only compared with phrases, never stored or shown.
             'text' => new external_value(
                 PARAM_RAW,
                 'What the student said, or empty for the room\'s own button',

@@ -328,7 +328,7 @@ class prompt_builder {
     }
 
     /**
-     * The beginning of a text, in whole words: half a name ("Kalli") was taken for the name (the owner's talk, 2026-12-24).
+     * The beginning of a text, in whole words: half a name ("Kalli") was taken for the name (2026-12-24).
      *
      * @param string $text
      * @param int $most Characters

@@ -235,11 +235,6 @@ class conversation_manager {
         $context = \context_module::instance($cm->id);
         $now = time();
         $conditional = character_settings::opening_by_condition($character, $line);
-        $earlier = $attempt ? self::resume($attempt, $card, $conditional === '' ? null : $line) : null;
-        if ($earlier) {
-            return $earlier;
-        }
-
         $opening = $conditional
             ?: ($card['opening'] !== '' ? $card['opening'] : character_settings::scripted_opening($character));
         $opening = $opening === '' ? '' : self::plain($opening, $context);
@@ -262,6 +257,14 @@ class conversation_manager {
             'timecreated' => $now,
             'timemodified' => $now,
         ];
+        if (rate_limiter::used_up('talk', (int)$USER->id)) {
+            self::fails_to_start($conv, 'ratelimit');
+            throw new \moodle_exception('error:ratelimit', 'vrroomcharacter_ai');
+        }
+        $earlier = $attempt ? self::resume($attempt, $card, $conv->opening) : null;
+        if ($earlier) {
+            return $earlier;
+        }
         $rows = $list ? goals::rows($conv, $list) : [];
         self::count_goals($conv, $rows);
         $place = $opening === '' && rate_limiter::allows('talk', (int)$USER->id) ? waiting_room::now_or_not() : null;
@@ -278,11 +281,7 @@ class conversation_manager {
                 $plan = $list ? self::plan($list, $rows, !empty($story['waits']), false) : null;
                 $result = self::ask($card, [], $conv, $context, (int)$USER->id, [], [], '', $story, $plan);
             } catch (\moodle_exception $e) {
-                if ($attempt) {
-                    $conv->status = self::CLOSED;
-                    $conv->fallback = 'aifailed';
-                    $DB->insert_record(self::CONVS, $conv);
-                }
+                self::fails_to_start($conv, 'aifailed');
                 throw $e;
             } finally {
                 waiting_room::leave($place, $result !== null);
@@ -297,6 +296,10 @@ class conversation_manager {
             $conv->id = self::preview_store($conv, [self::line('character', $opening, null, null, $mood)]);
             return [$conv, self::turn($conv, $opening, $mood, $gesture) + self::goal_count($rows)];
         }
+        $unused = self::unused($conv, $opening);
+        if ($unused) {
+            return [$unused, self::turn($unused, $opening, $mood, $gesture) + self::goal_count($rows)];
+        }
         $transaction = $DB->start_delegated_transaction();
         $DB->set_field_select(
             self::CONVS,
@@ -310,6 +313,91 @@ class conversation_manager {
         $transaction->allow_commit();
 
         return [$conv, self::turn($conv, $opening, $mood, $gesture) + self::goal_count($rows)];
+    }
+
+    /**
+     * The open conversation in which the character has said this very opening and nothing has happened since. Opening a talk again
+     * and again makes no new one each time.
+     *
+     * @param \stdClass $conv The new conversation, not stored yet
+     * @param string $opening What the character says
+     * @return \stdClass|null
+     */
+    private static function unused(\stdClass $conv, string $opening): ?\stdClass {
+        global $DB;
+        $where = ['attemptid' => $conv->attemptid, 'characterid' => $conv->characterid, 'status' => self::OPEN];
+        $open = $DB->get_records(self::CONVS, $where, 'id DESC', '*', 0, 1);
+        $last = reset($open);
+        if (
+            !$last || $last->opening !== $conv->opening || $last->fallback !== null || $last->waitsince !== null
+                || (int)$last->steps !== $conv->steps
+        ) {
+            return null;
+        }
+        $lines = array_values(self::turns($last));
+        return count($lines) === 1 && $lines[0]->text === $opening && (string)$lines[0]->strategy === '' ? $last : null;
+    }
+
+    /**
+     * Records that a talk could not begin, so that the script stands in and its goal counts. Once is enough: until the AI has
+     * answered the student again, the record of before holds.
+     *
+     * @param \stdClass $conv The new conversation, not stored yet
+     * @param string $why
+     * @return void
+     */
+    private static function fails_to_start(\stdClass $conv, string $why): void {
+        global $DB;
+        if ($conv->attemptid && !self::fell_back($conv->attemptid, $conv->characterid)) {
+            $DB->insert_record(self::CONVS, (object)(['status' => self::CLOSED, 'fallback' => $why] + (array)$conv));
+        }
+    }
+
+    /**
+     * Before a line is stored: the conversation is still there. The AI takes its time, and the attempt may have been deleted
+     * meanwhile; a line without its conversation would never be deleted.
+     *
+     * @param \stdClass $conv
+     * @return void
+     * @throws \moodle_exception error:noconversation
+     */
+    private static function require_stored(\stdClass $conv): void {
+        global $DB;
+        if (!$DB->record_exists(self::CONVS, ['id' => $conv->id])) {
+            throw new \moodle_exception('error:noconversation', 'vrroomcharacter_ai');
+        }
+    }
+
+    /**
+     * Records that the script takes over from the AI in this conversation.
+     *
+     * @param \stdClass $conv
+     * @param string $why
+     * @return void
+     */
+    private static function falls_back(\stdClass $conv, string $why): void {
+        global $DB;
+        if (!self::is_preview($conv)) {
+            $DB->update_record(
+                self::CONVS,
+                (object)['id' => $conv->id, 'fallback' => $why, 'waitsince' => null, 'waitasked' => null]
+            );
+        }
+    }
+
+    /**
+     * Whether the student may ask the AI for a line now.
+     *
+     * @param \stdClass $conv
+     * @return bool False when they have to wait a moment: the limit of the minute
+     * @throws \moodle_exception error:ratelimit at the limit of the hour or the day: the script takes over
+     */
+    private static function may_ask(\stdClass $conv): bool {
+        if (rate_limiter::used_up('talk', (int)$conv->userid)) {
+            self::falls_back($conv, 'ratelimit');
+            throw new \moodle_exception('error:ratelimit', 'vrroomcharacter_ai');
+        }
+        return rate_limiter::allows('talk', (int)$conv->userid);
     }
 
     /**
@@ -387,8 +475,8 @@ class conversation_manager {
      * One student turn: the AI's answer in role and its judgement; the server's count and ending.
      *
      * When the AI call fails, no line is stored, only that the character's script takes over (fell_back()). A student
-     * over the rate limit is asked for a moment's patience and stays with the AI: the script must not be a prize for
-     * sending lines too fast.
+     * over the limit of the minute is asked for a moment's patience and stays with the AI: the script must not be a prize for
+     * sending lines too fast. At the limit of the hour or the day it takes over.
      *
      * @param \stdClass $conv The open conversation (updated in place)
      * @param \stdClass|null $attempt The VR room attempt; null in a teacher's preview
@@ -398,8 +486,8 @@ class conversation_manager {
      *     in; -1 when they did not
      * @param array $places The places the browser sent with the turn, {id, name, words}: untrusted (class places)
      * @return array The turn
-     * @throws \moodle_exception error:ended, error:turnlimit, error:emptytext, error:aifailed; error:aibusy when others are first:
-     *     nothing has happened, and the page sends the line again
+     * @throws \moodle_exception error:ended, error:turnlimit, error:emptytext, error:aifailed, error:ratelimit; error:aibusy when
+     *     others are first: nothing has happened, and the page sends the line again
      */
     public static function say(
         \stdClass $conv,
@@ -430,7 +518,7 @@ class conversation_manager {
             }
             throw new \moodle_exception('error:turnlimit', 'vrroomcharacter_ai');
         }
-        if (!rate_limiter::allows('talk', (int)$conv->userid)) {
+        if (!self::may_ask($conv)) {
             return self::turn($conv, self::own_words('onemoment', $card), 'thinking', '');
         }
         $vrroom = $DB->get_record('vrroom', ['id' => $conv->vrroomid], 'id, course', MUST_EXIST);
@@ -544,7 +632,7 @@ class conversation_manager {
             }
             ksort($said);
             $said = array_diff_key($said, [0 => 1]) + [0 => $text];
-            $wrong = self::is_wrong($plan, $result) || !empty($result['unfit']);
+            $wrong = self::is_wrong($plan, $result);
             $claims = $wrong ? [] : goals::without_lost(goal_prompt::claims($plan, $result['met']), $text, $result['lost']);
             goals::claim($rows, $claims, $said, goals::setting('ticksperturn'));
             $ticked = $waits ? 0 : goals::tick($rows, goals::setting('ticksperturn'), self::lines_said($conv, $turns) + 1);
@@ -604,7 +692,7 @@ class conversation_manager {
             $result['reply'] = self::spoken($result, $plan, $rows, $before, $ending !== '', $leads, $passed);
             $line = $inhand && !$plan['leads'] && $ending === '' ? (string)($inhand->lines[(int)$inhand->leads - 1] ?? '') : '';
             if ($line !== '' && !spoken::asks($result['reply'])) {
-                // "Let me say it again, slower.", and then it said nothing again (Kallias, 2026-12-24).
+                // It had promised to say it again, slower, and then said nothing (2026-12-24).
                 $result['reply'] = spoken::leading($result['reply'], $line, $before);
             }
             if ($wrong) {
@@ -647,6 +735,7 @@ class conversation_manager {
         }
 
         $transaction = $DB->start_delegated_transaction();
+        self::require_stored($conv);
         if ($cut !== null) {
             $DB->set_field(self::TURNS, 'spokenchars', $cut, ['id' => $last->id]);
         }
@@ -712,7 +801,6 @@ class conversation_manager {
                 \core\session\manager::write_close();
             }
             $place = waiting_room::enter($conv, $patience);
-            $asked = microtime(true);
             $result = self::ask(
                 $card,
                 $turns,
@@ -726,14 +814,9 @@ class conversation_manager {
                 $plan,
                 $place['seconds']
             );
-            $left = (int)floor($place['seconds'] - (microtime(true) - $asked));
-            $result = self::second_look($result, $plan, $card, $turns, $conv, $context, $left);
         } catch (\Throwable $e) {
-            if (!$preview && ($e->errorcode ?? '') !== 'error:aibusy') {
-                $DB->update_record(
-                    self::CONVS,
-                    (object)['id' => $conv->id, 'fallback' => 'aifailed', 'waitsince' => null, 'waitasked' => null]
-                );
+            if (($e->errorcode ?? '') !== 'error:aibusy') {
+                self::falls_back($conv, 'aifailed');
             }
             throw $e;
         } finally {
@@ -752,53 +835,6 @@ class conversation_manager {
      */
     private static function is_wrong(?array $plan, array $result): bool {
         return !empty($plan['amounts']) && $result['against'] && !$result['stuck'];
-    }
-
-    /**
-     * Before somebody who is sure of an amount takes an answer for right, the AI is asked once more, and for nothing else. Judging
-     * all at once, gemma3:12b passed 2 wrong guesses of 40 about the tablets ("Two in the evening, none in the morning"); this
-     * question caught 88 of 90 (2026-12-24).
-     *
-     * @param array $result ask()
-     * @param array|null $plan
-     * @param array $card
-     * @param \stdClass[] $turns The last is the student's
-     * @param \stdClass $conv
-     * @param \context $context
-     * @param int $seconds How long it may take
-     * @return array The result; unfit when the answer goes against the facts, and no goal met when nobody could say
-     */
-    private static function second_look(
-        array $result,
-        ?array $plan,
-        array $card,
-        array $turns,
-        \stdClass $conv,
-        \context $context,
-        int $seconds
-    ): array {
-        if (empty($plan['amounts']) || !empty($plan['pressed']) || self::is_wrong($plan, $result)) {
-            return $result;
-        }
-        $open = array_column(array_filter($plan['goals'], fn($goal) => $goal['open'] && !$goal['optional']), 'text');
-        $claims = array_filter(
-            goal_prompt::claims($plan, $result['met']),
-            fn($claim) => goals::normalise((string)$claim['quote']) !== '' && in_array($claim['goal'], $open, true)
-        );
-        if (!$claims) {
-            return $result;
-        }
-        $question = goal_prompt::second_question((string)$card['holds'], $plan['before'], (string)end($turns)->text);
-        try {
-            $answer = $seconds > 0 ? ai_client::generate($question, $context, (int)$conv->userid, $seconds) : '';
-        } catch (\moodle_exception $e) {
-            $answer = '';
-        }
-        if (!preg_match('/"same"\s*:\s*"?(true|false)/i', $answer, $same)) {
-            // Better no tick now than one for a wrong answer.
-            return ['met' => []] + $result;
-        }
-        return ['unfit' => strtolower($same[1]) === 'false'] + $result;
     }
 
     /**
@@ -854,6 +890,7 @@ class conversation_manager {
             return $answer;
         }
         $transaction = $DB->start_delegated_transaction();
+        self::require_stored($conv);
         if ($cut !== null) {
             $DB->set_field(self::TURNS, 'spokenchars', $cut, ['id' => $last->id]);
         }
@@ -910,7 +947,7 @@ class conversation_manager {
         }
         $result = ['reply' => $line, 'mood' => 'neutral', 'gesture' => ''];
         if ($pressed) {
-            if (!rate_limiter::allows('talk', (int)$conv->userid)) {
+            if (!self::may_ask($conv)) {
                 return self::turn($conv, self::own_words('onemoment', $card), 'thinking', '');
             }
             if ($story) {
@@ -953,6 +990,7 @@ class conversation_manager {
             return $answer;
         }
         $transaction = $DB->start_delegated_transaction();
+        self::require_stored($conv);
         $DB->insert_record(self::TURNS, $reply + ['convid' => $conv->id]);
         goals::save($conv, $rows);
         $DB->update_record(self::CONVS, $conv);
@@ -1026,6 +1064,18 @@ class conversation_manager {
         if (method_exists($host, 'record_strategy')) {
             $host::record_strategy($attempt, $characterid, $strategy, 't' . $lineid);
         }
+    }
+
+    /**
+     * The signs of a line that the plugin knows, of those in a backup.
+     *
+     * @param string $signs Commas between
+     * @return string
+     */
+    public static function known_signs(string $signs): string {
+        $known = [understanding::NO_PROGRESS, understanding::SHORT, understanding::DONT_KNOW, understanding::OTHER_LANGUAGE,
+            'way', self::PRESSED, self::SILENCE, self::ALONE];
+        return implode(',', array_intersect(explode(',', $signs), $known));
     }
 
     /**
@@ -1627,7 +1677,7 @@ class conversation_manager {
     }
 
     /**
-     * A turn for the viewer (DESIGN.md "Viewer": {text, gesture?, point?, mood?, progress 0..1, done, listen}). `done` is ''
+     * A turn for the viewer ({text, gesture?, point?, mood?, progress 0..1, done, listen}). `done` is ''
      * while the conversation goes on (the AMD source turns it into false).
      *
      * @param \stdClass $conv

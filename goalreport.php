@@ -24,6 +24,7 @@
 
 require(__DIR__ . '/../../../../config.php');
 
+use vrroomcharacter_ai\local\conversation_manager;
 use vrroomcharacter_ai\local\goal_report;
 
 $id = required_param('id', PARAM_INT);
@@ -32,6 +33,9 @@ $id = required_param('id', PARAM_INT);
 require_login($course, false, $cm);
 $context = context_module::instance($cm->id);
 require_capability('mod/vrroom:viewreports', $context);
+if (!conversation_manager::site_enabled()) {
+    throw new moodle_exception('error:disabled', 'vrroomcharacter_ai');
+}
 
 $url = new moodle_url('/mod/vrroom/character/ai/goalreport.php', ['id' => $cm->id]);
 $PAGE->set_url($url);

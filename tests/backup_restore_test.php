@@ -117,7 +117,7 @@ final class backup_restore_test extends \advanced_testcase {
         $goal = ['vrroomid' => $fx->vrroom->id, 'attemptid' => $attempt->id, 'userid' => $fx->student->id,
             'characterid' => 'c-officer', 'talk' => '*', 'goalid' => 'g1', 'goaltext' => 'Shows the laptop', 'optional' => 1,
             'quote' => 'here is my laptop', 'turnid' => $said, 'timeclaimed' => 100, 'timemet' => 101, 'turns' => 1,
-            'hints' => 2, 'timecreated' => 50];
+            'hints' => 2, 'again' => 1, 'timecreated' => 50];
         $DB->insert_record('vrroomcharacter_ai_goal', $goal);
         $DB->insert_record('vrroomcharacter_ai_goal', ['goalid' => 'g2', 'quote' => null, 'turnid' => null,
             'timeclaimed' => null, 'timemet' => null, 'turns' => null] + $goal);
@@ -151,5 +151,43 @@ final class backup_restore_test extends \advanced_testcase {
         $instances = get_fast_modinfo($newcourseid)->get_instances_of('vrroom');
         $this->assertSame(0, $DB->count_records('vrroomcharacter_ai_conv', ['vrroomid' => reset($instances)->instance]));
         $this->assertSame(0, $DB->count_records('vrroomcharacter_ai_goal', ['vrroomid' => reset($instances)->instance]));
+    }
+
+    /**
+     * Bugs: an altered backup's words were stored as they came, and the pages for teachers printed the status as HTML; the lines of
+     * a conversation that was left out went to the one before it.
+     *
+     * @return void
+     */
+    public function test_an_altered_backup(): void {
+        global $DB;
+        $fx = $this->setup_room();
+        $this->fake_ai([self::reply(1)]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $started = start::execute((int)$fx->cm->id, (int)$attempt->id, 'c-officer');
+        say::execute($started['conversationid'], 'Here is my laptop.', -1);
+        $this->setAdminUser();
+        $DB->set_field('vrroomcharacter_ai_conv', 'status', '<b>x', ['id' => $started['conversationid']]);
+        $DB->set_field('vrroomcharacter_ai_turn', 'strategy', '<b>x', ['convid' => $started['conversationid']]);
+        $DB->set_field('vrroomcharacter_ai_turn', 'signs', 'short,<b>x', ['convid' => $started['conversationid']]);
+        $DB->set_field('vrroomcharacter_ai_turn', 'glitch', '<b>x', ['convid' => $started['conversationid']]);
+        // A conversation of somebody else's in this student's attempt.
+        $conv = $DB->get_record('vrroomcharacter_ai_conv', ['id' => $started['conversationid']]);
+        $wrong = $DB->insert_record('vrroomcharacter_ai_conv', ['userid' => $fx->teacher->id, 'status' => 'open'] + (array)$conv);
+        $DB->insert_record('vrroomcharacter_ai_turn', ['convid' => $wrong, 'speaker' => 'student', 'text' => 'Not mine.',
+            'timecreated' => 1]);
+
+        $newcourseid = $this->backup_and_restore($fx->course, $fx->cm, true);
+        $instances = get_fast_modinfo($newcourseid)->get_instances_of('vrroom');
+        $convs = $DB->get_records('vrroomcharacter_ai_conv', ['vrroomid' => (int)reset($instances)->instance]);
+        $this->assertCount(1, $convs);
+        $this->assertSame('closed', reset($convs)->status);
+        $lines = $DB->get_records('vrroomcharacter_ai_turn', ['convid' => reset($convs)->id], 'id ASC');
+        $this->assertNotContains('Not mine.', array_column($lines, 'text'));
+        $this->assertCount(3, $lines);
+        foreach ($lines as $line) {
+            $this->assertSame(['short', null, null], [$line->signs, $line->strategy, $line->glitch]);
+        }
     }
 }

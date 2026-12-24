@@ -71,6 +71,19 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertSame('c-officer', $data->character);
         $this->assertCount(3, $data->lines);
         $this->assertSame('Here is my laptop.', $data->lines[1]['text']);
+        $this->assertSame('happy', $data->lines[2]['mood']);
+        $this->assertEquals(2, $data->steps);
+
+        // Every field that is stored is declared; only the keys between the tables are not worth a word.
+        $declared = [];
+        $collection = provider::get_metadata(new \core_privacy\local\metadata\collection('vrroomcharacter_ai'));
+        foreach ($collection->get_collection() as $item) {
+            $declared[$item->get_name()] = array_keys($item->get_privacy_fields());
+        }
+        foreach (['vrroomcharacter_ai_conv', 'vrroomcharacter_ai_turn', 'vrroomcharacter_ai_goal'] as $table) {
+            $stored = array_diff(array_keys($DB->get_columns($table)), ['id', 'convid']);
+            $this->assertEqualsCanonicalizing(array_values($stored), $declared[$table], $table);
+        }
 
         provider::delete_attempts_data([(int)$attempt->id]);
         $this->assertSame(0, $DB->count_records('vrroomcharacter_ai_conv'));

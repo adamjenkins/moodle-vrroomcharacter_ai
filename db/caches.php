@@ -32,7 +32,7 @@ $definitions = [
         'simpledata' => true,
         'ttl' => 300,
     ],
-    // Each user's recent calls per service, for the per-minute rate limits.
+    // Each user's recent calls per service, for the limits of a minute, an hour and a day. A purge forgets them.
     'rate' => [
         'mode' => cache_store::MODE_APPLICATION,
         'simplekeys' => true,

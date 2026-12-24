@@ -25,12 +25,13 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'vrroomcharacter_ai';
-$plugin->version = 2026122401;
+$plugin->version = 2026122402;
 $plugin->release = '0.1.0';
-$plugin->maturity = MATURITY_ALPHA;
+$plugin->maturity = MATURITY_BETA;
 // Moodle 5.3.0 (the v5.3.0 tag's public/version.php: 2026100500.00). Moodle 5.3 only, as mod_vrroom.
 $plugin->requires = 2026100500;
 $plugin->supported = [503, 503];
 // Needs mod_vrroom with the vrroomcharacter sub-plugin type and all of its character host that this plugin asks: the
-// activity's setting Characters, the student's story and tasks, places and counted strategies (2026122300, in 0.2.9).
-$plugin->dependencies = ['mod_vrroom' => 2026122300];
+// activity's settings Characters and Hint, the student's story and tasks, places, counted strategies and the lines that lead
+// to a goal (2026122402, which is 0.2.9).
+$plugin->dependencies = ['mod_vrroom' => 2026122402];

@@ -34,6 +34,9 @@ $convid = optional_param('conv', 0, PARAM_INT);
 require_login($course, false, $cm);
 $context = context_module::instance($cm->id);
 require_capability('mod/vrroom:viewreports', $context);
+if (!conversation_manager::site_enabled()) {
+    throw new moodle_exception('error:disabled', 'vrroomcharacter_ai');
+}
 
 $url = new moodle_url('/mod/vrroom/character/ai/transcripts.php', ['id' => $cm->id]);
 if ($convid) {
@@ -66,78 +69,12 @@ if ($convid) {
     $PAGE->navbar->add($title, new moodle_url('/mod/vrroom/character/ai/transcripts.php', ['id' => $cm->id]));
 
     echo $OUTPUT->header();
-    echo $OUTPUT->heading(get_string('transcriptof', 'vrroomcharacter_ai', (object)[
-        'user' => fullname($user),
-        'character' => $names[$conv->characterid] ?? s($conv->characterid),
-    ]));
-    echo html_writer::tag('p', get_string('transcriptsummary', 'vrroomcharacter_ai', (object)[
-        'status' => get_string('status_' . $conv->status, 'vrroomcharacter_ai'),
-        'progress' => (int)$conv->progress,
-        'steps' => (int)$conv->steps,
-        'turns' => (int)$conv->turns,
-        'attempts' => (int)$conv->attempts,
-    ]));
-
-    // The goals of this talk, over all its conversations in the attempt; in the list's own order, so not sortable.
+    // The goals of this talk, over all its conversations in the attempt.
     $goals = goal_report::of_conversation($conv);
-    if ($goals) {
-        echo $OUTPUT->heading(get_string('transcriptgoals', 'vrroomcharacter_ai'), 3);
-        $table = new html_table();
-        $table->attributes['class'] = 'generaltable vrroomcharacter_ai-goals';
-        $table->head = [get_string('goalreport_goal', 'vrroomcharacter_ai'), get_string('status', 'vrroomcharacter_ai'),
-            get_string('transcriptgoals_words', 'vrroomcharacter_ai'), get_string('goalreport_hints', 'vrroomcharacter_ai')];
-        foreach ($goals as $goal) {
-            $text = s($goal->goaltext);
-            if ($goal->optional) {
-                $text .= ' ' . html_writer::span(
-                    get_string('goalreport_optional', 'vrroomcharacter_ai'),
-                    'badge bg-secondary text-dark'
-                );
-            }
-            // Words found good may wait for their tick: one goal is ticked in a turn.
-            $state = $goal->timemet !== null ? 'met' : ($goal->timeclaimed !== null ? 'waiting' : 'open');
-            $table->data[] = [$text, get_string('transcriptgoals_' . $state, 'vrroomcharacter_ai'), s((string)$goal->quote),
-                (int)$goal->hints];
-        }
-        echo html_writer::table($table);
-        echo $OUTPUT->heading(get_string('transcriptlines', 'vrroomcharacter_ai'), 3);
-    }
-
-    // The lines in the order they were said: that order is the transcript, so this table is not sortable.
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable vrroomcharacter_ai-transcript';
-    $table->head = [get_string('time'), get_string('speaker', 'vrroomcharacter_ai'), get_string('line', 'vrroomcharacter_ai'),
-        get_string('progresschange', 'vrroomcharacter_ai'), get_string('realattempt', 'vrroomcharacter_ai')];
-    $charactername = $names[$conv->characterid] ?? s($conv->characterid);
-    foreach (conversation_manager::turns($conv) as $turn) {
-        $isstudent = $turn->speaker === 'student';
-        $text = s($turn->text);
-        if (!$isstudent && $turn->spokenchars !== null) {
-            $text .= ' ' . html_writer::span(
-                get_string('interrupted', 'vrroomcharacter_ai', (int)$turn->spokenchars),
-                'badge bg-secondary text-dark'
-            );
-        }
-        $notes = [];
-        if ($isstudent && \vrroomcharacter_ai\local\understanding::checked($turn)) {
-            $signs = array_map(fn($sign) => get_string('sign_' . $sign, 'vrroomcharacter_ai'), explode(',', $turn->signs));
-            $notes[] = get_string('checked', 'vrroomcharacter_ai', implode(', ', $signs));
-        }
-        if ((string)$turn->strategy !== '') {
-            $notes[] = get_string('strategy_' . $turn->strategy, 'vrroomcharacter_ai');
-        }
-        foreach ($notes as $note) {
-            $text .= ' ' . html_writer::span(s($note), 'badge bg-info text-white');
-        }
-        $table->data[] = [
-            userdate($turn->timecreated, get_string('strftimetime', 'langconfig')),
-            $isstudent ? fullname($user) : $charactername,
-            $text,
-            $isstudent ? sprintf('%+d', (int)$turn->progress) : '',
-            $isstudent ? ($turn->attempt ? get_string('yes') : get_string('no')) : '',
-        ];
-    }
-    echo html_writer::table($table);
+    $table = $goals ? (new \vrroomcharacter_ai\output\talk_goals_table($url, $goals))->html() : '';
+    $name = $names[$conv->characterid] ?? s($conv->characterid);
+    $transcript = new \vrroomcharacter_ai\output\transcript($conv, $user, $name, $table);
+    echo $OUTPUT->render_from_template('vrroomcharacter_ai/transcript', $transcript->export_for_template($OUTPUT));
     echo $OUTPUT->footer();
     exit;
 }

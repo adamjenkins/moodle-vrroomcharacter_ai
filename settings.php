@@ -84,6 +84,16 @@ if ($hassiteconfig && $settings) {
         PARAM_INT,
         4
     ));
+    foreach (['hour' => 300, 'day' => 1000] as $window => $most) {
+        $settings->add(new admin_setting_configtext(
+            "$c/ratetalk$window",
+            get_string("ratetalk$window", $c),
+            get_string("ratetalklong_desc", $c),
+            $most,
+            PARAM_INT,
+            6
+        ));
+    }
     $settings->add(new admin_setting_configtext(
         "$c/answersatonce",
         get_string('answersatonce', $c),
@@ -186,6 +196,16 @@ if ($hassiteconfig && $settings) {
         PARAM_INT,
         4
     ));
+    foreach (['hour' => 900, 'day' => 3000] as $window => $most) {
+        $settings->add(new admin_setting_configtext(
+            "$c/ratespeech$window",
+            get_string("ratespeech$window", $c),
+            get_string("ratespeechlong_desc", $c),
+            $most,
+            PARAM_INT,
+            6
+        ));
+    }
     $settings->add(new admin_setting_confightmleditor(
         "$c/consent",
         get_string('consent', $c),

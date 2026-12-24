@@ -44,7 +44,9 @@ class transcribe extends external_api {
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'conversationid' => new external_value(PARAM_INT, 'The conversation'),
+            // Raw: "audio/webm;codecs=opus" has signs other types drop. Only a known type passes (server::UPLOAD_TYPES).
             'mimetype' => new external_value(PARAM_RAW, 'Audio MIME type, e.g. audio/webm'),
+            // Raw: checked by base64_decode() in its strict mode, then as a recording. PARAM_BASE64 wants lines of 64 characters.
             'audio' => new external_value(PARAM_RAW, 'Base64-encoded audio'),
         ]);
     }

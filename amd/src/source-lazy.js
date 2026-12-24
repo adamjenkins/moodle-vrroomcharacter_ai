@@ -14,7 +14,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * The free-talk dialogue source of an AI character (DESIGN.md "The Turn and the free-talk source"): the room's
+ * The free-talk dialogue source of an AI character: the room's
  * viewer loads it for a character whose launch data carries this brain's config, and calls createSource().
  *
  * Each turn goes to the server (vrroomcharacter_ai_start / _say), which asks the site's AI, keeps the count and decides
@@ -172,7 +172,7 @@ const ensurePolicy = async(config) => {
         });
     });
     // Core's modal stores the acceptance with its own web service call, sent on Save and not awaited: wait until the
-    // server has it, or the start call would arrive first and be refused (VR Assign's live run, 2026-12-22).
+    // server has it, or the start call would arrive first and be refused (2026-12-22).
     for (let i = 0; i < POLICY_POLLS; i++) {
         const result = await serverPolicyStatus(config.userid);
         if (result?.status) {

@@ -21,7 +21,7 @@ namespace vrroomcharacter_ai\local;
  *
  * The character's own `persona` and `goal` (mod_vrroom's fields) say who it is and where to take the conversation;
  * the `ai` object switches it to AI and holds the rest: `enabled`, `level`, `steps`, `effort`, `effortcounts`,
- * `voice` and `opening` (dev-docs/mavr/moodle-vrroomcharacter_ai/DESIGN.md, "What it does").
+ * `voice` and `opening`.
  *
  * @package    vrroomcharacter_ai
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>

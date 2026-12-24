@@ -103,7 +103,7 @@ final class speech_test extends \advanced_testcase {
 
         $text = external_api::clean_returnvalue(
             transcribe::execute_returns(),
-            transcribe::execute($started['conversationid'], 'audio/webm;codecs=opus', base64_encode('WEBM'))
+            transcribe::execute($started['conversationid'], 'audio/webm;codecs=opus', base64_encode(self::sound('webm', 20)))
         );
         $this->assertSame('Here is my laptop.', $text['text']);
         $this->assertSame(
@@ -309,7 +309,7 @@ final class speech_test extends \advanced_testcase {
         try {
             read::execute((int)$fx->cm->id, $attempt, 'c-officer', 'hello');
             speak::execute($conv, 0);
-            transcribe::execute($conv, 'audio/webm', base64_encode('WEBM'));
+            transcribe::execute($conv, 'audio/webm', base64_encode(self::sound('webm', 20)));
         } finally {
             $handler->setValue(null, $before);
         }

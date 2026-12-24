@@ -208,4 +208,40 @@ trait fixtures_trait {
     protected static function reply(int $progress, bool $attempt = true, string $reply = 'Thank you.'): array {
         return ['reply' => $reply, 'mood' => 'happy', 'gesture' => 'nod', 'progress' => $progress, 'attempt' => $attempt];
     }
+
+    /**
+     * A recording as the browsers make them, with this many packets of 60 ms.
+     *
+     * @param string $type webm, ogg or mp4
+     * @param int $packets
+     * @return string
+     */
+    protected static function sound(string $type, int $packets): string {
+        // Opus, 60 ms in one frame: configuration 3, mono, code 0.
+        $packet = chr(3 << 3) . 'abc';
+        if ($type === 'ogg') {
+            $page = fn(array $parts) => 'OggS' . str_repeat("\0", 22) . chr(count($parts))
+                . implode('', array_map(fn($part) => chr(strlen($part)), $parts)) . implode('', $parts);
+            $sound = $page(['OpusHead' . str_repeat("\0", 11)]) . $page(['OpusTags' . str_repeat("\0", 8)]);
+            foreach (array_chunk(array_fill(0, $packets, $packet), 50) as $parts) {
+                $sound .= $page($parts);
+            }
+            return $sound;
+        }
+        if ($type === 'mp4') {
+            // Frames of 1024 samples: some listed at the front, the others in a piece.
+            $box = fn(string $name, string $body) => pack('N', strlen($body) + 8) . $name . $body;
+            $front = fn(int $count) => $box('moov', $box('trak', $box('mdia', $box('minf', $box(
+                'stbl',
+                $box('stsd', pack('NNN', 0, 1, 8) . 'mp4a') . $box('stsz', pack('NNN', 0, 4, $count))
+            )))));
+            return $box('ftyp', 'iso5') . $front(1) . $box('moof', $box('traf', $box('trun', pack('NN', 0, $packets - 1))))
+                . $box('mdat', str_repeat('abcd', $packets));
+        }
+        // A live WebM: its Segment and Cluster give no size.
+        $element = fn(string $id, string $body) => hex2bin($id) . pack('N', 0x10000000 | strlen($body)) . $body;
+        return $element('1a45dfa3', 'webm') . hex2bin('1853806701ffffffffffffff')
+            . $element('1654ae6b', $element('ae', $element('86', 'A_OPUS'))) . hex2bin('1f43b67501ffffffffffffff')
+            . str_repeat($element('a3', "\x81\0\0\x80" . $packet), $packets);
+    }
 }

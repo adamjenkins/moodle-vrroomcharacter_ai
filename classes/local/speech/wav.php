@@ -42,8 +42,14 @@ class wav {
             return $sound;
         }
         $format = unpack('Vsize/vcode/vchannels/Vrate/Vbytes/vblock/vbits', substr($wav, 16, 20));
+        if (
+            $format['code'] !== 1 || $format['bits'] !== 16 || $format['channels'] < 1
+                || 20 + $format['size'] > strlen($wav)
+        ) {
+            return $sound;
+        }
         $data = strpos($wav, 'data', 20 + $format['size']);
-        if ($format['code'] !== 1 || $format['bits'] !== 16 || $data === false) {
+        if ($data === false) {
             return $sound;
         }
         $scale = self::scale();

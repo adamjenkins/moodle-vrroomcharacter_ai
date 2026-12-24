@@ -37,7 +37,7 @@ class conversations_table extends \table_sql {
      * Sets up the table.
      *
      * @param \cm_info $cm The VR room
-     * @param string[] $names Character names by id
+     * @param string[] $names Character names by id, escaped
      * @param int|null $groupid Only this group's members; null for everyone; 0 for nobody
      */
     public function __construct(\cm_info $cm, array $names, ?int $groupid) {
@@ -74,7 +74,6 @@ class conversations_table extends \table_sql {
             $where,
             $params
         );
-        $this->set_count_sql("SELECT COUNT(1) FROM {vrroomcharacter_ai_conv} c WHERE $where", $params);
     }
 
     /**
@@ -84,7 +83,7 @@ class conversations_table extends \table_sql {
      * @return string
      */
     public function col_characterid($row): string {
-        return s($this->names[$row->characterid] ?? $row->characterid);
+        return $this->names[$row->characterid] ?? s($row->characterid);
     }
 
     /**
@@ -94,7 +93,7 @@ class conversations_table extends \table_sql {
      * @return string
      */
     public function col_status($row): string {
-        return get_string('status_' . $row->status, 'vrroomcharacter_ai');
+        return s(get_string('status_' . $row->status, 'vrroomcharacter_ai'));
     }
 
     /**

@@ -61,7 +61,7 @@ class story {
         $character = conversation_manager::find_character((int)$cm->instance, $characterid) ?? [];
         if (!$story['guide'] && empty($character[character_settings::KEY]['knowsstory'])) {
             // The student's tasks, talks and clues are the student's own. Told of a clue as true, a teacher who was never to have
-            // heard of Pythagoras saw his picture too (the owner's talk, 2026-12-23). What the script lets the student show this
+            // heard of Pythagoras saw his picture too (2026-12-23). What the script lets the student show this
             // very person is theirs to know: "I have it".
             $shown = self::shown_to($character);
             $story['carries'] = array_values(array_filter(

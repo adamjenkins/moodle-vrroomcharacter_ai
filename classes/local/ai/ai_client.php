@@ -37,7 +37,7 @@ class ai_client {
     const MAX_TIMEOUT = 44;
 
     /**
-     * Whether the site and course can give an AI character its words here (the user's policy aside).
+     * Whether the site, the course and the activity can give an AI character its words here (the user's policy aside).
      *
      * @param \context $context The activity's context
      * @return bool
@@ -52,11 +52,29 @@ class ai_client {
         try {
             $manager = \core\di::get(\core_ai\manager::class);
             return $manager->is_action_available(generate_text::class)
-                && \core_ai\manager::is_ai_tools_enabled_in_course($context);
+                && \core_ai\manager::is_ai_tools_enabled_in_course($context) && self::activity_allows($context);
         } catch (\Throwable $e) {
             debugging('vrroomcharacter_ai: core AI check failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return false;
         }
+    }
+
+    /**
+     * Whether the teacher has left core's AI tools on for the activity, the generating of text among them.
+     *
+     * @param \context $context
+     * @return bool
+     */
+    private static function activity_allows(\context $context): bool {
+        $record = $context->contextlevel == CONTEXT_MODULE
+            ? \core_ai\manager::get_ai_fields_from_course_module((int)$context->instanceid) : null;
+        if (!$record) {
+            return true;
+        }
+        // Null: never chosen, and that means yes.
+        $actions = json_decode((string)$record->enabledaiactions, true);
+        return ($record->enableaitools === null || (int)$record->enableaitools !== 0)
+            && (!is_array($actions) || !array_key_exists('generate_text', $actions) || !empty($actions['generate_text']));
     }
 
     /**
@@ -90,11 +108,16 @@ class ai_client {
      * @param int $userid The user the call is made for
      * @param int $seconds How long it may take; 0 for the site's limit
      * @return string The generated text
-     * @throws \moodle_exception error:aifailed when the provider fails or throws
+     * @throws \moodle_exception error:aifailed when the provider fails or throws; error:aiunavailable when the AI has been
+     *     switched off meanwhile, or the user has not accepted the AI policy
      */
     public static function generate(string $prompt, \context $context, int $userid, int $seconds = 0): string {
         if (self::behat_stub()) {
             return self::stub_reply($prompt);
+        }
+        // Checked for every line, not only when a talk begins: core's manager asks for neither.
+        if (!self::available($context) || !self::policy_accepted($userid, $context)) {
+            throw new \moodle_exception('error:aiunavailable', 'vrroomcharacter_ai');
         }
         // Core's providers take their HTTP client from the DI container when they send (Ollama:
         // ai/provider/ollama/classes/abstract_processor.php query_ai_api()), and core_ai has no time limit of its own:

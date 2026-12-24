@@ -26,7 +26,7 @@ use vrroomcharacter_ai\local\speech\server;
 
 /**
  * The AI character brain: a room character whose `ai` card is switched on talks freely in role through Moodle's core
- * AI, steering to its goal (dev-docs/mavr/moodle-vrroomcharacter_ai/DESIGN.md).
+ * AI, steering to its goal.
  *
  * @package    vrroomcharacter_ai
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -186,7 +186,7 @@ class brain extends \mod_vrroom\local\character\brain {
     }
 
     /**
-     * Links mod_vrroom adds under the activity's navigation (contract "Navigation nodes", DESIGN.md): the "AI
+     * Links mod_vrroom adds under the activity's navigation : the "AI
      * conversations" and "Goals" pages, for those who see the activity's reports, while AI characters are on for the site.
      * Core never dispatches secondary_extend on module pages, so mod_vrroom asks each enabled brain for these in
      * vrroom_extend_settings_navigation().

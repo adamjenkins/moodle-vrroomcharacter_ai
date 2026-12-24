@@ -5,7 +5,7 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [0.1.0] - unreleased
 
-Requires Moodle 5.3 and `mod_vrroom` 0.2.9 (2026122300) or later (the `vrroomcharacter` sub-plugin type and its host).
+Requires Moodle 5.3 and `mod_vrroom` 0.2.9 (2026122402) or later (the `vrroomcharacter` sub-plugin type and its host).
 
 ### Added
 
@@ -13,8 +13,8 @@ Requires Moodle 5.3 and `mod_vrroom` 0.2.9 (2026122300) or later (the `vrroomcha
   `launch_config()` gives the viewer ids, limits, the speech setup and the AI policy state (never the persona, goal or
   opening), `amd_module()` is `vrroomcharacter_ai/source-lazy`, `editor_fields()` describes the card.
 - `brain::script_stands_in()`: whether mod_vrroom may take the scripted `goal` or `effort` from the browser, from the
-  server's own record (`vrroomcharacter_ai_conv.fallback`: `aifailed` or `turnlimit`, until the AI has answered the
-  student again) or the AI policy status. Over the rate limit `say` answers with a request to wait, not an error.
+  server's own record (`vrroomcharacter_ai_conv.fallback`: `aifailed`, `turnlimit` or `ratelimit`, until the AI has answered the
+  student again) or the AI policy status. Over the minute's limit `say` answers with a request to wait, not an error; over the hour's or the day's the script takes over.
 - Card keys `language`, `check`, `glitches`, `glitchfirst`, `glitchevery`. Turn columns `signs`, `strategy`, `glitch`.
   `say` returns an optional `glitch` {kind, text, lang}; the web service `vrroomcharacter_ai_repair` answers one. Counted
   strategies go to `host::record_strategy()` when mod_vrroom has it, at most `conversation_manager::MAX_STRATEGIES` for a
@@ -29,6 +29,10 @@ Requires Moodle 5.3 and `mod_vrroom` 0.2.9 (2026122300) or later (the `vrroomcha
   `vrroomcharacter_ai_conv.idle`; `local\goals` (claims, evidence, ticks), `local\ai\goal_prompt`, `local\goal_report`,
   `goalreport.php`, `brain::activity_notice()`, cache `goalproblems`, settings `ticksperturn`, `goalturns`, `hintafter`. The
   `start` and `say` turns may have `goals` {met, total}, `hint` and `over`.
+- Lead lines `ai.goals[].leads`, `ai.holds`, and `ai.wants` [{text, opening}] (no field in the editor yet); columns `tries`,
+  `leads`, `asked`, `timepassed` of `vrroomcharacter_ai_goal`; `local\spoken` puts the author's line behind the AI's sentence.
+- `local\speech\recording` counts a recording's length in its frames (WebM, Ogg, MP4, WAV): at most 20 seconds.
+- `local\ai\ai_client` checks the course's and the activity's AI switches and the AI policy before every call.
 - `local\story` puts `\mod_vrroom\local\character\host::story()` into the prompt (tasks done, items, people met, the next
   open main task for a character with `guide`). `understanding::asks_next()`; the server makes the guide's `point`. While
   the character's own goal task is locked (`waits`) there is no progress and no ending.
