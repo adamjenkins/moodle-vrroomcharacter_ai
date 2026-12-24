@@ -3,7 +3,7 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-12-25
 
 Requires Moodle 5.3 and `mod_vrroom` 0.2.9 (2026122402) or later (the `vrroomcharacter` sub-plugin type and its host).
 

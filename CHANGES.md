@@ -40,6 +40,7 @@ First version. Needs Moodle 5.3 and VR room (`mod_vrroom`) 0.2.9 (2026122402) or
 - **Knows the story.** A character knows what the student has done, what they carry and whom they talked to, from the
   room's own record: "I have it" is understood. A character marked as a guide also knows what comes next: "What should I
   do now?" gets a plain answer, and the others send the student to the guide, by name when their own card names the guide.
+  A guide who speaks of their own room only can also say where an open door leads (needs a VR room version that tells it).
   A talk whose task is still locked can't end before its time. Needs a VR room version with guides.
 - **Says it clearly when asked.** "What do you mean?" gets an explanation, and a character whose role mumbles or holds
   something back until the student asks says it then. The last reply of a talk carries what the goal is about.
@@ -51,8 +52,8 @@ First version. Needs Moodle 5.3 and VR room (`mod_vrroom`) 0.2.9 (2026122402) or
 - **Speech from Ollama** (`lfm3-audio`): enter its address, the model and a voice, female or male. It makes WAV only; the
   plugin asks for that by itself, and has the voice speak the character's language.
 - **Directions.** Asked where something is, a character answers from the room's own list of places and points at the
-  right one; it says so when it doesn't know. Asking the way doesn't count for or against the goal. Needs a VR room
-  version that gives the list.
+  right one; it says so when it doesn't know. Asking the way never counts against the student, and it
+  meets a goal that asks for it. Needs a VR room version that gives the list.
 - **Teachers**: a sortable list of AI conversations with each transcript; previews talk to the characters without
   recording anything.
 - Backup and restore with user data, privacy export and deletion through mod_vrroom, limits per person for the minute, the hour and the day.
