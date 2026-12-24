@@ -200,6 +200,8 @@ places and from its role, and points at the place. A role that says where things
   a loose one is. Use the goals for practice, not for marks that matter.
 - The AI can take a wrong number, time or name as right, also when the character knows better. Where one exact answer
   matters, use a question of the room: Moodle marks it.
+- The message for a refused microphone permission has an automatic test but was not shown in a browser. Speaking was tried in
+  Chromium only, not in Firefox, Safari or a headset.
 - Tested with `gemma3:12b` on Ollama. Other models may follow the instructions less well.
 - Recordings from Firefox and Safari have not been tried with the real browsers.
 
