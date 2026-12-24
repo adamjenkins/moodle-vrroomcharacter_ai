@@ -343,8 +343,7 @@ class server {
         try {
             return $client->post($url, $options + ['timeout' => self::TIMEOUT, 'http_errors' => false]);
         } catch (\GuzzleHttp\Exception\GuzzleException $e) {
-            debugging('vrroomcharacter_ai speech: ' . $e->getMessage(), DEBUG_DEVELOPER);
-            throw new \moodle_exception('error:speechfailed', 'vrroomcharacter_ai');
+            throw self::failed($e->getMessage());
         }
     }
 
@@ -356,9 +355,21 @@ class server {
      */
     private static function expect(ResponseInterface $response): void {
         if ($response->getStatusCode() !== 200) {
-            debugging('vrroomcharacter_ai speech: HTTP ' . $response->getStatusCode() . ' '
-                . \core_text::substr((string)$response->getBody(), 0, 300), DEBUG_DEVELOPER);
-            throw new \moodle_exception('error:speechfailed', 'vrroomcharacter_ai');
+            throw self::failed('HTTP ' . $response->getStatusCode() . ' '
+                . \core_text::substr((string)$response->getBody(), 0, 300));
         }
+    }
+
+    /**
+     * What the user is told, with the reason for the developers' log and debugging output; never with the key.
+     *
+     * @param string $reason
+     * @return \moodle_exception
+     */
+    private static function failed(string $reason): \moodle_exception {
+        $key = self::config('speechapikey');
+        $reason = 'vrroomcharacter_ai speech: ' . ($key === '' ? $reason : str_replace($key, '***', $reason));
+        debugging($reason, DEBUG_DEVELOPER);
+        return new \moodle_exception('error:speechfailed', 'vrroomcharacter_ai', '', null, $reason);
     }
 }

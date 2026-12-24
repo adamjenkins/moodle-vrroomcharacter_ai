@@ -33,7 +33,9 @@ import Policy from 'core_ai/policy';
 import PolicyModal from 'core_ai/policymodal';
 import {getPolicyStatus as serverPolicyStatus} from 'core_ai/repository';
 import {getString} from 'core/str';
+import {add as addToast, addToastRegion} from 'core/toast';
 import {playLine, rateFor} from 'vrroomcharacter_ai/player-lazy';
+import {toWav} from 'vrroomcharacter_ai/wav-lazy';
 
 /** Longest recording, in ms. */
 const MAX_RECORDING = 15000;
@@ -48,6 +50,20 @@ const POLICY_POLLS = 40;
 const MAX_PLACES = 40;
 /** The sessionStorage key: the student agreed to the microphone notice. */
 const CONSENT_KEY = 'vrroomcharacter_ai_micconsent';
+
+/** How long (ms) a word about the microphone stays. */
+const MIC_TOLD = 8000;
+/** What went wrong with the microphone, by the browser's names for it (getUserMedia()'s, then speech recognition's): a string. */
+const MIC_WRONG = {
+    NotAllowedError: 'micblocked',
+    SecurityError: 'micblocked',
+    NotFoundError: 'micnone',
+    NotReadableError: 'micnone',
+    'not-allowed': 'micblocked',
+    'service-not-allowed': 'micblocked',
+    'audio-capture': 'micnone',
+    'no-speech': 'micempty',
+};
 
 /** Answers that say "not now": the site is being upgraded, its database or the session's lock could not be had. */
 const NOT_NOW = ['upgraderunning', 'dbconnectionfailed', 'sessionwaiterr'];
@@ -227,6 +243,36 @@ const toBase64 = (blob) => new Promise((resolve, reject) => {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(blob);
 });
+
+/**
+ * Says shortly what is the matter with the microphone, also in full screen. Never throws.
+ *
+ * @param {string} name A string of this plugin
+ * @returns {Promise<void>}
+ */
+const tellOfMicrophone = async(name) => {
+    try {
+        const full = document.fullscreenElement || document.webkitFullscreenElement;
+        if (full && !full.querySelector('.toast-wrapper')) {
+            await addToastRegion(full);
+        }
+        await addToast(getString(name, 'vrroomcharacter_ai'), {type: 'warning', closeButton: true, delay: MIC_TOLD});
+    } catch (e) {
+        window.console.warn('vrroomcharacter_ai: microphone', e);
+    }
+};
+
+/**
+ * What to say of an error of the microphone or of the speech recognition.
+ *
+ * @param {Error} e
+ * @returns {string} A string of this plugin
+ */
+const microphoneWords = (e) => {
+    const name = MIC_WRONG[e.name] || MIC_WRONG[e.message] || 'micfailed';
+    // Without HTTPS browsers keep the microphone to themselves.
+    return name === 'micblocked' && window.isSecureContext === false ? 'micnohttps' : name;
+};
 
 /**
  * Records the student until they stop, fall silent after speaking, or MAX_RECORDING passes.
@@ -592,8 +638,40 @@ export const createSource = (config, context) => {
     const browserListen = (speech.listen === 'browser' || (speech.listen === 'server' && speech.browserfallback))
         && canRecognise;
     if (serverListen || browserListen) {
+        // Once the server has failed, the browser listens for the rest of the talk, where it can.
+        let serverFailed = false;
+        const listenAtServer = async() => {
+            const blob = await record(recording);
+            if (closed || !blob.size) {
+                return '';
+            }
+            const wav = await toWav(blob);
+            const result = await call('vrroomcharacter_ai_transcribe', {
+                conversationid,
+                mimetype: wav.type,
+                audio: await toBase64(wav),
+            });
+            return result.text;
+        };
+        const listenOnce = async() => {
+            if (serverListen && !serverFailed) {
+                try {
+                    return await listenAtServer();
+                } catch (e) {
+                    if (closed || !browserListen || MIC_WRONG[e.name]) {
+                        throw e;
+                    }
+                    window.console.warn('vrroomcharacter_ai: server speech recognition failed, using the browser', e);
+                    serverFailed = true;
+                    // What they said is gone.
+                    tellOfMicrophone('micagain');
+                }
+            }
+            return recogniseInBrowser(speech.lang || 'en', recording);
+        };
         /**
-         * Records the student's voice and gives the text (the consent notice first, once a session).
+         * Records the student's voice and gives the text (the consent notice first, once a session). When nothing comes of it they
+         * are told, and can type.
          *
          * @returns {Promise<string>}
          */
@@ -603,26 +681,18 @@ export const createSource = (config, context) => {
                 return '';
             }
             stopSpeaking();
-            if (serverListen) {
-                try {
-                    const blob = await record(recording);
-                    if (closed || !blob.size) {
-                        return '';
-                    }
-                    const result = await call('vrroomcharacter_ai_transcribe', {
-                        conversationid,
-                        mimetype: blob.type,
-                        audio: await toBase64(blob),
-                    });
-                    return result.text;
-                } catch (e) {
-                    if (!browserListen) {
-                        throw e;
-                    }
-                    window.console.warn('vrroomcharacter_ai: server speech recognition failed, using the browser', e);
+            try {
+                const text = await listenOnce();
+                if (!closed && !text) {
+                    tellOfMicrophone('micempty');
                 }
+                return text;
+            } catch (e) {
+                if (!closed) {
+                    tellOfMicrophone(microphoneWords(e));
+                }
+                throw e;
             }
-            return recogniseInBrowser(speech.lang || 'en', recording);
         };
         listen.stop = () => recording.stop?.();
         source.listen = listen;

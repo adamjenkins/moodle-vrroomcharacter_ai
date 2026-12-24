@@ -7,6 +7,14 @@ All notable changes to this plugin are documented here. The format follows
 
 ### Fixed
 
+- Speech recognition with Ollama: it refused the browsers' WebM (HTTP 400, "Failed to load image or audio file") and reads WAV.
+  The page now makes a WAV of each recording (`wav-lazy`: 16 bits, one channel, 16 kHz, by the browser's own decoder) and sends
+  the recording as it was only when the browser cannot read it back.
+- When nothing comes of the microphone the student is told why in a few words, also in full screen, and can type; it ended without
+  a word. Refused by the browser, no HTTPS, no microphone, nothing heard, the server failed: `mic...` strings.
+- When the server fails and the browser's own recognition takes over, the student is asked to say it again (it began to listen a
+  second time without telling them), and the browser listens for the rest of that talk.
+- A failed speech request carries the server's answer as the exception's debug info, and the API key is taken out of it.
 - When the student's latest words prove all that was left (one goal is ticked a turn), the character asks the new string
   `anythingelse`, and the talk ends with the next line; it said only "Good to hear." and left the student in silence.
 - The prompt quotes what stands before a question mark in the latest turn where the AI fills in `asked` (`plan['marked']`): in 3 of

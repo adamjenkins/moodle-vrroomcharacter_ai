@@ -53,7 +53,8 @@ the AI's own goal counts.
 1. In this plugin's settings enter the address of a speech server that offers `/v1/audio/speech`, the way OpenAI does, and
    its key if it needs one. For an Ollama server with the model `lfm3-audio` its address is enough.
 2. Enter the speech model and the default voices, one female and one male.
-3. For students who speak, enter a speech recognition model that the same server offers (`/v1/audio/transcriptions`).
+3. For students who speak, enter a speech recognition model that the same server offers (`/v1/audio/transcriptions`); on
+   Ollama `lfm3-audio` does both. **The site needs HTTPS**: over plain HTTP browsers do not give a page the microphone.
 
 Without a speech server the browser's own voices and recognition are used, where the browser has them. If your server is on
 your own network, allow its address and port in *Site administration > General > Security > HTTP security*.
@@ -89,6 +90,12 @@ characters off site-wide on the VR room's sub-plugin page; their characters then
 | Browser speech as fallback | `browserspeech` | on |
 | Speech calls per user per minute, hour, day (0 = no limit) | `ratespeech`, `ratespeechhour`, `ratespeechday` | 60, 900, 3000 |
 | Consent notice for speech recognition | `consent` | a short notice |
+
+The page sends recordings as WAV (16 kHz, one channel), made by the browser from what it records (WebM or MP4), because some
+servers take nothing else. Tried: Ollama with `lfm3-audio` reads WAV and refuses WebM (2026-12-25).
+
+When listening fails, the student is told so in a few words and can type. The speech server's answer is in the web server's error
+log when *Site administration > Development > Debugging* is set to DEVELOPER; the key is never written there.
 
 The limits for the hour and the day are far above what a student needs. Who reaches one, a teacher too, goes on with the
 character's script. A recording may be 20 seconds long; the page stops recording at 15.

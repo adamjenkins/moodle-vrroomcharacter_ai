@@ -16,7 +16,7 @@
 /**
  * Module resolve hook for the node tests: vrroomcharacter_ai/<name> is amd/src/<name>.js; every Moodle core module
  * becomes a stand-in that forwards, at call time, to what the test put in globalThis.amdStubs[<module name>]
- * ({default: {...}, getString, getPolicyStatus}).
+ * ({default: {...}, getString, getPolicyStatus, add, addToastRegion}).
  *
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -34,7 +34,9 @@ const stub = (name) => `const name = ${JSON.stringify(name)};
 const of = () => (globalThis.amdStubs || {})[name] || {};
 export default new Proxy({}, {get: (target, key) => (of().default || {})[key]});
 export const getString = (...args) => (of().getString || (() => Promise.resolve('')))(...args);
-export const getPolicyStatus = (...args) => of().getPolicyStatus(...args);`;
+export const getPolicyStatus = (...args) => of().getPolicyStatus(...args);
+export const add = (...args) => (of().add || (() => Promise.resolve()))(...args);
+export const addToastRegion = (...args) => (of().addToastRegion || (() => Promise.resolve()))(...args);`;
 
 /**
  * Resolves a module name.

@@ -574,8 +574,8 @@ final class leading_talk_test extends \advanced_testcase {
     }
 
     /**
-     * Bug (Kieran, "Do you like pasta?", and two others of 54, 2026-12-24): the AI left "asked" and "answer" empty, and the question
-     * was passed over. What stands before a question mark is shown to it where it fills them in.
+     * Bug (Kieran, "Do you like pasta?", and two others of 54, 2026-12-24): the AI left "asked" and "answer" empty, and the
+     * question was passed over. What stands before a question mark is shown to it where it fills them in.
      *
      * @return void
      */

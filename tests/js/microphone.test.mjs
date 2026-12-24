@@ -55,3 +55,147 @@ test('a talk closed while the browser asks for the microphone records nothing', 
     assert.equal(recorded, 0, 'nothing is recorded');
     assert.equal(stopped, 1, 'the microphone is let go');
 });
+
+/**
+ * A browser that records as they do, WebM, and reads it back as sound; what is sent and what the student is told is kept.
+ *
+ * @param {Object} change {answer (the web service's), refuses (getUserMedia()'s error), reads (false: cannot decode), secure,
+ *     Recognition, fallback, full (the element in full screen)}
+ * @returns {Object} {source, sent, told, regions}
+ */
+const browser = ({answer = () => ({text: 'Hello.'}), refuses = null, reads = true, secure = true, Recognition, fallback = false,
+        full = null} = {}) => {
+    const sent = [];
+    const told = [];
+    const regions = [];
+    globalThis.window = globalThis;
+    globalThis.document = {fullscreenElement: full};
+    globalThis.isSecureContext = secure;
+    globalThis.SpeechRecognition = Recognition;
+    Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {mediaDevices: {
+        getUserMedia: () => refuses ? Promise.reject(Object.assign(new Error('No'), {name: refuses}))
+            : Promise.resolve({getTracks: () => []}),
+    }}});
+    globalThis.MediaRecorder = class {
+        state = 'inactive';
+        mimeType = 'audio/webm;codecs=opus';
+        start() {
+            this.state = 'recording';
+            setTimeout(() => {
+                this.ondataavailable({data: new Blob(['WEBM'])});
+                this.onstop();
+            }, 2);
+        }
+    };
+    globalThis.OfflineAudioContext = class {
+        constructor(channels, length, rate) {
+            this.rate = rate;
+        }
+        decodeAudioData() {
+            return reads ? Promise.resolve({numberOfChannels: 2, sampleRate: this.rate,
+                getChannelData: (i) => Float32Array.from(i ? [0, 1, -1] : [0, 1, 0])}) : Promise.reject(new Error('Unable to decode'));
+        }
+    };
+    globalThis.FileReader = class {
+        readAsDataURL(blob) {
+            blob.arrayBuffer().then((bytes) => {
+                this.result = `data:${blob.type};base64,${Buffer.from(bytes).toString('base64')}`;
+                return this.onload();
+            });
+        }
+    };
+    globalThis.amdStubs = {
+        'core/ajax': {'default': {call: ([{methodname, args}]) => {
+            if (methodname !== 'vrroomcharacter_ai_transcribe') {
+                return [Promise.resolve({})];
+            }
+            sent.push(args);
+            return [new Promise((resolve) => resolve(answer()))];
+        }}},
+        'core/str': {getString: (name) => Promise.resolve(name)},
+        'core/toast': {
+            add: async(message) => told.push(await message),
+            addToastRegion: async(parent) => regions.push(parent),
+        },
+    };
+    const source = createSource({policy: true, userid: 5, speech: {listen: 'server', browserfallback: fallback}},
+        {cmid: 2, attemptid: 3, characterid: 'c'});
+    return {source, sent, told, regions};
+};
+
+/** Speech recognition in the browser that hears this, or gives this error. */
+const recognition = (text, error = '') => class {
+    start() {
+        setTimeout(() => {
+            if (error) {
+                this.onerror({error});
+            } else {
+                this.onresult({results: text ? [[{transcript: text}]] : []});
+            }
+            this.onend();
+        }, 2);
+    }
+};
+
+/** What is told comes without being waited for. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+test('what is sent to the speech server is WAV, one channel of 16 bits at 16 kHz, whatever the browser records', async() => {
+    const {source, sent, told} = browser();
+    assert.equal(await source.listen(), 'Hello.');
+    assert.equal(sent[0].mimetype, 'audio/wav');
+    const wav = Buffer.from(sent[0].audio, 'base64');
+    assert.equal(wav.toString('latin1', 0, 4) + wav.toString('latin1', 8, 16), 'RIFFWAVEfmt ');
+    assert.deepEqual([wav.readUInt32LE(4), wav.readUInt16LE(20), wav.readUInt16LE(22), wav.readUInt32LE(24),
+        wav.readUInt32LE(28), wav.readUInt16LE(32), wav.readUInt16LE(34)], [wav.length - 8, 1, 1, 16000, 32000, 2, 16]);
+    assert.deepEqual([wav.readUInt32LE(40), wav.length], [6, 50]);
+    assert.deepEqual([wav.readInt16LE(44), wav.readInt16LE(46), wav.readInt16LE(48)], [0, 32767, -16383]);
+    await settled();
+    assert.deepEqual(told, []);
+});
+
+test('a recording the browser cannot read back goes as it was', async() => {
+    const {source, sent} = browser({reads: false});
+    assert.equal(await source.listen(), 'Hello.');
+    assert.equal(sent[0].mimetype, 'audio/webm;codecs=opus');
+    assert.equal(Buffer.from(sent[0].audio, 'base64').toString(), 'WEBM');
+});
+
+test('a student is told when nothing comes of the microphone', async() => {
+    const down = () => Promise.reject(Object.assign(new Error('The speech service did not work.'), {errorcode: 'error:speechfailed'}));
+    for (const [name, change] of [
+        ['micfailed', {answer: down}],
+        ['micblocked', {refuses: 'NotAllowedError'}],
+        ['micnohttps', {refuses: 'NotAllowedError', secure: false}],
+        ['micnone', {refuses: 'NotFoundError'}],
+        // The microphone is the same for the browser's recognition: it is not asked for a second time.
+        ['micblocked', {refuses: 'NotAllowedError', fallback: true, Recognition: recognition('Never heard')}],
+    ]) {
+        const {source, told} = browser(change);
+        await assert.rejects(source.listen());
+        await settled();
+        assert.deepEqual(told, [name]);
+    }
+    const {source, told} = browser({answer: () => ({text: ''})});
+    assert.equal(await source.listen(), '');
+    await settled();
+    assert.deepEqual(told, ['micempty']);
+});
+
+test('when the server fails, the student is asked to say it again, and the browser listens from then on', async() => {
+    const down = () => Promise.reject(new Error('The speech service did not work.'));
+    const {source, sent, told} = browser({answer: down, fallback: true, Recognition: recognition('My laptop.')});
+    assert.equal(await source.listen(), 'My laptop.');
+    assert.equal(await source.listen(), 'My laptop.');
+    await settled();
+    assert.equal(sent.length, 1);
+    assert.deepEqual(told, ['micagain']);
+});
+
+test('in full screen it is said there', async() => {
+    const full = {querySelector: () => null};
+    const {source, told, regions} = browser({answer: () => ({text: ''}), full});
+    await source.listen();
+    await settled();
+    assert.deepEqual([regions, told], [[full], ['micempty']]);
+});

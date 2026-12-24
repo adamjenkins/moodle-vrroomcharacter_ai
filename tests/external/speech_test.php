@@ -118,6 +118,38 @@ final class speech_test extends \advanced_testcase {
     }
 
     /**
+     * What the page sends: 15 seconds of its WAV reach the speech server as they are, named as WAV. When the server refuses, the
+     * reason is there for who looks for it, without the key.
+     *
+     * @return void
+     */
+    public function test_a_refused_recording_gives_its_reason(): void {
+        $fx = $this->setup_room([self::ai_character([])]);
+        $this->fake_ai([self::reply(0)]);
+        set_config('speechapikey', 'sk-secret', 'vrroomcharacter_ai');
+        $this->mock_server([
+            new Response(200, ['Content-Type' => 'application/json'], '{"text":"Here is my laptop."}'),
+            new Response(400, ['Content-Type' => 'application/json'], '{"error":"Failed to load audio file, key sk-secret"}'),
+        ]);
+        $this->setUser($fx->student);
+        $talk = start::execute((int)$fx->cm->id, (int)$this->attempt($fx)->id, 'c-officer')['conversationid'];
+        $wav = 'RIFF' . pack('V', 480036) . 'WAVEfmt ' . pack('VvvVVvv', 16, 1, 1, 16000, 32000, 2, 16)
+            . 'data' . pack('V', 480000) . str_repeat("\1\0", 240000);
+        $this->assertSame('Here is my laptop.', transcribe::execute($talk, 'audio/wav', base64_encode($wav))['text']);
+        $body = (string)$this->requests[0]['request']->getBody();
+        $this->assertStringContainsString('filename="speech.wav"', $body);
+        $this->assertStringContainsString($wav, $body);
+        try {
+            transcribe::execute($talk, 'audio/wav', base64_encode($wav));
+            $this->fail('A refused recording has no text.');
+        } catch (\moodle_exception $e) {
+            $reason = 'vrroomcharacter_ai speech: HTTP 400 {"error":"Failed to load audio file, key ***"}';
+            $this->assertDebuggingCalled($reason, DEBUG_DEVELOPER);
+            $this->assertSame(['error:speechfailed', $reason], [$e->errorcode, $e->debuginfo]);
+        }
+    }
+
+    /**
      * Ollama as the speech server, entered as its bare address and with the default format: the request goes under /v1, the
      * refused MP3 is asked for again as WAV, a bare "female" speaks the character's language, and the sizes in the WAV's
      * header, written for streaming, are put right.
