@@ -25,6 +25,10 @@ All notable changes to this plugin are documented here. The format follows
   answer either ("Do you like pasta?").
 - No yes to a guess that the AI took for a question and that met a goal by itself ("Two pounds?" where it is 2.20):
   `spoken::is_proof()`.
+- `answer` asks for the meaning when the student asks what a word means (`understanding::asks_word()`, as before). Asked for an
+  answer from the role, gemma3:12b left it empty 9 times of 10 for "Sorry, what does loose mean?"; now 0 of 12.
+- Missing strings `strategy_ask-again` and `strategy_not-understood`. A test asks for the words of every strategy and sign.
+- `goal_report` and `talk_goals_table` count `asked` (*Hint* pressed) with `hints` (shown on the screen); the column is "Hints".
 
 ## [0.1.0] - 2026-12-25
 

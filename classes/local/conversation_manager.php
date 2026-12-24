@@ -684,7 +684,8 @@ class conversation_manager {
         if ($plan) {
             $now = $inhand && !$asksnext && !self::asks_first($text, $turns) ? $inhand : null;
             $lost = understanding::is_sure($signs) || (!empty($story['busy']) && understanding::asks_next($text));
-            $plan = ['marked' => implode(' ', $marked)] + self::lead_plan($plan, $card, $conv, $rows, $heard, $now, $lost);
+            $plan = ['marked' => implode(' ', $marked), 'word' => understanding::asks_word($text)]
+                + self::lead_plan($plan, $card, $conv, $rows, $heard, $now, $lost);
         }
 
         $line = $plan && $plan['leads'] && !self::is_alone($turns) ? ($plan['lead'] ?: (string)(end($inhand->lines) ?: '')) : '';

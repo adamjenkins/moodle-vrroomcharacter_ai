@@ -83,7 +83,9 @@ class goal_report {
      * The numbers: one record for each character, talk and goal that a student has begun, in the order of the cards; goals no
      * longer on a card come last and are never marked as a problem.
      *
-     * A talk has reached a goal when the student met it, was shown its hint, or the character went on without it; the hint's
+     * A hint is one on the screen, or one the character says because the student pressed Hint.
+     *
+     * A talk has reached a goal when the student met it, had its hint, or the character went on without it; the hint's
      * share is of those talks.
      *
      * @param int $vrroomid
@@ -119,12 +121,12 @@ class goal_report {
                                MAX(CASE WHEN g.timemet IS NULL THEN 0 ELSE 1 END) AS met,
                                SUM(CASE WHEN g.timemet IS NULL THEN 0 ELSE 1 END) AS mettalks,
                                SUM(CASE WHEN g.timemet IS NULL THEN 0 ELSE COALESCE(g.turns, 0) END) AS metturns,
-                               SUM(CASE WHEN g.timeclaimed IS NOT NULL OR g.timemet IS NOT NULL OR g.hints > 0
+                               SUM(CASE WHEN g.timeclaimed IS NOT NULL OR g.timemet IS NOT NULL OR g.hints > 0 OR g.asked > 0
                                              OR g.timepassed IS NOT NULL
                                         THEN 1 ELSE 0 END) AS reached,
-                               SUM(CASE WHEN g.hints > 0 THEN 1 ELSE 0 END) AS hinted,
+                               SUM(CASE WHEN g.hints > 0 OR g.asked > 0 THEN 1 ELSE 0 END) AS hinted,
                                SUM(CASE WHEN g.timepassed IS NOT NULL AND g.timemet IS NULL THEN 1 ELSE 0 END) AS passed,
-                               SUM(g.hints) AS hints, MAX(COALESCE(s.said, 0)) AS said
+                               SUM(g.hints + g.asked) AS hints, MAX(COALESCE(s.said, 0)) AS said
                           FROM {" . goals::TABLE . "} g
                      LEFT JOIN ($said) s ON s.attemptid = g.attemptid AND s.characterid = g.characterid AND s.talk = g.talk
                          WHERE $where

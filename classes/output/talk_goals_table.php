@@ -81,7 +81,7 @@ class talk_goals_table extends \core_table\flexible_table {
                 'goal' => $goal->goaltext,
                 'state' => self::state($goal),
                 'quote' => (string)$goal->quote,
-                default => (int)$goal->hints,
+                default => self::hints($goal),
             }, $goals);
             \core_collator::asort($values, $column === 'hints' ? \core_collator::SORT_NUMERIC : \core_collator::SORT_STRING);
             $order = array_keys($values);
@@ -142,12 +142,22 @@ class talk_goals_table extends \core_table\flexible_table {
     }
 
     /**
-     * How often its hint was shown.
+     * How often the student had its hint.
      *
      * @param \stdClass $goal
      * @return string
      */
     public function col_hints($goal): string {
-        return (string)(int)$goal->hints;
+        return (string)self::hints($goal);
+    }
+
+    /**
+     * The hints on the screen, and those the character said because the student pressed Hint.
+     *
+     * @param \stdClass $goal
+     * @return int
+     */
+    private static function hints(\stdClass $goal): int {
+        return (int)$goal->hints + (int)($goal->asked ?? 0);
     }
 }

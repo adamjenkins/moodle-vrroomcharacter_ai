@@ -221,4 +221,25 @@ final class understanding_test extends \basic_testcase {
         $this->assertStringNotContainsString('The far land', story::prompt(['next' => $task] + $open), 'a task here comes first');
         $this->assertStringNotContainsString('The far land', story::prompt(['guide' => false] + $open), 'only a guide');
     }
+
+    /**
+     * Bug (0.1.0, Leo at the bike shop, 2026-12-25): the transcript showed [[strategy_not-understood]]. Every strategy and every
+     * sign that a line can carry has its words for the teacher.
+     *
+     * @return void
+     */
+    public function test_every_strategy_and_sign_has_words(): void {
+        $values = array_filter((new \ReflectionClass(understanding::class))->getConstants(), 'is_string');
+        $strategies = array_keys(understanding::STRATEGIES);
+        $this->assertSame([], array_values(array_diff($strategies, $values)));
+        $this->assertNotEmpty(array_diff($values, $strategies));
+        $missing = [];
+        foreach ($values as $value) {
+            $name = (in_array($value, $strategies, true) ? 'strategy_' : 'sign_') . $value;
+            if (!get_string_manager()->string_exists($name, 'vrroomcharacter_ai')) {
+                $missing[] = $name;
+            }
+        }
+        $this->assertSame([], $missing);
+    }
 }

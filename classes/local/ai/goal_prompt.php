@@ -224,9 +224,12 @@ class goal_prompt {
                 : 'they said "' . self::line($plan['marked']) . '": copy it here when they want to hear something from you with it;'
                     . ' empty only when it is their own answer or guess to what you asked')
                 . '>",' . "\n"
-                . '  "answer": "<only when asked is not empty: your true answer to it in one short sentence, from your role and'
-                . ' what you are sure of. When these do not tell you, say in your own way that you do not know.'
-                . ' Never put it off, never ask back>",';
+                . (!empty($plan['word'])
+                    // No role explains a word: told to answer from it, gemma3:12b left this empty 9 times of 10; so, never in 12.
+                    ? '  "answer": "<what that word means, in one short and easy sentence>",'
+                    : '  "answer": "<only when asked is not empty: your true answer to it in one short sentence, from your role and'
+                        . ' what you are sure of. When these do not tell you, say in your own way that you do not know.'
+                        . ' Never put it off, never ask back>",');
     }
 
     /**

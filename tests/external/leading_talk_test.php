@@ -592,6 +592,26 @@ final class leading_talk_test extends \advanced_testcase {
     }
 
     /**
+     * Bug (0.1.0, Marek, "Sorry, what does loose mean?", 2026-12-25): the AI was asked for an answer from its role and from what it
+     * is sure of, where no word is explained; it left "answer" empty, and the student got "That's not good."
+     *
+     * @return void
+     */
+    public function test_the_ai_is_asked_what_a_word_means(): void {
+        // With one goal left the answer has a field of its own.
+        $talk = $this->kuba_talks([
+            self::answer('Good.', [1 => 'Are you OK?']),
+            ['asked' => 'Sorry, what does loose mean?', 'answer' => 'Loose means not tight.'] + self::answer('Hm.'),
+            self::answer('Hm.'),
+        ]);
+        $this->say($talk, 'Are you OK?');
+        $this->assertStringStartsWith('Loose means not tight.', $this->say($talk, 'Sorry, what does loose mean?')['text']);
+        $this->say($talk, 'Do you like pasta?');
+        $this->assertStringContainsString('"answer": "<what that word means', $this->prompts[1]);
+        $this->assertStringContainsString('"answer": "<only when asked', $this->prompts[2]);
+    }
+
+    /**
      * Bug (Lykon, 2026-12-24): the student answered before his voice had ended, and he said his whole long line again, four
      * times in a row. It comes again once, in short, and the talk goes on.
      *

@@ -399,4 +399,25 @@ final class goal_report_test extends \advanced_testcase {
         $other->attemptid = 1;
         $this->assertSame([], goal_report::of_conversation($other));
     }
+
+    /**
+     * Bug (0.1.0, Aiko at the bike shop, 2026-12-25): she pressed Hint, the character gave one, and both tables said 0 hints: they
+     * counted only those shown on the screen.
+     *
+     * @return void
+     */
+    public function test_a_hint_the_character_says_counts_too(): void {
+        global $PAGE;
+        $fx = $this->goals_room();
+        [$a, $b] = $this->students($fx, 2);
+        $attemptid = $this->talk($fx, $a, 2, null, 0, ['asked' => 2]);
+        $this->talk($fx, $b, 2, 2, 1, ['asked' => 1]);
+        [$record] = goal_report::get((int)$fx->vrroom->id);
+        $this->assertSame([4, 2, 2], [$record->hints, $record->hinted, $record->reached]);
+        $goals = goal_report::of_conversation((object)['attemptid' => $attemptid, 'characterid' => 'c-officer',
+            'vrroomid' => $fx->vrroom->id, 'opening' => null]);
+        $PAGE->set_url('/');
+        $table = new \vrroomcharacter_ai\output\talk_goals_table($PAGE->url, $goals);
+        $this->assertSame('2', $table->col_hints(reset($goals)));
+    }
 }
