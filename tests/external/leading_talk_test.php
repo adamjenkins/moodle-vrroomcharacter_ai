@@ -517,22 +517,41 @@ final class leading_talk_test extends \advanced_testcase {
     }
 
     /**
-     * Bug (Kieran, 2026-12-25): the student's words had proved every goal, one of them still waited for its tick (one a turn), and
-     * no goal was in hand: he said "That's great!" and no more. The line of the goal that waits is said; the talk ends with the
-     * next turn.
+     * Bug (Kieran, 2026-12-25): "How much is it?" had proved a later goal early. When the next line proved the last open one, one
+     * goal still waited for its tick (one a turn), none was in hand, and he said "That's great!" and no more. What was proved now
+     * is ticked first; the line of the goal that waits, never said yet, goes on with the talk.
      *
      * @return void
      */
     public function test_nobody_falls_silent_while_a_goal_waits_for_its_tick(): void {
-        $talk = $this->kuba_talks([
-            self::answer('Good to hear.', [1 => 'Are you OK?', 2 => 'What went wrong?']),
+        $person = self::kuba();
+        $person['ai']['goals'][2] = ['optional' => false, 'leads' => ['Now where is he?']] + $person['ai']['goals'][2];
+        $fx = $this->setup_room([$person]);
+        $this->fake_ai([
+            self::answer('Good to hear.', [1 => 'Are you OK?', 3 => 'He is back']),
+            self::answer('Oh dear.', [2 => 'What went wrong?']),
             self::answer('I see.'),
         ]);
-        $turn = $this->say($talk, 'Are you OK? What went wrong?');
-        $this->assertSame([1, ''], [$turn['goals']['met'], $turn['done']], 'one tick a turn');
-        $this->assertSame('Good to hear. ' . self::WRONG[0], $turn['text']);
-        $turn = $this->say($talk, 'You shouted at him.');
-        $this->assertSame([2, 'goal', 'I see. ' . self::CLOSING], [$turn['goals']['met'], $turn['done'], $turn['text']]);
+        $this->setUser($fx->student);
+        $talk = $this->open($fx, (int)$this->attempt($fx)->id);
+        $this->assertSame('Good to hear. ' . self::WRONG[0], $this->say($talk, 'Are you OK? He is back!')['text']);
+        $turn = $this->say($talk, 'What went wrong?');
+        $this->assertSame([2, ''], [$turn['goals']['met'], $turn['done']], 'one tick a turn');
+        $this->assertSame('Oh dear. Now where is he?', $turn['text']);
+        $turn = $this->say($talk, 'He is over there.');
+        $this->assertSame([3, 'goal', 'I see. ' . self::CLOSING], [$turn['goals']['met'], $turn['done'], $turn['text']]);
+    }
+
+    /**
+     * Nobody asks for what the student has said this very moment (Mr Sole, "Yes, he talks to me." - "Does he talk to you?").
+     *
+     * @return void
+     */
+    public function test_nobody_asks_for_what_was_just_said(): void {
+        $both = [1 => 'Are you OK?', 2 => 'What went wrong?'];
+        $talk = $this->kuba_talks([self::answer('Good to hear.', $both), self::answer('I see.')]);
+        $this->assertSame('Good to hear.', $this->say($talk, 'Are you OK? What went wrong?')['text']);
+        $this->assertSame('goal', $this->say($talk, 'You shouted at him.')['done']);
     }
 
     /**

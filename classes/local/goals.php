@@ -418,7 +418,8 @@ class goals {
     }
 
     /**
-     * Ticks claimed goals, the required ones first and then the oldest claims, up to the limit.
+     * Ticks claimed goals, up to the limit: the required ones first, of these what the student's latest words prove, then the
+     * oldest claims. So a goal that waits was proved before, and what the person says to it does not ask for what was just said.
      *
      * @param \stdClass[] $rows Changed in place
      * @param int $limit
@@ -427,6 +428,9 @@ class goals {
      */
     public static function tick(array $rows, int $limit, int $lines): int {
         $claimed = self::kept($rows);
+        $now = fn($row) => (int)$row->optional * 2 + (int)($row->turnid !== 0);
+        // A stable sort: the order of kept() stays among equals.
+        usort($claimed, fn($a, $b) => $now($a) <=> $now($b));
         foreach (array_slice($claimed, 0, $limit) as $row) {
             $row->timemet = time();
             $row->turns = $lines;
@@ -472,13 +476,14 @@ class goals {
 
     /**
      * The goal whose line the person says next: the one in hand; when the student's words have proved them all and one still waits
-     * for its tick, that one, for the talk goes on until then.
+     * for its tick, that one, for the talk goes on until then. Not one proved by the latest words: they have just said it.
      *
      * @param \stdClass[] $rows
      * @return \stdClass|null
      */
     public static function to_say(array $rows): ?\stdClass {
-        return self::in_hand($rows) ?? array_values(array_filter(self::kept($rows), fn($row) => !$row->optional))[0] ?? null;
+        return self::in_hand($rows) ?? array_values(array_filter(self::kept($rows), fn($row) => !$row->optional
+            && $row->turnid !== 0))[0] ?? null;
     }
 
     /**
