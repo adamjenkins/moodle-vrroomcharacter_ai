@@ -17,6 +17,7 @@
 namespace vrroomcharacter_ai;
 
 use vrroomcharacter_ai\local\glitches;
+use vrroomcharacter_ai\local\story;
 use vrroomcharacter_ai\local\understanding;
 
 /**
@@ -143,13 +144,14 @@ final class understanding_test extends \basic_testcase {
         // What to do in the room.
         foreach (
             ['What should I do now?', 'What now?', 'OK, what next?', 'Where should I go?', "I'm lost.", 'Who should I talk to?',
-            "Sorry, I don't know what to do.", 'Can you help me?', 'どうすればいいですか'] as $line
+            "Sorry, I don't know what to do.", 'Can you help me?', 'I need help.', 'Need a hint, please.',
+            'どうすればいいですか'] as $line
         ) {
             $this->assertTrue(understanding::asks_next($line), $line);
         }
         foreach (
             ['What should I do with this ticket?', 'What do you do here?', "I'm lost in your words", 'What is next to the door?',
-            'Can you help me with the bag?', 'Where do you go?'] as $line
+            'Can you help me with the bag?', 'Where do you go?', 'He need help.', 'My friend wants help.'] as $line
         ) {
             $this->assertFalse(understanding::asks_next($line), $line);
         }
@@ -184,5 +186,16 @@ final class understanding_test extends \basic_testcase {
         $seen = array_map(fn($n) => (bool)glitches::before(['glitchevery' => 1] + $card, $n), range(1, 6));
         $this->assertSame([false, true, false, true, false, true], $seen, 'never two in a row');
         $this->assertNull(glitches::before(['glitches' => ''], 2));
+    }
+
+    /**
+     * Bug (2026-12-24): a person whose talk was what the student had to do next sent them away to the guide.
+     *
+     * @return void
+     */
+    public function test_nobody_is_sent_away_from_the_talk_they_are_to_have(): void {
+        $story = ['guide' => false, 'guides' => ['Kuba'], 'next' => null];
+        $this->assertStringContainsString('Kuba', story::answer($story));
+        $this->assertSame('', story::answer(['busy' => true] + $story));
     }
 }

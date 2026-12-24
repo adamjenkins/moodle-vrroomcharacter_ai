@@ -286,6 +286,16 @@ final class goals_test extends \basic_testcase {
     }
 
     /**
+     * Bug (2026-12-24): a last line that begins with one or two words was joined to the same words of the AI's.
+     *
+     * @return void
+     */
+    public function test_a_short_start_of_the_last_line_is_said_once(): void {
+        $this->assertSame('Very well. Ask him.', spoken::closing('Very well.', 'Very well. Ask him.', ['What does he want?']));
+        $this->assertSame('That is kind. OK. I will write.', spoken::closing('That is kind. OK.', 'OK. I will write.', []));
+    }
+
+    /**
      * Replies, and what is said with the last line "One man laughed at it, in front of everyone. Go home now."
      *
      * @return array[]

@@ -758,8 +758,9 @@ final class conversation_test extends \advanced_testcase {
             $this->assertStringNotContainsString($unknown, $prompt);
         }
         $this->assertGreaterThan(strpos($prompt, 'So you still have him on the slide'), (int)strrpos($prompt, $holds));
-        // Whom to ask what to do next they do know, and in another talk what they said themselves.
-        $this->assertStringContainsString('Send them to Cook', $prompt);
+        // Nor the guide's name, which stands nowhere in this card (bug, 2026-12-24: a woman of ancient Croton sent them to "Kuba").
+        $this->assertStringContainsString('Send them to whoever they came with', $prompt);
+        $this->assertStringNotContainsString('Cook', $prompt);
         $again = $this->start($fx, $attempt)['conversationid'];
         $this->say($again, 'Hello again.');
         $this->assertStringNotContainsString('The shopping list', end($this->prompts));

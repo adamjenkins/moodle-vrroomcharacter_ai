@@ -36,6 +36,8 @@ class story {
     const MAX_TEXT = 50;
     /** Longest line quoted from an earlier talk, in characters. */
     const MAX_LINE = 120;
+    /** The guide, for somebody who has never heard their name. */
+    const THEIR_FRIEND = 'whoever they came with ("your friend"; you do not know a name)';
 
     /**
      * The story so far for a character, its texts plain.
@@ -59,6 +61,14 @@ class story {
             $story[$list] = array_map(fn($entry) => array_map($line, $entry), $story[$list]);
         }
         $character = conversation_manager::find_character((int)$cm->instance, $characterid) ?? [];
+        if (empty($character[character_settings::KEY]['knowsstory'])) {
+            // A woman of ancient Croton sent the student to "Kuba" (2026-12-24): only who has a name in their card can know it.
+            $card = goals::normalise(implode(' ', self::texts($character)));
+            $story['guides'] = array_values(array_unique(array_map(
+                fn($name) => str_contains(" $card ", ' ' . goals::normalise($name) . ' ') ? $name : self::THEIR_FRIEND,
+                $story['guides']
+            )));
+        }
         if (!$story['guide'] && empty($character[character_settings::KEY]['knowsstory'])) {
             // The student's tasks, talks and clues are the student's own. Told of a clue as true, a teacher who was never to have
             // heard of Pythagoras saw his picture too (2026-12-23). What the script lets the student show this
@@ -76,6 +86,24 @@ class story {
             }
         }
         return $story;
+    }
+
+    /**
+     * What a character's card says in words: its role and what it can say, no ids.
+     *
+     * @param array $character The scene character
+     * @return string[]
+     */
+    private static function texts(array $character): array {
+        $ai = (array)($character[character_settings::KEY] ?? []);
+        $lists = [$ai['goals'] ?? [], $ai['closing'] ?? [], $character['dialogue']['lines'] ?? []];
+        $texts = [$character['persona'] ?? '', $character['goal'] ?? '', $ai['holds'] ?? '', $ai['wants'] ?? ''];
+        foreach ($lists as $list) {
+            foreach (array_filter((array)$list, 'is_array') as $entry) {
+                $texts = array_merge($texts, [$entry['text'] ?? ''], (array)($entry['leads'] ?? []));
+            }
+        }
+        return array_filter($texts, 'is_string');
     }
 
     /**
@@ -176,6 +204,10 @@ class story {
      * @return string '' when it has nothing to say to that
      */
     public static function answer(?array $story): string {
+        if (!empty($story['busy'])) {
+            // This talk is what they are to do: nobody is sent away from it.
+            return '';
+        }
         if ($story && $story['guide'] && $story['next']) {
             return 'THIS TURN: the student asks what to do. Tell them now, in one or two short and easy sentences, what comes next'
                 . ' (see WHAT COMES NEXT), as your role would. No riddle, and do not ask whether they understood.';

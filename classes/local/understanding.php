@@ -103,7 +103,10 @@ class understanding {
         '\b(?:who|whom) (?:should|shall|do|can|must) (?:i|we) (?:talk|speak) (?:to|with)(?: now| next| first)?$',
         '\b(?:dont|do not) know (?:what|where) (?:to|i should|i have to) (?:do|go)\b',
         '\bim (?:lost|stuck)$',
-        '\b(?:help me|(?:give me|need|want) (?:a |some )?(?:hint|help))(?: please)?$',
+        '\b(?:help me|give me (?:a |some )?(?:hint|help))(?: please)?$',
+        // Only their own need: "He needs help" tells of somebody else.
+        '(?:^|\b(?:i|we|please|and|but|so|sorry|yes|ok|okay) )(?:really |just |do )?(?:need|want) (?:a |some )?(?:hint|help)'
+            . '(?: please)?$',
         'どうすれば|どうしたら|何をすれば|なにをすれば|何をしたら|どこ(?:に|へ)行けば|次は(?:何|なに|どこ)',
     ];
 
