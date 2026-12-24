@@ -87,6 +87,8 @@ class response_parser {
             'hint' => $this->hint($data['hint'] ?? null),
             'help' => $this->is_empty($data['help'] ?? null) ? '' : $this->clean_for_speech($data['help']),
             'lost' => is_string($data['lost'] ?? null) ? trim($data['lost']) : '',
+            'asked' => $this->is_empty($data['asked'] ?? null) ? '' : trim($data['asked']),
+            'answer' => $this->is_empty($data['answer'] ?? null) ? '' : $this->clean_for_speech($data['answer']),
             'stuck' => in_array($data['stuck'] ?? false, [true, 1, 'true'], true),
         ];
     }
@@ -176,6 +178,6 @@ class response_parser {
             'wayto' => '',
             'askedway' => false, 'roleway' => false, 'progress' => 0, 'attempt' => false, 'met' => [], 'hint' => '',
             'help' => '',
-            'lost' => '', 'stuck' => false];
+            'lost' => '', 'asked' => '', 'answer' => '', 'stuck' => false];
     }
 }

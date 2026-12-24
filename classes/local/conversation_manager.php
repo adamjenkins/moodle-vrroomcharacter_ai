@@ -672,7 +672,8 @@ class conversation_manager {
         $prompturns = $turns;
         if ($cut !== null) {
             $prompturns[count($prompturns) - 1] = (object)(['spokenchars' => $cut] + (array)$last);
-            goals::unsaid($rows, (string)$last->text, $cut);
+            $spoke = array_filter(array_slice($turns, 0, -1), fn($line) => $line->speaker === 'character');
+            goals::unsaid($rows, (string)$last->text, $cut, array_map(fn($line) => (string)$line->text, $spoke));
         }
         $heard = $prompturns;
         $prompturns[] = (object)['speaker' => 'student', 'text' => $text];
@@ -746,6 +747,9 @@ class conversation_manager {
             $claims = goals::without_lost(goal_prompt::claims($plan, $result['met']), $text, $result['lost']);
             goals::claim($rows, $claims, $said, goals::setting('ticksperturn'));
             $ticked = $waits ? 0 : goals::tick($rows, goals::setting('ticksperturn'), self::lines_said($conv, $turns) + 1);
+            if ($ticked) {
+                goals::answered($rows);
+            }
             $result = ['progress' => min(1, $ticked), 'attempt' => true] + $result;
             $conv->idle = $ticked ? 0 : (int)$conv->idle + ($waits ? 0 : 1);
             // Asking the way comes first too, unless the person was only taken to be asked for it.
@@ -775,37 +779,63 @@ class conversation_manager {
         $number = count($turns) - count($lines) + 1;
         // Who asked to hear it again may.
         $before = self::said($strategy === '' ? $lines : array_slice($lines, 0, -1));
+        $answer = '';
+        $guess = false;
+        if ($list) {
+            // A question gets its answer, but no yes to what may be a wrong guess at an amount. The way to a place is in the reply.
+            $asked = $result['asked'] !== '' && goals::says($text, $result['asked']);
+            $marked = (bool)array_filter(spoken::sentences($text), fn($part) => spoken::asks($part));
+            $guess = $plan['amounts'] && $marked && !$asked;
+            $answers = $plan['amounts'] ? $asked && ($ticked || spoken::is_open($result['asked'], self::language($card)[0]))
+                : $asked || $marked;
+            // Who asks what to say is helped by the reply.
+            $answers = $answers && ($ticked || !($plan['stuck'] || $result['stuck']));
+            $answer = $answers && $result['point'] === '' ? spoken::uncopied($result['answer'], $plan['lead']) : '';
+        }
         if ($list && $ending === '') {
             // The last words send the student on to what opens only when the goals are done.
             $open = spoken::unfinished($result['reply'], $plan['closing']);
-            $result['cut'] = $open !== $result['reply'];
-            $result['reply'] = $open === '' ? (string)(end($lines)->text ?? $result['reply']) : $open;
+            $result['cut'] = $open !== $result['reply'] && $answer === '';
+            $result['reply'] = $open === '' && $answer === '' ? (string)(end($lines)->text ?? $result['reply']) : $open;
         }
         if ($list) {
             // They have answered, but unsure: gemma3:12b said "Oh dear" to nearly every "Water? I don't know" (2026-12-24). Not
             // that they are right: a goal may be met by what the person holds to be wrong.
-            $unsure = $plan['amounts'] && $ticked && $result['stuck'];
+            $unsure = $plan['amounts'] && $ticked && ($result['stuck'] || $guess) && $answer === '';
             if ($ending !== '' ? $plan['closing'] !== '' : $leads && goals::lead(goals::in_hand($rows)) !== '') {
                 // The author's line follows: before it the AI only takes up what was said; who is sure of an amount and got no
                 // right answer says nothing of the AI's, which may be a yes to a wrong one.
-                $result['reply'] = $unsure ? self::own_words('answerheard', $card) : $result['reply'];
-                $result['reply'] = $plan['amounts'] && !$ticked ? '' : spoken::small(
-                    $result['reply'],
+                $own = $unsure ? self::own_words('answerheard', $card) : ($answer ?: $result['reply']);
+                $result['reply'] = $plan['amounts'] && !$ticked && $answer === '' ? '' : spoken::small(
+                    $own,
                     implode(' ', [$card['persona'], $card['holds'] ?? '', $plan['wants'], $plan['closing'], ...$before,
                         ...array_merge([], ...array_map(fn($row) => $row->lines, array_values($rows)))]),
                     $text,
-                    self::language($card)[0]
+                    self::language($card)[0],
+                    $answer !== ''
                 );
+                if ($answer !== '' && $result['reply'] === '') {
+                    // Only what the person cannot know was in it.
+                    $result['reply'] = self::own_words('answerunknown', $card);
+                }
+            } else if ($answer !== '') {
+                $result['reply'] = spoken::answered($answer, $result['reply']);
             } else if ($unsure) {
                 $asks = array_filter(spoken::sentences($result['reply']), fn($sentence) => spoken::asks($sentence));
                 $result['reply'] = implode(' ', [self::own_words('answerheard', $card), ...$asks]);
             }
-            $result['reply'] = self::spoken($result, $plan, $rows, $before, $ending !== '', $leads, $passed);
+            $result['reply'] = self::spoken($result, $plan, $rows, $before, $ending !== '', $leads, $passed, $answer !== '');
+            if ($inhand && !$plan['leads'] && !empty($inhand->repeats)) {
+                // Asked to hear the line that was cut off.
+                $inhand->repeats = false;
+                $inhand->leads++;
+            }
             $line = $inhand && !$plan['leads'] && $ending === '' ? (string)($inhand->lines[(int)$inhand->leads - 1] ?? '') : '';
             if ($line !== '' && !spoken::asks($result['reply'])) {
                 // It had promised to say it again, slower, and then said nothing (2026-12-24).
                 $result['reply'] = spoken::leading($result['reply'], $line, $before);
             }
+            $result['reply'] = spoken::capital($result['reply']);
         }
         $extra = $list
             ? self::goal_extras($conv, $card, $plan, $rows, $result, $ending, $number >= $maxturns) : [];
@@ -1537,6 +1567,7 @@ class conversation_manager {
      * @param bool $ends Whether the talk ends with it
      * @param bool $leads Whether the person leads on; false when the student asked for something that comes first
      * @param bool $passed Whether the goal has just been passed over
+     * @param bool $answers Whether the reply answers a question of the student's
      * @return string
      */
     private static function spoken(
@@ -1546,31 +1577,33 @@ class conversation_manager {
         array $said,
         bool $ends,
         bool $leads,
-        bool $passed
+        bool $passed,
+        bool $answers
     ): string {
         $next = goals::in_hand($rows);
         $line = goals::lead($next);
         $reply = $result['reply'];
         if ($passed && $result['help'] !== '') {
             // Without a line of the author's the reply itself goes on to the next goal.
-            $reply = $result['help'] . ($ends || $line !== '' ? '' : ' ' . $reply);
+            $reply = $answers ? spoken::answered($reply, $result['help'])
+                : $result['help'] . ($ends || $line !== '' ? '' : ' ' . $reply);
         }
         // The line it was told to leave to us: said all the same, it does not belong in front of another goal's.
-        $reply = $ends || $leads ? spoken::without($reply, $plan['lead']) : $reply;
+        $reply = !$answers && ($ends || $leads) ? spoken::without($reply, $plan['lead']) : $reply;
         if ($ends) {
-            return spoken::closing($reply, $plan['closing'], $said);
+            return spoken::closing($reply, $plan['closing'], $said, $answers);
         }
         if (!$leads) {
             return $reply;
         }
         if ($line === '') {
-            $once = spoken::once($reply, $said);
+            $once = $answers ? $reply : spoken::once($reply, $said);
             // Who is lost may hear the question again: without it nothing would be left that they could answer.
             $lost = $plan['stuck'] || !empty($result['stuck']);
             return $lost && str_contains($reply, '?') && !str_contains($once, '?') ? $reply : $once;
         }
         $next->leads++;
-        return spoken::leading($reply, $line, $said);
+        return spoken::leading($reply, $line, $said, $answers);
     }
 
     /**

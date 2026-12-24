@@ -29,6 +29,7 @@ $string['aitimeout_desc'] = 'How many seconds one AI reply may take before the c
 $string['answerheard'] = 'I see. Thank you.';
 $string['answersatonce'] = 'AI answers at once';
 $string['answersatonce_desc'] = 'How many answers the whole site asks the AI for at the same time. Other students wait without holding up the web server, and who has waited longest is next; where the line is too long, the scripted dialogue steps in. 3 is right for an AI server of your own that answers one after the other; a cloud service can do more, for example 20. 0 = no limit.';
+$string['answerunknown'] = 'I don\'t know, sorry.';
 $string['browserspeech'] = 'Browser speech as fallback';
 $string['browserspeech_desc'] = 'When no speech server is set, or it fails, use the browser\'s own speech: its voices to read the characters\' lines aloud, and its speech recognition for the microphone. Some browsers send recordings to their maker\'s cloud for recognition (see the consent notice below).';
 $string['cachedef_goalproblems'] = 'How many goals of a VR room look hard to reach';

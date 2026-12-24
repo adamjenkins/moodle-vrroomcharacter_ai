@@ -213,6 +213,7 @@ class goals {
             $row->goaltext = $goal['text'];
             $row->optional = (int)$goal['optional'];
             $row->lines = $goal['leads'] ?? [];
+            $row->repeats = false;
             $rows[$goal['id']] = $row;
         }
         return $rows;
@@ -439,13 +440,14 @@ class goals {
     }
 
     /**
-     * The next lead line of a goal, not said yet.
+     * The next lead line of a goal, not said yet; of one that was cut off and comes again, only its last sentence.
      *
      * @param \stdClass|null $row
      * @return string '' when it has none left
      */
     public static function lead(?\stdClass $row): string {
-        return $row ? (string)($row->lines[(int)$row->leads] ?? '') : '';
+        $line = $row ? (string)($row->lines[(int)$row->leads] ?? '') : '';
+        return empty($row->repeats) ? $line : self::short($line);
     }
 
     /**
@@ -477,22 +479,57 @@ class goals {
     }
 
     /**
-     * The student cut in before they had heard the lead line at the end of what was said: it comes again.
+     * The student cut in before they had heard the lead line at the end of what was said: unless their words meet a goal
+     * (answered()), it comes again, in short and only once.
      *
      * @param \stdClass[] $rows Its count goes back
      * @param string $text What the person said last
      * @param int $heard How many characters of it the student heard
+     * @param string[] $before What the person said before that
      * @return void
      */
-    public static function unsaid(array $rows, string $text, int $heard): void {
-        foreach ($rows as $row) {
-            $line = (string)($row->lines[(int)$row->leads - 1] ?? '');
-            if ($line !== '' && str_ends_with($text, $line)) {
-                $length = \core_text::strlen($line);
-                $row->leads -= (int)($heard < \core_text::strlen($text) - intdiv($length, 2));
+    public static function unsaid(array $rows, string $text, int $heard, array $before = []): void {
+        $last = fn(\stdClass $row): string => (string)($row->lines[(int)$row->leads - 1] ?? '');
+        $whole = array_filter($rows, fn($row) => $last($row) !== '' && str_ends_with($text, $last($row)));
+        // Two goals may ask alike in the end: the one whose whole line was said comes first.
+        foreach ($whole + $rows as $row) {
+            $line = $last($row);
+            $short = self::short($line);
+            if ($line !== '' && str_ends_with($text, $short)) {
+                $length = \core_text::strlen($whole ? $line : $short);
+                $cut = $heard < \core_text::strlen($text) - intdiv($length, 2);
+                $row->repeats = $cut && !array_filter($before, fn($said) => str_ends_with($said, $short));
+                $row->leads -= (int)$row->repeats;
                 return;
             }
         }
+    }
+
+    /**
+     * The student's words have met a goal: who answers to the point has understood, and a line cut off does not come again. The
+     * last line of a goal still open does, for nothing else would lead there.
+     *
+     * @param \stdClass[] $rows Changed in place
+     * @return void
+     */
+    public static function answered(array $rows): void {
+        foreach ($rows as $row) {
+            if (!empty($row->repeats) && ($row->timeclaimed !== null || isset($row->lines[(int)$row->leads + 1]))) {
+                $row->repeats = false;
+                $row->leads++;
+            }
+        }
+    }
+
+    /**
+     * A line in short: its last sentence, the one that asks.
+     *
+     * @param string $line
+     * @return string
+     */
+    private static function short(string $line): string {
+        $sentences = spoken::sentences($line);
+        return (string)end($sentences);
     }
 
     /**

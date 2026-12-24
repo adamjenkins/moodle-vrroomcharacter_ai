@@ -128,7 +128,9 @@ The persona and the goal never reach the browser: the student would read the ans
 
 Write what the student does, one thing each ("Asks how much something costs"), up to eight, and tick *Optional* where a
 talk can do without it. For each goal you can write up to three **lead lines**: what the character says to bring the
-student to it, from gentle to plain. The character says them word for word, each once. After the last one it helps, and
+student to it, from gentle to plain. The character says them word for word, each once; when a
+student speaks before the voice has got to it, and says nothing that meets a goal, its last sentence comes once more. A
+student's question is answered first, in one short sentence. After the last line the character helps, and
 then goes on to the next goal, so that nobody is stuck. A goal passed over like this is not ticked, and the report and the
 transcript say *Went on without it*; the talk can still finish, which counts for objectives, grade and completion. When a
 student presses *Hint*, the character speaks: it brings up the next goal, with your next lead line if there is one left. A

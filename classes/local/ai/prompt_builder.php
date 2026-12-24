@@ -512,6 +512,7 @@ class prompt_builder {
             $plan ? goal_prompt::means_field($plan) : '',
             $plan ? goal_prompt::check_field($plan) : '',
             $plan ? goal_prompt::lost_field($plan) : '',
+            $plan ? goal_prompt::answer_field($plan) : '',
             $plan ? $mood : '',
             $points ? $judged[0] . "\n" . $judged[1] . ',' : '',
             $points
@@ -521,7 +522,8 @@ class prompt_builder {
             $points
                 ? "  \"reply\": \"<what $name says, first person, one to three sentences; when closing is not empty, a short answer"
                     . ' to the student and then the closing words>",'
-                : "  \"reply\": \"<what $name says, first person, one to three sentences"
+                : "  \"reply\": \"<what $name says, first person, "
+                    . ($plan ? goal_prompt::reply_size($plan) : 'one to three sentences')
                     . ($plan ? '; the first words show that mood' : '') . '>",',
             $hasplaces
                 ? '  "point": "<the code (p1, p2...) of the place in \'found\'; empty for role, unknown or not asked>",'

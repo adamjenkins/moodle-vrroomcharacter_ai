@@ -45,6 +45,9 @@ final class leading_talk_test extends \advanced_testcase {
     const SORRY = ['I keep hearing how I shouted at him.', 'I feel terrible. Do I look all right to you?'];
     /** And to his second. */
     const WRONG = ['I said one thing to Pythagoras, and he was gone. What did I do wrong?'];
+    /** Lead lines of more than one sentence. */
+    const TILE = ['This tile is a square. I made the sides twice as long. What am I doing wrong?',
+        'Two tiles are long and thin. What would you try?'];
     /** How he ends. */
     const CLOSING = 'Come on. We have work to do.';
 
@@ -317,6 +320,195 @@ final class leading_talk_test extends \advanced_testcase {
     }
 
     /**
+     * A talk with a person who has a price and a last line that names it.
+     *
+     * @param array $replies What the AI answers
+     * @return array open()
+     */
+    private function ama_talks(array $replies): array {
+        $person = self::kuba();
+        $person['ai']['holds'] = 'A new screen is one hundred and twenty pounds and takes one hour.';
+        $closing = 'Here is your ticket. New screen, one hundred and twenty pounds, ready in one hour.';
+        $person['ai']['closing'] = [['text' => $closing]];
+        $fx = $this->setup_room([$person]);
+        $this->fake_ai($replies);
+        $this->setUser($fx->student);
+        return $this->open($fx, (int)$this->attempt($fx)->id);
+    }
+
+    /**
+     * Bug (Ama at the phone shop, 2026-12-24): "How much is it?" met a goal, the AI said the price, and it was taken out because
+     * her last line names it too; the next lead line came at once. A question is answered first, and again when it is asked again.
+     *
+     * @return void
+     */
+    public function test_a_question_is_answered_before_the_next_line(): void {
+        $price = 'A new screen is one hundred and twenty pounds.';
+        $asked = fn(string $question, array $met) => ['asked' => $question, 'answer' => $price]
+            + self::answer($price, $met);
+        $talk = $this->ama_talks([
+            $asked('How much is it?', [1 => 'How much is it?']),
+            $asked('So how much is it now?', []),
+        ]);
+        $this->assertSame($price . ' ' . self::WRONG[0], $this->say($talk, 'How much is it?')['text']);
+        $this->assertStringStartsWith($price, $this->say($talk, 'So how much is it now?')['text']);
+    }
+
+    /**
+     * Bug (Hannah, "But is it expensive?", 2026-12-24): before the author's line the AI was only asked for a reaction that tells
+     * no fact. It is asked for an answer too, also with the last reply.
+     *
+     * @return void
+     */
+    public function test_the_ai_is_asked_to_answer(): void {
+        $talk = $this->kuba_talks([
+            ['asked' => 'Did it hurt?', 'answer' => 'Only my pride.'] + self::answer('Good to hear!', [1 => 'Are you OK?']),
+            ['asked' => 'is he far away?', 'answer' => 'He is up on the porch.'] + self::answer('Good!', [2 => 'what went wrong']),
+        ]);
+        $this->assertSame('Only my pride. ' . self::WRONG[0], $this->say($talk, 'Are you OK? Did it hurt?')['text']);
+        $turn = $this->say($talk, 'So what went wrong, and is he far away?');
+        $this->assertSame('He is up on the porch. ' . self::CLOSING, $turn['text']);
+        foreach ($this->prompts as $prompt) {
+            $this->assertStringContainsString('"answer": "<only when asked is not empty', $prompt);
+        }
+        $this->assertStringContainsString('What they ask you is answered in "answer"', $this->prompts[1]);
+    }
+
+    /**
+     * An answer is no yes to a wrong guess, has no number that nobody gave the person, and belongs to a question that was asked.
+     *
+     * @return void
+     */
+    public function test_an_answer_does_no_harm(): void {
+        $says = fn(string $asked, string $answer, array $met = []) => ['asked' => $asked, 'answer' => $answer]
+            + self::answer('Well.', $met);
+        $talk = $this->ama_talks([$says('After lunch?', 'Yes, after lunch.')]);
+        $this->assertSame(self::SORRY[0], $this->say($talk, 'After lunch?')['text'], 'a guess');
+        $talk = $this->ama_talks([$says('Is it eighty pounds then?', 'Yes, it is.')]);
+        $this->assertSame(self::SORRY[0], $this->say($talk, 'Is it eighty pounds then?')['text'], 'a number');
+        $talk = $this->ama_talks([['asked' => ''] + $says('', 'Yes, it is.', [1 => 'eighty pounds'])]);
+        $turn = $this->say($talk, 'So eighty pounds, right?');
+        $heard = get_string('answerheard', 'vrroomcharacter_ai');
+        $this->assertSame($heard . ' ' . self::WRONG[0], $turn['text'], 'a guess taken for a goal gets no yes either');
+        $talk = $this->ama_talks([$says('When do you close today?', 'We close at seven.')]);
+        $unknown = get_string('answerunknown', 'vrroomcharacter_ai');
+        $this->assertSame($unknown . ' ' . self::SORRY[0], $this->say($talk, 'When do you close today?')['text']);
+        $talk = $this->kuba_talks([$says('What did he say to you?', 'He said nothing.')]);
+        $this->assertSame('Well. ' . self::SORRY[0], $this->say($talk, 'It is late.')['text'], 'nobody asked');
+        $talk = $this->kuba_talks([$says('What should I say?', 'I do not know.') + ['stuck' => true]]);
+        $this->assertSame('Well. ' . self::SORRY[0], $this->say($talk, 'What should I say?')['text'], 'who is lost is helped');
+        $talk = $this->kuba_talks([$says('Is he on the slide?', self::SORRY[0], [1 => 'Are you OK?'])]);
+        $turn = $this->say($talk, 'Are you OK? Is he on the slide?');
+        $this->assertSame('Well. ' . self::WRONG[0], $turn['text'], 'the next line, copied, is no answer');
+    }
+
+    /**
+     * Bug (Lykon, 2026-12-24): the student answered before his voice had ended, and he said his whole long line again, four
+     * times in a row. It comes again once, in short, and the talk goes on.
+     *
+     * @return void
+     */
+    public function test_a_line_cut_off_comes_again_once_in_short(): void {
+        $talk = $this->tile_talks([self::answer('Hm.'), self::answer('Oh.'), self::answer('Ah.'), self::answer('Well.')]);
+        $this->assertSame('Hm. ' . self::TILE[0], $this->say($talk, 'Hello.')['text']);
+        $this->assertSame('Oh. What am I doing wrong?', $this->cuts_in($talk, 'It is hot.', 20));
+        $this->assertSame('Ah. ' . self::TILE[1], $this->cuts_in($talk, 'Nice tree.', 5));
+    }
+
+    /**
+     * Two goals whose lines end alike: the line that was cut off is the one said, not the other goal's.
+     *
+     * @return void
+     */
+    public function test_lines_that_end_alike_are_told_apart(): void {
+        $row = fn(string $line) => (object)['lines' => [$line, 'And now?'], 'leads' => 1, 'repeats' => false];
+        $rows = ['a' => $row('It is late. What do you think?'), 'b' => $row('It is cold here. What do you think?')];
+        goals::unsaid($rows, 'Hm. It is cold here. What do you think?', 6);
+        $this->assertSame([1, 0], [$rows['a']->leads, $rows['b']->leads]);
+        $this->assertSame(['And now?', 'What do you think?'], array_values(array_map(fn($one) => goals::lead($one), $rows)));
+    }
+
+    /**
+     * Who meets a goal before the voice has ended has understood: nothing comes again, also when it was another goal.
+     *
+     * @return void
+     */
+    public function test_a_line_cut_off_by_an_answer_does_not_come_again(): void {
+        $talk = $this->tile_talks([
+            self::answer('Hm.'),
+            self::answer('He is?', [3 => 'Pythagoras is back']),
+        ]);
+        $this->say($talk, 'Hello.');
+        $this->assertSame('He is? ' . self::TILE[1], $this->cuts_in($talk, 'Pythagoras is back on the slide.', 20));
+        $talk = $this->tile_talks([self::answer('Hm.'), self::answer('Thank you.', [1 => 'Are you OK?'])]);
+        $this->say($talk, 'Hello.');
+        $this->assertSame('Thank you. ' . self::WRONG[0], $this->cuts_in($talk, 'Are you OK?', 20));
+    }
+
+    /**
+     * A talk with a person whose lead lines are long.
+     *
+     * @param array $replies
+     * @return array open()
+     */
+    private function tile_talks(array $replies): array {
+        $person = self::kuba();
+        $person['ai']['goals'][0]['leads'] = self::TILE;
+        $fx = $this->setup_room([$person]);
+        $this->fake_ai($replies);
+        $this->setUser($fx->student);
+        return $this->open($fx, (int)$this->attempt($fx)->id);
+    }
+
+    /**
+     * Says a line before the person's voice has ended.
+     *
+     * @param array $talk
+     * @param string $text
+     * @param int $heard Characters heard
+     * @return string What the person says
+     */
+    private function cuts_in(array $talk, string $text, int $heard): string {
+        return \core_external\external_api::clean_returnvalue(
+            say::execute_returns(),
+            say::execute($talk['conversationid'], $text, $heard)
+        )['text'];
+    }
+
+    /**
+     * Bugs of the joining (2026-12-24): a sentence said before was taken out and the rest began with a small letter; the same word
+     * of address stood in the AI's sentence and in the author's line.
+     *
+     * @return void
+     */
+    public function test_the_two_parts_fit_together(): void {
+        $talk = $this->kuba_talks([self::answer('Hm hm… very good to hear.'), self::answer('Hm hm… very kind of you.')], false);
+        $this->say($talk, 'Hello.');
+        $this->assertSame('Very kind of you.', $this->say($talk, 'It is late.')['text']);
+        $person = self::kuba();
+        $person['ai']['goals'][0]['leads'] = ['When do you need it, love?'];
+        $fx = $this->setup_room([$person]);
+        $this->fake_ai([self::answer('Oh dear, love.')]);
+        $this->setUser($fx->student);
+        $talk = $this->open($fx, (int)$this->attempt($fx)->id);
+        $this->assertSame('Oh dear. When do you need it, love?', $this->say($talk, 'It is broken.')['text']);
+    }
+
+    /**
+     * Fillers that fit anything ("That's good" after a name or a problem, 2026-12-24): the reaction is about what was said.
+     *
+     * @return void
+     */
+    public function test_the_reaction_is_about_what_was_said(): void {
+        $talk = $this->kuba_talks([self::answer('Hm.')]);
+        $this->say($talk, 'I am Yuki.');
+        $this->assertStringContainsString('about the very thing they said', $this->prompts[0]);
+        $this->assertStringContainsString('is said back, not praised and not called right.', $this->prompts[0]);
+        // And short: asked for up to three sentences, the AI wrote the author's line instead.
+        $this->assertStringContainsString('says, first person, only the one short sentence', $this->prompts[0]);
+    }
+
+    /**
      * Bug (2026-12-24): an old "Yes" ticked a goal of now. A few old words prove nothing without the line they
      * answered; a question proves itself.
      *
@@ -355,7 +547,7 @@ final class leading_talk_test extends \advanced_testcase {
         $fx = $this->setup_room([$person]);
         $this->fake_ai([
             self::answer('Lunchtime is good.'),
-            self::answer('Yes, that is right.', [1 => 'Are you OK?']),
+            ['asked' => 'Are you OK?', 'answer' => 'Yes, that is right.'] + self::answer('Good.', [1 => 'Are you OK?']),
         ]);
         $this->setUser($fx->student);
         $talk = $this->open($fx, (int)$this->attempt($fx)->id);

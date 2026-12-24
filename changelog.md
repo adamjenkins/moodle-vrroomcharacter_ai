@@ -32,6 +32,11 @@ Requires Moodle 5.3 and `mod_vrroom` 0.2.9 (2026122402) or later (the `vrroomcha
 - Lead lines `ai.goals[].leads`, `ai.holds`, and `ai.wants` [{text, opening}], in the editor
   where mod_vrroom has the field; columns `tries`,
   `leads`, `asked`, `timepassed` of `vrroomcharacter_ai_goal`; `local\spoken` puts the author's line behind the AI's sentence.
+  The AI reports a question of the student's and its answer (`asked`, `answer`); the answer stands in front of the author's
+  line, also when that line names the same price. A short question or one with a number, to a character whose *Holds to*
+  names an amount, may be a wrong guess and gets no yes (`spoken::is_open()`); one taken for a goal gets `answerheard`. An answer with a number nobody gave the
+  character becomes the string `answerunknown`. A lead line cut off comes again as its last sentence, once
+  (`goals::unsaid()`), and not after words that meet a goal (`goals::answered()`).
 - `goals::complete()`: a required goal is ticked, or passed over (`timepassed`) after the character helped; the ending is `goal`
   either way. The report (`passed`) and the transcript tell a passed-over goal apart.
 - `local\speech\recording` counts a recording's length in its frames (WebM, Ogg, MP4, WAV): at most 20 seconds.

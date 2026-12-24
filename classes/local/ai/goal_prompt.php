@@ -94,7 +94,8 @@ class goal_prompt {
         $end = $plan['closing'] === ''
             ? 'answer the student in one short sentence, then say goodbye in your role. Ask nothing: they cannot answer any more.'
             : '"reply" is ONE short sentence that takes up what the student has just said. No question, no thanks, no goodbye.'
-                . ' Right after it you say your last words, and they are added for you, so do not write them: "'
+                . ' What they ask you is answered in "answer". Right after it you say your last words, and they are added for you,'
+                . ' so do not write them: "'
                 . self::line($plan['closing']) . '"';
         return $plan['ends'] === 'now'
             ? 'THE LAST REPLY: the student has done all they came for, and the talk ends now: ' . $end
@@ -128,11 +129,13 @@ class goal_prompt {
         if ($plan['lead'] !== '') {
             // Longer, it was where nearly every mistake stood: wrong facts, a yes to a wrong guess (32 talks, 2026-12-24).
             $lines[] = 'THIS TURN: "reply" is ONE very short reaction to the student\'s latest turn, eight words at most, in your'
-                . ' role: sorry at something bad (also when they only say yes to it), glad only at something good, amused at a'
-                . ' joke. It asks nothing, wants nothing from them and tells no fact: no number, time, place or name they have'
-                . ' not just said. When "check" shows that they have done a goal, they have answered, however unsure they'
-                . ' sound: let them hear that you heard it; never "Oh dear" then.'
-                . ' Right after it you say this, and it is added for you, so do not write it: "'
+                . ' role, about the very thing they said: sorry at something bad (also when they only say yes to it), amused at a'
+                . ' joke, glad only at something good. A name, a number or a choice is said back, not praised and not called right.'
+                . ' It asks nothing, wants nothing from them and tells no fact: no number, time, place or name they have'
+                . ' not just said. Those belong in "answer", when the student asks you something. When "check" shows that they have'
+                . ' done a goal, they have answered, however unsure they sound: let them hear that you heard it;'
+                . ' never "Oh dear" then.'
+                . ' Right after it you say this, and it is added for you, so write it neither in "reply" nor in "answer": "'
                 . self::line($plan['lead']) . '"';
             if (!empty($plan['pressed'])) {
                 $lines[] = '- The student waits for you to go on. That one sentence leads over to what you say next.';
@@ -203,6 +206,34 @@ class goal_prompt {
         return !empty($plan['pressed']) || ($plan['before'] ?? '') === '' ? ''
             : '  "means": "<what the student tells you with that, in one short full sentence, together with your line it answers:'
                 . ' \'Yes\' after \'Is it cold in here?\' means \'It is cold in here.\'>",';
+    }
+
+    /**
+     * The fields for a question of the student's and its answer, which stands before the author's line. Told in one field to
+     * react and to tell no fact, gemma3:12b left the question open or put it off (2026-12-24).
+     *
+     * @param array $plan As instructions()
+     * @return string '' when the student has said nothing, or something else comes first
+     */
+    public static function answer_field(array $plan): string {
+        return self::stuck_field($plan) === '' && ($plan['ends'] === '' || !empty($plan['pressed'])) ? ''
+            : '  "asked": "<the question in the latest turn that waits for an answer from you, copied; empty when they ask you'
+                . ' nothing, or only answer or guess with a question mark>",' . "\n"
+                . '  "answer": "<only when asked is not empty: your true answer to it in one short sentence, from your role and'
+                . ' what you are sure of. When these do not tell you, say in your own way that you do not know.'
+                . ' Never put it off, never ask back>",';
+    }
+
+    /**
+     * How long the reply is. "One to three sentences" beside the order to react shortly had gemma3:12b write the author's line
+     * there and no reaction (a name, 3 times of 3, 2026-12-24).
+     *
+     * @param array $plan As instructions()
+     * @return string
+     */
+    public static function reply_size(array $plan): string {
+        return !empty($plan['leads']) && $plan['lead'] !== ''
+            ? 'only the one short sentence of THIS TURN and nothing of the line that is added behind it' : 'one to three sentences';
     }
 
     /**

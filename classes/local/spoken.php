@@ -84,6 +84,54 @@ class spoken {
     }
 
     /**
+     * An answer to the student's question and the rest of the reply, without what says the same.
+     *
+     * @param string $answer
+     * @param string $reply
+     * @return string
+     */
+    public static function answered(string $answer, string $reply): string {
+        return trim($answer . ' ' . self::without($reply, $answer));
+    }
+
+    /**
+     * An answer without what answers nothing: the sentences copied from the author's next line, and questions.
+     *
+     * @param string $answer
+     * @param string $line '' for none
+     * @return string
+     */
+    public static function uncopied(string $answer, string $line): string {
+        $lines = self::sentences($line);
+        return implode(' ', array_filter(self::sentences($answer), fn($sentence) => !array_filter($lines, fn($other) =>
+            self::same($sentence, $other)) && (!self::asks($sentence) || count(self::words($sentence)) <= self::ECHO)));
+    }
+
+    /**
+     * A text that begins with a capital letter, where the writing has them: what stood before it may have been taken out. A word
+     * with a capital inside ("iPhone") stays.
+     *
+     * @param string $text
+     * @return string
+     */
+    public static function capital(string $text): string {
+        return preg_replace_callback('/^\p{Ll}(?!\p{Lu})/u', fn($first) => mb_strtoupper($first[0], 'UTF-8'), $text) ?? $text;
+    }
+
+    /**
+     * A sentence without the word of address at its end when the author's line has the same: "Oh dear, love." before "What do you
+     * need, love?" says it twice.
+     *
+     * @param string $sentence
+     * @param string $line
+     * @return string
+     */
+    private static function unaddressed(string $sentence, string $line): string {
+        return preg_match('/^(.+), (\p{L}+)([.!?…]+)$/u', $sentence, $parts)
+            && preg_match('/, ' . $parts[2] . '[,.:;!?…]/ui', $line) ? $parts[1] . $parts[3] : $sentence;
+    }
+
+    /**
      * A reply without the sentences that say what a line says.
      *
      * @param string $reply
@@ -119,16 +167,17 @@ class spoken {
      * @param string $reply
      * @param string $line
      * @param string[] $said What was said before
+     * @param bool $answers Whether the reply answers a question: that may be said again, and is not cut to its first sentence
      * @return string
      */
-    public static function leading(string $reply, string $line, array $said): string {
-        $own = array_filter(self::anew($reply, $said), fn($sentence) => !self::part_of($sentence, $line)
+    public static function leading(string $reply, string $line, array $said, bool $answers = false): string {
+        $own = array_filter(self::anew($reply, $answers ? [] : $said), fn($sentence) => !self::part_of($sentence, $line)
             && (!self::asks($sentence) || count(self::words($sentence)) <= self::ECHO));
         $before = [];
         foreach ($own as $sentence) {
-            $before[] = $sentence;
+            $before[] = self::unaddressed($sentence, $line);
             // An "Oh dear." may stand before the one sentence.
-            if (count($before) === self::MOST_BEFORE || count(self::words($sentence)) > self::ECHO) {
+            if (count($before) === self::MOST_BEFORE || (!$answers && count(self::words($sentence)) > self::ECHO)) {
                 break;
             }
         }
@@ -141,14 +190,16 @@ class spoken {
      * @param string $reply The AI's reply
      * @param string $closing The last line, '' for none
      * @param string[] $said What was said before; without the line before this one when the student asked to hear that again
+     * @param bool $answers As leading()
      * @return string
      */
-    public static function closing(string $reply, string $closing, array $said): string {
-        $own = array_values(array_filter(self::anew($reply, $said), fn($sentence) => !self::asks($sentence)));
+    public static function closing(string $reply, string $closing, array $said, bool $answers = false): string {
+        $own = array_values(array_filter(self::anew($reply, $answers ? [] : $said), fn($sentence) => !self::asks($sentence)));
         if ($closing === '') {
             return implode(' ', $own) ?: $reply;
         }
         $rest = array_values(array_filter($own, fn($sentence) => !self::part_of($sentence, $closing)));
+        $rest = array_map(fn($sentence) => self::unaddressed($sentence, $closing), $rest);
         // The author's last line is whole or not there at all; the talk never ends on nothing.
         $before = $said && goals::says((string)end($said), $closing);
         return implode(' ', $rest && $before ? $rest : [...$rest, $closing]);
@@ -163,9 +214,10 @@ class spoken {
      * @param string $facts What the person knows: their card, and what they said themselves
      * @param string $told The student's words, for names
      * @param string $language The language they speak, as in "en" or "en-US"
+     * @param bool $answers Whether the reply answers a question, which may take more words
      * @return string
      */
-    public static function small(string $reply, string $facts, string $told, string $language): string {
+    public static function small(string $reply, string $facts, string $told, string $language, bool $answers = false): string {
         $kept = [];
         $known = self::amounts($facts, $language);
         foreach (self::sentences($reply) as $sentence) {
@@ -174,7 +226,7 @@ class spoken {
             preg_match_all('/(?<=[\p{Ll},;] )\p{Lu}\p{Ll}{2,}/u', $sentence, $names);
             $new = array_diff(self::amounts($sentence, $language), $known)
                 || array_filter($names[0], fn($word) => !self::has($facts . ' ' . $told, $word));
-            if (!$long && !$new) {
+            if (($answers || !$long) && !$new) {
                 $kept[] = $sentence;
             }
         }
@@ -205,6 +257,20 @@ class spoken {
         preg_match_all('/(?<![\p{L}\p{N}])(?:' . $number . ')(?![\p{L}\p{N}])/u', goals::normalise($text), $found);
         $numbers = array_map(fn($word) => $known[$language][$word] ?? (int)$word, $found[0]);
         return array_values(array_filter($numbers, fn($number) => $number > 1));
+    }
+
+    /**
+     * Whether a question can be answered whatever stands before it. A short one, or one with a number, may be a guess at what the
+     * person asked ("After lunch?", "Two at once, right?"), and a yes to a wrong guess teaches it.
+     *
+     * @param string $asked
+     * @param string $language As in "en" or "en-US"
+     * @return bool
+     */
+    public static function is_open(string $asked, string $language): bool {
+        $words = self::words($asked);
+        $spaceless = (bool)preg_match('/[' . goals::SPACELESS . ']/u', $asked);
+        return count($words) > ($spaceless ? 2 : 1) * goals::BARE && !self::amounts($asked, $language);
     }
 
     /**
