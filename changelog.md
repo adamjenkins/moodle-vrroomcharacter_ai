@@ -5,6 +5,10 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-25
+
+Requires Moodle 5.3 and `mod_vrroom` 0.2.9 (2026122402) or later, as before.
+
 ### Fixed
 
 - Speech recognition with Ollama: it refused the browsers' WebM (HTTP 400, "Failed to load image or audio file") and reads WAV.
