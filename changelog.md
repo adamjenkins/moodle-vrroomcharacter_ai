@@ -29,7 +29,8 @@ Requires Moodle 5.3 and `mod_vrroom` 0.2.9 (2026122402) or later (the `vrroomcha
   `vrroomcharacter_ai_conv.idle`; `local\goals` (claims, evidence, ticks), `local\ai\goal_prompt`, `local\goal_report`,
   `goalreport.php`, `brain::activity_notice()`, cache `goalproblems`, settings `ticksperturn`, `goalturns`, `hintafter`. The
   `start` and `say` turns may have `goals` {met, total}, `hint` and `over`.
-- Lead lines `ai.goals[].leads`, `ai.holds`, and `ai.wants` [{text, opening}] (no field in the editor yet); columns `tries`,
+- Lead lines `ai.goals[].leads`, `ai.holds`, `ai.goals[].right` (the author's right answer; the AI compares only
+  where there is one) and `ai.wants` [{text, opening}], both in the editor where mod_vrroom has their fields; columns `tries`,
   `leads`, `asked`, `timepassed` of `vrroomcharacter_ai_goal`; `local\spoken` puts the author's line behind the AI's sentence.
 - `goals::complete()`: a required goal is ticked, or passed over (`timepassed`) after the character helped; the ending is `goal`
   either way. The report (`passed`) and the transcript tell a passed-over goal apart.

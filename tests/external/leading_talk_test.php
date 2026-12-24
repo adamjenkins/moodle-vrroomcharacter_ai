@@ -16,6 +16,7 @@
 
 namespace vrroomcharacter_ai\external;
 
+use mod_vrroom\local\character\host;
 use vrroomcharacter_ai\fixtures_trait;
 use vrroomcharacter_ai\local\conversation_manager;
 use vrroomcharacter_ai\local\goals;
@@ -125,6 +126,79 @@ final class leading_talk_test extends \advanced_testcase {
         $this->setUser($fx->student);
         $attempt = (int)$this->attempt($fx)->id;
         return $this->open($fx, $attempt) + ['attempt' => $attempt, 'fx' => $fx];
+    }
+
+    /**
+     * A talk the character had to help along ends as any other and counts in full, though a goal was never said.
+     *
+     * @return void
+     */
+    public function test_a_talk_with_a_goal_left_out_counts(): void {
+        $fx = $this->setup_room([self::kuba()]);
+        $this->fake_ai([
+            self::answer('Thank you.', [1 => 'Are you OK?']),
+            self::answer('Oh.') + ['help' => 'I shouted at Pythagoras.'],
+            self::answer('Well.') + ['help' => 'I shouted at Pythagoras.'],
+            self::answer('Hm.') + ['help' => 'I shouted at Pythagoras.'],
+        ]);
+        $this->setUser($fx->student);
+        $attempt = (int)$this->attempt($fx)->id;
+        $talk = $this->open($fx, $attempt) + ['attempt' => $attempt];
+        $turn = $this->say($talk, 'Are you OK?');
+        foreach (['Nice slide.', 'It is cold.', 'I like tea.'] as $line) {
+            if ($turn['listen']) {
+                $turn = $this->say($talk, $line);
+            }
+        }
+        $this->assertFalse($turn['listen'], 'the talk is over: nobody is stuck');
+        $this->assertStringContainsString('I shouted at Pythagoras.', $turn['text'], 'the character helped');
+        $this->assertSame(['goal', 1], [$turn['done'], $turn['goals']['met']]);
+        $this->assertStringEndsWith(self::CLOSING, $turn['text']);
+        $this->assertSame(1, $this->goal_endings($talk));
+    }
+
+    /**
+     * How often the goal ending is recorded in the attempt.
+     *
+     * @param array $talk
+     * @return int
+     */
+    private function goal_endings(array $talk): int {
+        global $DB;
+        return $DB->count_records('vrroom_events', ['attemptid' => $talk['attempt'], 'objectid' => 'c-officer-goal']);
+    }
+
+    /**
+     * A goal met after a hint on the screen, after a lead line or after the Hint button is met in full, also in the very words
+     * of the hint.
+     *
+     * @return void
+     */
+    public function test_a_goal_met_after_a_hint_is_met(): void {
+        $words = 'What went wrong with Pythagoras?';
+        foreach (['screen', 'line', 'button'] as $way) {
+            $person = self::kuba($way === 'line');
+            $person['ai']['goals'] = [($way === 'line' ? ['leads' => ['Ask me: ' . $words]] : []) + $person['ai']['goals'][1]];
+            $fx = $this->setup_room([$person]);
+            set_config('hintafter', 1, 'vrroomcharacter_ai');
+            $this->fake_ai([
+                self::answer('It is late.', [], 'Ask me: ' . $words) + ['help' => ''],
+                self::answer('I shouted at him.', [1 => $words]),
+            ]);
+            $this->setUser($fx->student);
+            $talk = ['attempt' => (int)$this->attempt($fx)->id];
+            $talk += $this->open($fx, $talk['attempt']);
+            $turn = $way === 'button' ? \core_external\external_api::clean_returnvalue(
+                bring::execute_returns(),
+                bring::execute($talk['conversationid'], true)
+            ) : $this->say($talk, 'Nice slide.');
+            $this->assertSame($way === 'screen', isset($turn['hint']), $way);
+            $this->assertSame($way === 'line', str_contains($turn['text'], $words), $way);
+            $turn = $this->say($talk, $words);
+            $this->assertSame(['goal', 1, 1], [$turn['done'], $turn['goals']['met'], $turn['goals']['total']], $way);
+            $this->assertEqualsWithDelta(1, $turn['progress'], 0.001, $way);
+            $this->assertSame(1, $this->goal_endings($talk), $way);
+        }
     }
 
     /**
@@ -278,17 +352,18 @@ final class leading_talk_test extends \advanced_testcase {
     public function test_the_ais_own_sentence_does_no_harm(): void {
         $person = self::kuba();
         $person['ai']['holds'] = 'One in the morning and one in the evening, so two tablets a day.';
+        $person['ai']['goals'][0]['right'] = 'twice a day, so two tablets';
         $fx = $this->setup_room([$person]);
         $this->fake_ai([
             self::answer('Lunchtime is good.'),
             self::answer('Yes, after each meal.', [1 => 'one after each meal'])
-                + ['against' => true, 'right' => 'No, only twice a day, morning and evening.'],
-            self::answer('Yes, that is right.', [1 => 'Are you OK?']) + ['against' => false, 'right' => 'No, twice.'],
+                + ['match' => 'no', 'right' => 'No, only twice a day, morning and evening.'],
+            self::answer('Yes, that is right.', [1 => 'Are you OK?']) + ['match' => 'yes', 'right' => 'No, twice.'],
         ]);
         $this->setUser($fx->student);
         $talk = $this->open($fx, (int)$this->attempt($fx)->id);
         $this->assertSame(self::SORRY[0], $this->say($talk, 'Lunchtime, I guess?')['text']);
-        $this->assertStringContainsString('"against": <true when', $this->prompts[0]);
+        $this->assertStringContainsString('which is: twice a day, so two tablets.', $this->prompts[0]);
         $turn = $this->say($talk, 'So one after each meal, right?');
         $this->assertSame('No, only twice a day, morning and evening. ' . self::SORRY[1], $turn['text']);
         $this->assertSame(0, $turn['goals']['met'], 'a wrong amount meets no goal');
@@ -304,12 +379,13 @@ final class leading_talk_test extends \advanced_testcase {
     public function test_a_wrong_number_and_not_knowing_meet_nothing(): void {
         $person = self::kuba();
         $person['ai']['holds'] = 'One in the morning and one in the evening, so two tablets a day.';
+        $person['ai']['goals'][0]['right'] = 'twice a day, so two tablets';
         $fx = $this->setup_room([$person]);
         $no = 'No, one in the morning. ' . self::SORRY[1];
         $this->fake_ai([
-            self::answer('Four is right.', [1 => 'Four is correct?']) + ['sure' => 'two tablets a day', 'against' => true],
-            self::answer('Hm.') + ['sure' => 'two tablets a day', 'against' => true, 'right' => $no],
-            self::answer('Oh dear.', [1 => 'Are you OK?']) + ['against' => true, 'stuck' => true, 'lost' => "I don't know."],
+            self::answer('Four is right.', [1 => 'Four is correct?']) + ['given' => 'four', 'match' => 'no'],
+            self::answer('Hm.') + ['given' => 'two in the evening', 'match' => 'no', 'right' => $no],
+            self::answer('Oh dear.', [1 => 'Are you OK?']) + ['match' => 'no', 'stuck' => true, 'lost' => "I don't know."],
         ]);
         $this->setUser($fx->student);
         $talk = $this->open($fx, (int)$this->attempt($fx)->id);
@@ -334,6 +410,56 @@ final class leading_talk_test extends \advanced_testcase {
         $left = fn(string $text) => \vrroomcharacter_ai\local\goals::without_lost($claims, $text, "I... I don't know.");
         $this->assertSame('water', $left("Water? I... I don't know.")[0]['quote']);
         $this->assertSame([], $left("Tile? I... I don't know."));
+    }
+
+    /**
+     * Bug (2026-12-24): what the student read off the card on the door met nothing, because the person is sure of something else.
+     * The answers are gemma3:12b's.
+     *
+     * @return void
+     */
+    public function test_a_goal_is_met_also_when_the_person_disagrees(): void {
+        $person = self::kuba();
+        $person['ai']['holds'] = 'The rent is £700 a month, not more and not less: the £800 on the card is wrong.';
+        $person['ai']['goals'][0]['text'] = 'Says that Flat C costs £800, or that it is too expensive';
+        $fx = $this->setup_room([$person]);
+        $this->fake_ai([self::answer('No, love!', [1 => "It's £800."])
+            + ['sure' => 'the rent is £700 a month', 'against' => true, 'right' => 'No, love, £700 a month.']]);
+        $this->setUser($fx->student);
+        $turn = $this->say($this->open($fx, (int)$this->attempt($fx)->id), "It's £800.");
+        $this->assertSame(1, $turn['goals']['met']);
+        $this->assertStringNotContainsString('£700 a month.', $turn['text']);
+        $this->assertStringNotContainsString('"match"', $this->prompts[0], 'no right answer, nothing to compare');
+        $this->assertStringContainsString('also when you disagree', $this->prompts[0]);
+    }
+
+    /**
+     * Bug (2026-12-24): a wrong number met a goal, because the person believes it too. With the right answer in the goal it does
+     * not; what the same words do for another goal still counts.
+     *
+     * @return void
+     */
+    public function test_a_wrong_answer_meets_nothing_also_when_the_person_agrees(): void {
+        $person = self::kuba();
+        $person['ai']['holds'] = 'Your ticket is number forty-eight. You believe that this red bike is yours.';
+        $goal = ['text' => 'Says what is on their ticket', 'right' => 'forty-seven'];
+        $person['ai']['goals'][0] = $goal + $person['ai']['goals'][0];
+        $fx = $this->setup_room([$person]);
+        $wrong = ['given' => 'forty-eight', 'match' => 'no', 'right' => 'No, look at your ticket again.'];
+        $this->fake_ai([
+            self::answer('Yes!', [1 => 'Forty-eight.']) + $wrong,
+            self::answer('Hm.', [1 => 'Forty-eight.', 2 => 'What went wrong with him?']) + $wrong,
+            self::answer('Oh!', [1 => 'Forty-seven.']) + ['given' => 'forty-seven', 'match' => 'yes', 'right' => ''],
+        ]);
+        $this->setUser($fx->student);
+        $talk = $this->open($fx, (int)$this->attempt($fx)->id);
+        $turn = $this->say($talk, 'Forty-eight.');
+        $this->assertSame(0, $turn['goals']['met']);
+        $this->assertStringStartsWith('No, look at your ticket again.', $turn['text']);
+        $turn = $this->say($talk, 'Forty-eight. What went wrong with him?');
+        $this->assertSame(1, $turn['goals']['met'], 'the other goal');
+        $this->assertStringNotContainsString('No, look', $turn['text']);
+        $this->assertSame(2, $this->say($talk, 'Forty-seven.')['goals']['met']);
     }
 
     /**
@@ -765,6 +891,30 @@ final class leading_talk_test extends \advanced_testcase {
         $DB->set_field('vrroom', 'characterhint', 0, ['id' => $talk['fx']->vrroom->id]);
         $this->expectExceptionMessage(get_string('error:nohint', 'vrroomcharacter_ai'));
         $this->bring($talk, true);
+    }
+
+    /**
+     * The activity's setting "Hint button": with No the room gets no button; the character still helps who gets no further.
+     *
+     * @return void
+     */
+    public function test_without_the_hint_button_the_character_still_helps(): void {
+        global $DB;
+        $person = self::kuba();
+        $fx = $this->setup_room([$person]);
+        $this->fake_ai(array_fill(0, 4, self::answer('Oh.') + ['help' => 'My hands are shaking.']));
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $button = fn() => host::prepare_characters([$person], $fx->cm, $attempt)[0][host::LAUNCH_KEY]['config']['hint'];
+        $this->assertTrue($button());
+        $DB->set_field('vrroom', 'characterhint', 0, ['id' => $fx->vrroom->id]);
+        $this->assertFalse($button());
+        $talk = $this->open($fx, (int)$attempt->id);
+        $texts = array_column(array_map(fn($line) => $this->say($talk, $line), ['Nice slide.', 'It is cold.', 'Tea?']), 'text');
+        $this->assertStringContainsString(self::SORRY[0], $texts[0]);
+        $this->assertStringContainsString(self::SORRY[1], $texts[1]);
+        $this->assertStringContainsString('My hands are shaking.', $texts[2]);
+        $this->assertStringContainsString(self::WRONG[0], $texts[2], 'and goes on');
     }
 
     /**

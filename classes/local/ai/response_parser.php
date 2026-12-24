@@ -86,8 +86,7 @@ class response_parser {
             'met' => $this->claims($data['check'] ?? null),
             'hint' => $this->hint($data['hint'] ?? null),
             'help' => is_string($data['help'] ?? null) && trim($data['help']) !== '' ? $this->clean_for_speech($data['help']) : '',
-            'sure' => is_string($data['sure'] ?? null) ? trim($data['sure']) : '',
-            'against' => in_array($data['against'] ?? false, [true, 1, 'true'], true),
+            'against' => is_string($data['match'] ?? null) && preg_match('/^\W*no\b/i', $data['match']) === 1,
             'right' => $this->right($data['right'] ?? null),
             'lost' => is_string($data['lost'] ?? null) ? trim($data['lost']) : '',
             'stuck' => in_array($data['stuck'] ?? false, [true, 1, 'true'], true),
@@ -181,7 +180,7 @@ class response_parser {
         return ['reply' => $this->clean_for_speech($text), 'mood' => 'neutral', 'gesture' => '', 'point' => '',
             'wayto' => '',
             'askedway' => false, 'roleway' => false, 'progress' => 0, 'attempt' => false, 'met' => [], 'hint' => '',
-            'help' => '', 'sure' => '', 'against' => false, 'right' => '',
+            'help' => '', 'against' => false, 'right' => '',
             'lost' => '', 'stuck' => false];
     }
 }

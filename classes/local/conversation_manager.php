@@ -633,9 +633,12 @@ class conversation_manager {
             ksort($said);
             $said = array_diff_key($said, [0 => 1]) + [0 => $text];
             $wrong = self::is_wrong($plan, $result);
-            $claims = $wrong ? [] : goals::without_lost(goal_prompt::claims($plan, $result['met']), $text, $result['lost']);
+            $claims = goals::without_lost(goal_prompt::claims($plan, $result['met']), $text, $result['lost']);
+            // Wrong for the goal in hand; it may still be what another one wants.
+            $claims = $wrong ? array_filter($claims, fn($claim) => $claim['goal'] !== $inhand->goaltext) : $claims;
             goals::claim($rows, $claims, $said, goals::setting('ticksperturn'));
             $ticked = $waits ? 0 : goals::tick($rows, goals::setting('ticksperturn'), self::lines_said($conv, $turns) + 1);
+            $wrong = $wrong && !$ticked;
             $result = ['progress' => min(1, $ticked), 'attempt' => true] + $result;
             $conv->idle = $ticked ? 0 : (int)$conv->idle + ($waits ? 0 : 1);
             // Asking the way comes first too, unless the person was only taken to be asked for it.
@@ -673,12 +676,12 @@ class conversation_manager {
         }
         if ($list) {
             // Right, but unsure: gemma3:12b said "Oh dear" to nearly every "Water? I don't know" (2026-12-24).
-            $unsure = $plan['amounts'] && $ticked && $result['stuck'];
+            $unsure = $plan['right'] !== '' && $ticked && $result['stuck'];
             if ($ending !== '' ? $plan['closing'] !== '' : $leads && goals::lead(goals::in_hand($rows)) !== '') {
                 // The author's line follows: before it the AI only takes up what was said; who is sure of an amount and got no
                 // right answer says nothing of the AI's, which may be a yes to a wrong one.
                 $result['reply'] = $unsure ? self::own_words('thatisright', $card) : $result['reply'];
-                $result['reply'] = $wrong || ($plan['amounts'] && !$ticked) ? '' : spoken::small(
+                $result['reply'] = $wrong || ($plan['right'] !== '' && !$ticked) ? '' : spoken::small(
                     $result['reply'],
                     implode(' ', [$card['persona'], $card['holds'] ?? '', $plan['wants'], $plan['closing'], ...$before,
                         ...array_merge([], ...array_map(fn($row) => $row->lines, array_values($rows)))]),
@@ -827,14 +830,14 @@ class conversation_manager {
     }
 
     /**
-     * Whether the AI itself found that the student has an amount wrong. "Water? I don't know" is no mistake.
+     * Whether the AI itself found that it is not the goal's right answer. "Water? I don't know" is no mistake.
      *
      * @param array|null $plan
      * @param array $result ask()
      * @return bool
      */
     private static function is_wrong(?array $plan, array $result): bool {
-        return !empty($plan['amounts']) && $result['against'] && !$result['stuck'];
+        return ($plan['right'] ?? '') !== '' && $result['against'] && !$result['stuck'];
     }
 
     /**
@@ -1391,7 +1394,8 @@ class conversation_manager {
         $sentences = array_merge([], ...array_map(fn($line) => spoken::sentences($line), $lines));
         return [
             'wants' => goals::wants($card, $conv->opening ?? null),
-            'amounts' => (bool)spoken::amounts((string)($card['holds'] ?? ''), self::language($card)[0]),
+            'holds' => trim((string)($card['holds'] ?? '')) !== '',
+            'right' => trim((string)($inhand->right ?? '')),
             'before' => $turns ? self::heard(end($turns)) : '',
             'leads' => $inhand !== null,
             'now' => $inhand ? $order[$inhand->goalid] + 1 : 0,

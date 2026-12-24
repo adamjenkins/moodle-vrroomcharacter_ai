@@ -68,9 +68,8 @@ class goal_prompt {
         if (($plan['before'] ?? '') !== '') {
             $lines[] = '  Their latest turn answers this line of yours: "' . self::line($plan['before']) . '"';
         }
-        if (!empty($plan['amounts'])) {
-            $lines[] = '- What goes against WHAT YOU ARE SURE OF is a wrong answer. It does not meet a goal that wants'
-                . ' the right one.';
+        if (!empty($plan['holds'])) {
+            $lines[] = '- A goal is met by what the student said, also when you disagree, know better or do not like it.';
         }
         $lines[] = '- When the student says they have said or done it already, look for it in their earlier turns too.';
         // The words "Boy... silent... good?" had met the goal of letting him ask (2026-12-24).
@@ -207,22 +206,25 @@ class goal_prompt {
     }
 
     /**
-     * The fields that compare the student's words with what the person is sure of, for a person sure of an amount. Asked only
-     * not to agree, or for a correction when one is due, gemma3:12b said yes to wrong times for the tablets; made to copy the
-     * facts first, it saw nearly all of 42 wrong guesses. Of others it asks nothing: there it found fault where none was
+     * The fields that compare the student's words with the right answer, when the goal in hand has one.
+     *
+     * The answer is the author's. Left to take it from what the person is sure of, or from the goal's words, gemma3:12b judged
+     * whether the person agrees: "It's £800", read off the card on the door, was wrong for a landlady who wants £700
      * (2026-12-24).
      *
      * @param array $plan As instructions()
-     * @return string '' when the card holds to no amount
+     * @return string '' when nothing is compared
      */
     public static function right_field(array $plan): string {
-        return empty($plan['amounts']) || !empty($plan['pressed']) ? ''
-            : '  "sure": "<the words of WHAT YOU ARE SURE OF that the latest turn is about, copied; empty when it is about none of'
-                . ' them>",' . "\n"
-                . '  "against": <true when the student has it wrong there, also in a guess or a question: another number, time or'
-                . ' thing than those words say; false when it fits them, when they do not know, or when "sure" is empty>,' . "\n"
-                . '  "right": "<only when against is true: what you say to put it right, one short sentence that begins with a no'
-                . ' and gives the right number, time or thing; else empty>",';
+        return ($plan['right'] ?? '') === '' || !empty($plan['pressed']) ? ''
+            : '  "given": "<the student\'s answer, in a few words with every number, time or thing in it, also a guess or a'
+                . ' question; empty when they gave none>",' . "\n"
+                . '  "match": "<given beside the right answer to your question, which is: ' . self::line($plan['right']) . '. yes:'
+                . ' it is that, also when it is shorter, in other words or only a guess; no: a number, time or thing in given is'
+                . ' another one; none: given is empty>",' . "\n"
+                . '  "right": "<only when match is no: what you say to put it right, one short sentence that begins with a no; it'
+                . ' gives the right number, time or thing only when you are sure of it, else it asks them to look again; else'
+                . ' empty>",';
     }
 
     /**

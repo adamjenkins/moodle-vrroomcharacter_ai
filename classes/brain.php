@@ -136,7 +136,7 @@ class brain extends \mod_vrroom\local\character\brain {
         $aim = in_array('goals', \mod_vrroom\local\character\host::FIELD_TYPES, true) ? [
             ['name' => 'goals', 'type' => 'goals', 'label' => $str('field_goals'), 'help' => $str('field_goals_help'),
                 'max' => goals::MOST, 'maxlength' => goals::MAX_TEXT, 'leads' => goals::MOST_LEADS,
-                'leadlength' => goals::MAX_LEAD],
+                'leadlength' => goals::MAX_LEAD, 'right' => goals::MAX_RIGHT],
         ] : [
             ['name' => 'steps', 'type' => 'number', 'label' => $str('field_steps'), 'help' => $str('field_steps_help'),
                 'default' => max(1, min(character_settings::MAX_STEPS, (int)($config->defaultsteps ?? 3))),
@@ -146,6 +146,10 @@ class brain extends \mod_vrroom\local\character\brain {
                 'min' => 0, 'max' => character_settings::MAX_EFFORT],
             ['name' => 'effortcounts', 'type' => 'checkbox', 'label' => $str('field_effortcounts'),
                 'help' => $str('field_effortcounts_help'), 'default' => false],
+        ];
+        $wants = !in_array('wants', \mod_vrroom\local\character\host::FIELD_TYPES, true) ? [] : [
+            ['name' => 'wants', 'type' => 'wants', 'label' => $str('field_wants'), 'help' => $str('field_wants_help'),
+                'maxlength' => goals::MAX_WANTS],
         ];
         return [
             ['name' => 'enabled', 'type' => 'checkbox', 'label' => $str('field_enabled'), 'help' => $str('field_enabled_help'),
@@ -158,6 +162,7 @@ class brain extends \mod_vrroom\local\character\brain {
             ...$aim,
             ['name' => 'holds', 'type' => 'textarea', 'label' => $str('field_holds'), 'help' => $str('field_holds_help'),
                 'default' => '', 'maxlength' => character_settings::MAX_HOLDS],
+            ...$wants,
             ['name' => 'knowsstory', 'type' => 'checkbox', 'label' => $str('field_knowsstory'),
                 'help' => $str('field_knowsstory_help'), 'default' => false],
             ['name' => 'voicekind', 'type' => 'select', 'label' => $str('field_voicekind'),

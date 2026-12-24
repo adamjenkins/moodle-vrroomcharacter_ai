@@ -130,14 +130,20 @@ Write what the student does, one thing each ("Asks how much something costs"), u
 can do without it. For each goal you can write up to three **lead lines**: what the character says to bring the student to
 it, from gentle to plain. The character says them word for word, each once. After the last one it helps, and then goes on
 to the next goal, so that nobody is stuck. A goal passed over like this is not ticked, and the report and the transcript say
-*Went on without it*; the talk can still finish, which counts for objectives, grade and completion. A student who asks (*Hint*), or says
-several lines without meeting a goal, sees a hint on the screen.
+*Went on without it*; the talk can still finish, which counts for objectives, grade and completion. A student who asks
+(*Hint*), or says several lines without meeting a goal, sees a hint on the screen. Hints and help never cost anything: taking
+a hint is part of talking with people, and a goal met after one is met in full. You can hide the *Hint* button in the
+activity's settings; the character still helps a student who gets no further.
 
-*Holds to* is what the character is sure of, for example a dose or a price. It does not give way there, and an answer
-against it meets no goal.
+A goal can have a **right answer** (`right`): the number, time or thing the student has to say, such as "twice a day" or
+"£800". Another number or thing then does not meet the goal, whatever the character believes. Leave it out when more than one
+answer is right: then the goal is met by whatever does what it says.
 
-What a character **wants** from the talk (`wants`) has no field in the editor in this version. It can only be set in a
-room's scenario file.
+*Holds to* is what the character is sure of, for example that the rent is £700. It does not give way there. It does not decide
+what meets a goal: a student who reads the £800 on the door says it rightly, also when the landlady disagrees.
+
+*Right answer* and *Wants* (what the character wants from the talk) are shown in the editor when your version of VR room has
+these fields. With an older one they can only be set in a room's scenario file.
 
 ### A talk that was broken off
 

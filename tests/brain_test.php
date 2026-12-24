@@ -117,10 +117,10 @@ final class brain_test extends \advanced_testcase {
         $fields = (new brain())->editor_fields();
         // Where the room's editor can draw a list of goals, that is all there is to say about the aim of a talk.
         $aim = in_array('goals', host::FIELD_TYPES, true) ? ['goals'] : ['steps', 'effort', 'effortcounts'];
+        $wants = in_array('wants', host::FIELD_TYPES, true) ? ['wants'] : [];
         $this->assertSame(
-            ['enabled', 'level', 'language', ...$aim, 'holds', 'knowsstory', 'voicekind', 'voice', 'voiceage', 'opening',
-                'check',
-                'glitches', 'glitchfirst', 'glitchevery'],
+            ['enabled', 'level', 'language', ...$aim, 'holds', ...$wants, 'knowsstory', 'voicekind', 'voice', 'voiceage',
+                'opening', 'check', 'glitches', 'glitchfirst', 'glitchevery'],
             array_column($fields, 'name')
         );
         $this->assertSame([], array_diff(array_column($fields, 'name'), \vrroomcharacter_ai\local\character_settings::KEYS));
@@ -129,6 +129,11 @@ final class brain_test extends \advanced_testcase {
             $this->assertStringNotContainsString('[[', $field['label'] . ($field['help'] ?? ''));
         }
         $this->assertSame([], host::validate_character(self::ai_character(), 'characters[0]'));
+        $goal = fn($right) => host::validate_character(self::ai_character(['goals' => [
+            ['id' => 'often', 'text' => 'Says how often', 'right' => $right]]]), 'characters[0]');
+        $this->assertSame([[], []], [$goal('twice a day'), $goal('')]);
+        $this->assertCount(1, $goal(str_repeat('a', 101)));
+        $this->assertCount(1, $goal(2));
         $errors = host::validate_character(self::ai_character(['effort' => 99]), 'characters[0]');
         $this->assertCount(1, $errors);
         $this->assertStringStartsWith('characters[0]: ', $errors[0]);
