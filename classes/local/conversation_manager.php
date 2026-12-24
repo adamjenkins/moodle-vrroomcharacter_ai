@@ -819,7 +819,7 @@ class conversation_manager {
             // They have answered, but unsure: gemma3:12b said "Oh dear" to nearly every "Water? I don't know" (2026-12-24). Not
             // that they are right: a goal may be met by what the person holds to be wrong.
             $unsure = $plan['amounts'] && $ticked && ($result['stuck'] || $guess) && $answer === '';
-            if ($ending !== '' ? $plan['closing'] !== '' : $leads && goals::lead(goals::in_hand($rows)) !== '') {
+            if ($ending !== '' ? $plan['closing'] !== '' : $leads && goals::lead(goals::to_say($rows)) !== '') {
                 // The author's line follows: before it the AI only takes up what was said; who is sure of an amount and got no
                 // right answer says nothing of the AI's, which may be a yes to a wrong one.
                 $own = $unsure ? self::own_words('answerheard', $card) : ($answer ?: $result['reply']);
@@ -1598,7 +1598,7 @@ class conversation_manager {
         bool $passed,
         bool $answers
     ): string {
-        $next = goals::in_hand($rows);
+        $next = goals::to_say($rows);
         $line = goals::lead($next);
         $reply = $result['reply'];
         if ($passed && $result['help'] !== '') {

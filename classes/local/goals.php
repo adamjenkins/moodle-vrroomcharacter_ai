@@ -471,6 +471,17 @@ class goals {
     }
 
     /**
+     * The goal whose line the person says next: the one in hand; when the student's words have proved them all and one still waits
+     * for its tick, that one, for the talk goes on until then.
+     *
+     * @param \stdClass[] $rows
+     * @return \stdClass|null
+     */
+    public static function to_say(array $rows): ?\stdClass {
+        return self::in_hand($rows) ?? array_values(array_filter(self::kept($rows), fn($row) => !$row->optional))[0] ?? null;
+    }
+
+    /**
      * The next lead line of a goal, not said yet; of one that was cut off and comes again, only its last sentence.
      *
      * @param \stdClass|null $row

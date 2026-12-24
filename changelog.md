@@ -42,6 +42,8 @@ Requires Moodle 5.3 and `mod_vrroom` 0.2.9 (2026122402) or later (the `vrroomcha
 - `goals::with_question()`: where the AI copies the words of a goal that asks for a question in place of the student's, the
   student's own question from the same answer (`asked`) is the proof, when it claims no other goal. Asking the way to a place
   that is not in the room is a turn of the talk as any other: it is counted and gets no sign `way`.
+- `goals::to_say()`: when the student's words have proved every goal and one still waits for its tick (one a turn), the character
+  says that goal's line; it fell silent after its first sentence.
 - A guide of a room whose guides speak of it only (`"guides": "room"`) is told the name of the room beyond its open door, where
   mod_vrroom's `host::story()` gives `onward`; with an older mod_vrroom nothing changes.
 - `goals::complete()`: a required goal is ticked, or passed over (`timepassed`) after the character helped; the ending is `goal`

@@ -517,6 +517,25 @@ final class leading_talk_test extends \advanced_testcase {
     }
 
     /**
+     * Bug (Kieran, 2026-12-25): the student's words had proved every goal, one of them still waited for its tick (one a turn), and
+     * no goal was in hand: he said "That's great!" and no more. The line of the goal that waits is said; the talk ends with the
+     * next turn.
+     *
+     * @return void
+     */
+    public function test_nobody_falls_silent_while_a_goal_waits_for_its_tick(): void {
+        $talk = $this->kuba_talks([
+            self::answer('Good to hear.', [1 => 'Are you OK?', 2 => 'What went wrong?']),
+            self::answer('I see.'),
+        ]);
+        $turn = $this->say($talk, 'Are you OK? What went wrong?');
+        $this->assertSame([1, ''], [$turn['goals']['met'], $turn['done']], 'one tick a turn');
+        $this->assertSame('Good to hear. ' . self::WRONG[0], $turn['text']);
+        $turn = $this->say($talk, 'You shouted at him.');
+        $this->assertSame([2, 'goal', 'I see. ' . self::CLOSING], [$turn['goals']['met'], $turn['done'], $turn['text']]);
+    }
+
+    /**
      * Bug (Lykon, 2026-12-24): the student answered before his voice had ended, and he said his whole long line again, four
      * times in a row. It comes again once, in short, and the talk goes on.
      *
