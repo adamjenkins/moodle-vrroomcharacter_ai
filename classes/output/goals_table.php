@@ -55,6 +55,7 @@ class goals_table extends \core_table\flexible_table {
             'students' => $str('goalreport_students'),
             'talks' => $str('goalreport_talks'),
             'met' => $str('goalreport_met'),
+            'passed' => $str('goalreport_passed'),
             'averageturns' => $str('goalreport_averageturns'),
             'hinted' => $str('goalreport_hinted'),
             'hints' => $str('goalreport_hints'),
@@ -127,6 +128,7 @@ class goals_table extends \core_table\flexible_table {
             'talk' => $this->opening($record),
             'problem' => count($record->problems),
             'met' => goal_report::percent($record->met, $record->students, false),
+            'passed' => goal_report::percent($record->passed, $record->talks, false),
             'hinted' => goal_report::percent($record->hinted, $record->reached, false),
             'averageturns' => $record->averageturns ?? -1,
             default => $record->$column,
@@ -221,6 +223,16 @@ class goals_table extends \core_table\flexible_table {
      */
     public function col_met($record): string {
         return self::share($record->met, $record->students);
+    }
+
+    /**
+     * How many of the talks the character went on in without it, after helping.
+     *
+     * @param \stdClass $record
+     * @return string
+     */
+    public function col_passed($record): string {
+        return self::share($record->passed, $record->talks);
     }
 
     /**

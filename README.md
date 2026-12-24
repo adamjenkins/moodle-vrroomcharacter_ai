@@ -8,9 +8,11 @@ loud. The character answers in role through the site's AI and leads the conversa
 **Needs VR room 0.2.9 or later and an AI provider in Moodle.** Without a provider the characters play their scripts.
 
 It is built for practice, not testing. The AI reports a goal as met only with the student's own words as proof; Moodle
-checks that the student said them, ticks the goal and keeps the tick. When every required goal is met, the character closes
-the scene and the VR room records the character's **goal** ending, so objectives, grades and completion work as they do for
-a scripted dialogue. The AI never decides that a talk is complete.
+checks that the student said them, ticks the goal and keeps the tick. The talk ends when every required goal is met, or when
+the character has helped with the goals that were not and gone on. A goal passed over like this is never ticked, and the
+teacher sees it as such, but the talk counts as finished: the character closes the scene and the VR room records the
+character's **goal** ending, so objectives, grades and completion work as they do for a scripted dialogue. The AI never
+decides that a talk is complete.
 
 A character can also have one goal in words instead of a list. Then the AI judges each turn (+1, 0 or -1), the server keeps
 the count, and a "that's enough" close can let a student go kindly who kept trying (the **effort** ending).
@@ -127,7 +129,8 @@ The persona and the goal never reach the browser: the student would read the ans
 Write what the student does, one thing each ("Asks how much something costs"), up to eight, and tick *Optional* where a talk
 can do without it. For each goal you can write up to three **lead lines**: what the character says to bring the student to
 it, from gentle to plain. The character says them word for word, each once. After the last one it helps, and then goes on
-to the next goal, so that nobody is stuck; a goal passed over like this is not ticked. A student who asks (*Hint*), or says
+to the next goal, so that nobody is stuck. A goal passed over like this is not ticked, and the report and the transcript say
+*Went on without it*; the talk can still finish, which counts for objectives, grade and completion. A student who asks (*Hint*), or says
 several lines without meeting a goal, sees a hint on the screen.
 
 *Holds to* is what the character is sure of, for example a dose or a price. It does not give way there, and an answer
@@ -182,7 +185,7 @@ places and from its role, and points at the place. A role that says where things
 - The AI judges what the student's words mean, and it makes mistakes: now and then a right answer is not ticked at once, or
   a loose one is. Use the goals for practice, not for marks that matter.
 - Tested with `gemma3:12b` on Ollama. Other models may follow the instructions less well.
-- Recordings from Safari have not been tried on a real device.
+- Recordings from Firefox and Safari have not been tried with the real browsers.
 
 ## Teachers
 

@@ -9,12 +9,14 @@ First version. Needs Moodle 5.3 and VR room (`mod_vrroom`) 0.2.9 (2026122402) or
 - **Goals.** Write what the student does in the talk, one thing each ("Asks how much something costs"), and tick
   *Optional* where a talk can do without it. That is all a teacher sets. The AI reports a goal only with the student's own
   words as proof; Moodle checks the words, ticks one goal for each line, keeps the ticks, and ends the talk when every
-  required goal is met. The AI never decides that. After two lines without progress, or on *Hint*, the student sees a hint on the screen.
+  required goal is met, or when the character has helped with the rest and gone on. The AI never decides that. After two lines
+  without progress, or on *Hint*, the student sees a hint on the screen.
   Characters with one goal in words work as before until you write a list.
 - **Talks that lead.** For each goal you can write up to three lines with which the character brings the student to it, from
   gentle to plain. It says each once, helps after the last, and goes on, so that nobody is stuck.
-- **Which goals are hard?** A report shows for each goal how many students meet it, after how many lines, and how often its
-  hint came; the activity page warns teachers when a goal looks hard to reach.
+  A goal passed over like this is not ticked: the teacher sees "Went on without it". The talk still counts as finished.
+- **Which goals are hard?** A report shows for each goal how many students meet it, after how many lines, how often its
+  hint came, and how often the character went on without it; the activity page warns teachers when a goal looks hard to reach.
 - **Progress, not pass or fail.** Each turn the AI judges −1, 0 or +1 and whether it was a real attempt; the server
   keeps the count and decides the ending itself: the goal, or a kind "that's enough" after a number of turns with
   progress and real attempts. The ending is recorded in the student's VR room attempt, so objectives, grades and

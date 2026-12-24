@@ -98,7 +98,12 @@ class talk_goals_table extends \core_table\flexible_table {
      */
     private static function state(\stdClass $goal): string {
         // Words found good may wait for their tick: only so many goals are ticked in a turn.
-        $state = $goal->timemet !== null ? 'met' : ($goal->timeclaimed !== null ? 'waiting' : 'open');
+        $state = match (true) {
+            $goal->timemet !== null => 'met',
+            $goal->timeclaimed !== null => 'waiting',
+            $goal->timepassed !== null => 'passed',
+            default => 'open',
+        };
         return get_string('transcriptgoals_' . $state, 'vrroomcharacter_ai');
     }
 

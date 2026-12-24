@@ -150,6 +150,27 @@ final class safety_test extends \advanced_testcase {
     }
 
     /**
+     * Bug: a call was given back while another one was being counted, and that one was lost from the count.
+     *
+     * @return void
+     */
+    public function test_giving_back_waits_for_its_turn(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        // Locks that hold within one process too.
+        $CFG->lock_factory = '\\core\\lock\\db_record_lock_factory';
+        set_config('ratetalk', 2, 'vrroomcharacter_ai');
+        rate_limiter::check('talk', 7);
+        rate_limiter::check('talk', 7);
+        $lock = \core\lock\lock_config::get_lock_factory('vrroomcharacter_ai_rate')->get_lock('talk_7', 1);
+        rate_limiter::give_back('talk', 7);
+        $lock->release();
+        $this->assertFalse(rate_limiter::allows('talk', 7), 'the list was not touched meanwhile');
+        rate_limiter::give_back('talk', 7);
+        $this->assertTrue(rate_limiter::allows('talk', 7));
+    }
+
+    /**
      * What a teacher can switch off while a student talks.
      *
      * @return array[]
@@ -242,6 +263,9 @@ final class safety_test extends \advanced_testcase {
         $this->assertSame('error:speechfailed', $send('audio/ogg', self::sound('ogg', 2000)));
         $this->assertSame('error:speechfailed', $send('audio/mp4', self::sound('mp4', 5000)));
         $this->assertSame('error:speechfailed', $send('audio/wav', $wav(60)));
+        // 300 frames of 1024 samples: 6 seconds at 48000 samples a second, 38 at 8000.
+        $this->assertSame('Hello.', $send('audio/mp4', self::sound('mp4', 300)));
+        $this->assertSame('error:speechfailed', $send('audio/mp4', self::sound('mp4', 300, 8000)));
         // Something else under a known name, and one kind under the name of another.
         $this->assertSame('error:speechfailed', $send('audio/webm', 'no recording at all'));
         $this->assertSame('error:speechfailed', $send('audio/webm', self::sound('ogg', 10)));

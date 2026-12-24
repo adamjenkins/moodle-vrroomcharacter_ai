@@ -31,7 +31,7 @@ Feature: Teachers read students' conversations with AI characters
     And "student2" talks to "c-officer" in the VR room "Airport" saying:
       | Some nonsense |
     When I am on the "Airport" "vrroomcharacter_ai > Conversations" page logged in as "teacher1"
-    Then I should see "Goal reached" in the "Sally Student" "table_row"
+    Then I should see "Finished" in the "Sally Student" "table_row"
     And I should see "2 of 2" in the "Sally Student" "table_row"
     And I should see "Open" in the "Sam Student" "table_row"
     And I should see "0 of 2" in the "Sam Student" "table_row"

@@ -152,11 +152,21 @@ class rate_limiter {
      * @param int $userid
      */
     public static function give_back(string $service, int $userid): void {
-        $cache = \cache::make('vrroomcharacter_ai', 'rate');
-        $stamps = $cache->get($service . '_' . $userid);
-        if (is_array($stamps) && $stamps) {
-            array_pop($stamps);
-            $cache->set($service . '_' . $userid, $stamps);
+        $key = $service . '_' . $userid;
+        $lock = \core\lock\lock_config::get_lock_factory('vrroomcharacter_ai_rate')->get_lock($key, self::TURN);
+        if (!$lock) {
+            // One call too many on the count is better than one lost from it.
+            return;
+        }
+        try {
+            $cache = \cache::make('vrroomcharacter_ai', 'rate');
+            $stamps = $cache->get($key);
+            if (is_array($stamps) && $stamps) {
+                array_pop($stamps);
+                $cache->set($key, $stamps);
+            }
+        } finally {
+            $lock->release();
         }
     }
 }

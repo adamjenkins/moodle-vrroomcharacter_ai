@@ -28,8 +28,10 @@ class recording {
     const WEBM_HOLDERS = ['18538067', '1f43b675', 'a0', '1654ae6b', 'ae'];
     /** MP4 boxes that hold others. */
     const MP4_HOLDERS = ['moov', 'trak', 'mdia', 'minf', 'stbl', 'moof', 'traf'];
-    /** Seconds of one sound frame in an MP4: 1024 samples, 48000 in a second at the most. */
-    const MP4_FRAME = 1024 / 48000;
+    /** Samples in one sound frame of an MP4. */
+    const MP4_FRAME = 1024;
+    /** Samples in a second, at the most. */
+    const MP4_RATE = 48000;
 
     /**
      * The length of a recording.
@@ -165,7 +167,7 @@ class recording {
             return 0;
         }
         $frames = 0;
-        $known = false;
+        $rate = 0;
         $length = strlen($audio);
         for ($at = 0; $at + 8 <= $length;) {
             ['size' => $size, 'type' => $type] = unpack('Nsize/a4type', substr($audio, $at, 8));
@@ -177,7 +179,11 @@ class recording {
                 // Another sound has frames of another length.
                 return 0;
             }
-            $known = $known || $type === 'stsd';
+            if ($type === 'stsd' && $at + 50 <= $length) {
+                $rate = unpack('n', substr($audio, $at + 48, 2))[1];
+                // What no browser records in is no reason to take a recording for shorter.
+                $rate = $rate >= 8000 && $rate <= self::MP4_RATE ? $rate : self::MP4_RATE;
+            }
             if ($type === 'stsz' && $at + 20 <= $length) {
                 $frames += unpack('N', substr($audio, $at + 16, 4))[1];
             } else if ($type === 'trun' && $at + 16 <= $length) {
@@ -192,7 +198,7 @@ class recording {
             }
             $at += $size;
         }
-        return $known ? $frames * self::MP4_FRAME : 0;
+        return $rate ? $frames * self::MP4_FRAME / $rate : 0;
     }
 
     /**

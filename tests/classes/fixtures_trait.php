@@ -214,9 +214,10 @@ trait fixtures_trait {
      *
      * @param string $type webm, ogg or mp4
      * @param int $packets
+     * @param int $rate Samples a second an MP4 gives
      * @return string
      */
-    protected static function sound(string $type, int $packets): string {
+    protected static function sound(string $type, int $packets, int $rate = 48000): string {
         // Opus, 60 ms in one frame: configuration 3, mono, code 0.
         $packet = chr(3 << 3) . 'abc';
         if ($type === 'ogg') {
@@ -233,7 +234,8 @@ trait fixtures_trait {
             $box = fn(string $name, string $body) => pack('N', strlen($body) + 8) . $name . $body;
             $front = fn(int $count) => $box('moov', $box('trak', $box('mdia', $box('minf', $box(
                 'stbl',
-                $box('stsd', pack('NNN', 0, 1, 8) . 'mp4a') . $box('stsz', pack('NNN', 0, 4, $count))
+                $box('stsd', pack('NNN', 0, 1, 36) . 'mp4a' . str_repeat("\0", 24) . pack('nn', $rate, 0))
+                    . $box('stsz', pack('NNN', 0, 4, $count))
             )))));
             return $box('ftyp', 'iso5') . $front(1) . $box('moof', $box('traf', $box('trun', pack('NN', 0, $packets - 1))))
                 . $box('mdat', str_repeat('abcd', $packets));

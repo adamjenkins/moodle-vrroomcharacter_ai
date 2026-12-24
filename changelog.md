@@ -31,6 +31,8 @@ Requires Moodle 5.3 and `mod_vrroom` 0.2.9 (2026122402) or later (the `vrroomcha
   `start` and `say` turns may have `goals` {met, total}, `hint` and `over`.
 - Lead lines `ai.goals[].leads`, `ai.holds`, and `ai.wants` [{text, opening}] (no field in the editor yet); columns `tries`,
   `leads`, `asked`, `timepassed` of `vrroomcharacter_ai_goal`; `local\spoken` puts the author's line behind the AI's sentence.
+- `goals::complete()`: a required goal is ticked, or passed over (`timepassed`) after the character helped; the ending is `goal`
+  either way. The report (`passed`) and the transcript tell a passed-over goal apart.
 - `local\speech\recording` counts a recording's length in its frames (WebM, Ogg, MP4, WAV): at most 20 seconds.
 - `local\ai\ai_client` checks the course's and the activity's AI switches and the AI policy before every call.
 - `local\story` puts `\mod_vrroom\local\character\host::story()` into the prompt (tasks done, items, people met, the next

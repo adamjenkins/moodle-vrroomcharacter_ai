@@ -340,6 +340,43 @@ final class goal_report_test extends \advanced_testcase {
     }
 
     /**
+     * Bug: a goal the character helped with and went on without was "Open" for the teacher, though the talk had ended as finished.
+     * It is told apart, counted, and never as met.
+     *
+     * @return void
+     */
+    public function test_a_goal_passed_over_is_told_apart(): void {
+        global $PAGE;
+        $fx = $this->goals_room();
+        [$a, $b, $c] = $this->students($fx, 3);
+        $this->talk($fx, $a, 4, 4);
+        $attemptid = $this->talk($fx, $b, 6, null, 0, ['timepassed' => 100]);
+        $this->talk($fx, $b, 0, null, 0, ['attemptid' => $attemptid, 'goalid' => 'g2', 'goaltext' => 'Says thanks']);
+        // Met after all.
+        $this->talk($fx, $c, 8, 8, 0, ['timepassed' => 100]);
+        [$laptop, $thanks] = goal_report::get((int)$fx->vrroom->id);
+        $this->assertSame([2, 1, 3, 3], [$laptop->met, $laptop->passed, $laptop->talks, $laptop->reached]);
+        $this->assertSame(0, $thanks->passed);
+
+        $PAGE->set_context($fx->context);
+        $PAGE->set_url('/mod/vrroom/character/ai/goalreport.php', ['id' => $fx->cm->id]);
+        $table = new goals_table($fx->cm, [$laptop, $thanks], goal_report::characters((int)$fx->vrroom->id));
+        $this->assertSame(['g2', 'g1'], array_column($table->sorted(['passed' => SORT_ASC]), 'goalid'));
+        ob_start();
+        $table->out();
+        $html = ob_get_clean();
+        $this->assertStringContainsString('Talks that went on without it', $html);
+        $this->assertStringContainsString('1 of 3 (33%)', $html);
+
+        $goals = goal_report::of_conversation((object)['attemptid' => $attemptid, 'characterid' => 'c-officer',
+            'vrroomid' => $fx->vrroom->id, 'opening' => null]);
+        $table = new \vrroomcharacter_ai\output\talk_goals_table($PAGE->url, $goals);
+        $html = $table->html();
+        $this->assertSame([1, 1], [substr_count($html, 'Went on without it'), substr_count($html, '>Open<')]);
+        $this->assertSame(['g2', 'g1'], array_column($table->sorted(['state' => SORT_ASC]), 'goalid'));
+    }
+
+    /**
      * A conversation's goals are those of its talk, in the order of the list.
      *
      * @return void

@@ -83,13 +83,14 @@ class goal_report {
      * The numbers: one record for each character, talk and goal that a student has begun, in the order of the cards; goals no
      * longer on a card come last and are never marked as a problem.
      *
-     * A talk has reached a goal when the student met it or was shown its hint; the hint's share is of those talks.
+     * A talk has reached a goal when the student met it, was shown its hint, or the character went on without it; the hint's
+     * share is of those talks.
      *
      * @param int $vrroomid
      * @param int|null $groupid Only this group's members; null for everyone; 0 for nobody
      * @return \stdClass[] characterid, talk, goalid, goaltext, optional, onlist, students (who began the talk), talks, met
      *      (students), averageturns (null when nobody met it), reached (talks), hinted (talks), hints, talkers (students with at
-     *      least MIN_LINES lines in a talk), talkersmet, problems (PROBLEM_ constants)
+     *      least MIN_LINES lines in a talk), talkersmet, passed (talks that went on without it), problems (PROBLEM_ constants)
      */
     public static function get(int $vrroomid, ?int $groupid = null): array {
         global $DB;
@@ -110,7 +111,7 @@ class goal_report {
                        COUNT(1) AS students, SUM(u.talks) AS talks, SUM(u.met) AS met, SUM(u.mettalks) AS mettalks,
                        SUM(u.metturns) AS metturns, SUM(u.reached) AS reached,
                        SUM(CASE WHEN u.reached > 0 THEN 1 ELSE 0 END) AS reachedstudents,
-                       SUM(u.hinted) AS hinted, SUM(u.hints) AS hints,
+                       SUM(u.hinted) AS hinted, SUM(u.hints) AS hints, SUM(u.passed) AS passed,
                        SUM(CASE WHEN u.said >= $minlines THEN 1 ELSE 0 END) AS talkers,
                        SUM(CASE WHEN u.said >= $minlines THEN u.met ELSE 0 END) AS talkersmet
                   FROM (SELECT g.characterid, g.talk, g.goalid, g.goaltext, g.userid, MAX(g.id) AS lastid,
@@ -119,8 +120,10 @@ class goal_report {
                                SUM(CASE WHEN g.timemet IS NULL THEN 0 ELSE 1 END) AS mettalks,
                                SUM(CASE WHEN g.timemet IS NULL THEN 0 ELSE COALESCE(g.turns, 0) END) AS metturns,
                                SUM(CASE WHEN g.timeclaimed IS NOT NULL OR g.timemet IS NOT NULL OR g.hints > 0
+                                             OR g.timepassed IS NOT NULL
                                         THEN 1 ELSE 0 END) AS reached,
                                SUM(CASE WHEN g.hints > 0 THEN 1 ELSE 0 END) AS hinted,
+                               SUM(CASE WHEN g.timepassed IS NOT NULL AND g.timemet IS NULL THEN 1 ELSE 0 END) AS passed,
                                SUM(g.hints) AS hints, MAX(COALESCE(s.said, 0)) AS said
                           FROM {" . goals::TABLE . "} g
                      LEFT JOIN ($said) s ON s.attemptid = g.attemptid AND s.characterid = g.characterid AND s.talk = g.talk
@@ -145,6 +148,7 @@ class goal_report {
                 'reached' => (int)$row->reached,
                 'hinted' => (int)$row->hinted,
                 'hints' => (int)$row->hints,
+                'passed' => (int)$row->passed,
                 'talkers' => (int)$row->talkers,
                 'talkersmet' => (int)$row->talkersmet,
                 'problems' => [],
