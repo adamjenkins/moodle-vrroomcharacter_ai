@@ -47,6 +47,8 @@ class waiting_room {
     const USUAL = 5;
     /** Seconds a place may be held at the longest, over the AI's time limit. */
     const GRACE = 10;
+    /** Seconds the clocks of two web servers may be apart. A time later than that is no asking: nobody waits for it. */
+    const APART = 5;
 
     /**
      * Lets a talk in, or not now.
@@ -68,8 +70,9 @@ class waiting_room {
         $since = $same ? (int)$conv->waitsince : (int)$now;
         $before = $preview ? 0 : $DB->count_records_select(
             conversation_manager::CONVS,
-            'waitasked > :left AND id <> :me AND (waitsince < :since OR (waitsince = :same AND id < :mine))',
-            ['left' => (int)$now - self::LEFT, 'me' => $conv->id, 'since' => $since, 'same' => $since, 'mine' => $conv->id]
+            'waitasked > :left AND waitasked <= :now AND id <> :me AND (waitsince < :since OR (waitsince = :same AND id < :mine))',
+            ['left' => (int)$now - self::LEFT, 'now' => (int)$now + self::APART, 'me' => $conv->id, 'since' => $since,
+                'same' => $since, 'mine' => $conv->id]
         );
         $waited = max(0, (int)$now - $since);
         $usual = min($patience / 2, self::usual($most));
@@ -128,7 +131,9 @@ class waiting_room {
         $place['lock']->release();
         $now = self::now();
         // How long it takes while nobody waits says nothing about a full room.
-        if ($answered && $DB->record_exists_select(conversation_manager::CONVS, 'waitasked > ?', [(int)$now - self::LEFT])) {
+        $asked = 'waitasked > ? AND waitasked <= ?';
+        $times = [(int)$now - self::LEFT, (int)$now + self::APART];
+        if ($answered && $DB->record_exists_select(conversation_manager::CONVS, $asked, $times)) {
             $most = self::at_once();
             \cache::make('vrroomcharacter_ai', 'rate')
                 ->set('usual' . $most, round(0.7 * self::usual($most) + 0.3 * ($now - $place['from']), 2));

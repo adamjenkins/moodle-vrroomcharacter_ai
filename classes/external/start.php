@@ -45,9 +45,15 @@ class start extends external_api {
             'characterid' => new external_value(PARAM_ALPHANUMEXT, 'The character\'s id in the scene'),
             'opening' => new external_value(
                 PARAM_ALPHANUMEXT,
-                'The id of the line its script opens with now, for a start by condition',
+                'The id of the line its script opens with now, as the page sees it: the server\'s record of the attempt decides',
                 VALUE_DEFAULT,
                 ''
+            ),
+            'asksagain' => new external_value(
+                PARAM_BOOL,
+                'Whether the page asks again when that record is behind it (error:storybehind); else the server\'s talk begins',
+                VALUE_DEFAULT,
+                false
             ),
         ]);
     }
@@ -59,23 +65,31 @@ class start extends external_api {
      * @param int $attemptid
      * @param string $characterid
      * @param string $opening
+     * @param bool $asksagain
      * @return array
      */
-    public static function execute(int $cmid, int $attemptid, string $characterid, string $opening = ''): array {
+    public static function execute(
+        int $cmid,
+        int $attemptid,
+        string $characterid,
+        string $opening = '',
+        bool $asksagain = false
+    ): array {
         [
             'cmid' => $cmid,
             'attemptid' => $attemptid,
             'characterid' => $characterid,
             'opening' => $opening,
+            'asksagain' => $asksagain,
         ] = self::validate_parameters(
             self::execute_parameters(),
-            compact('cmid', 'attemptid', 'characterid', 'opening')
+            compact('cmid', 'attemptid', 'characterid', 'opening', 'asksagain')
         );
         [, $cm] = get_course_and_cm_from_cmid($cmid, 'vrroom');
         self::validate_context(\context_module::instance($cm->id));
 
         [$attempt, $character, $card] = conversation_manager::require_can_start($cm, $attemptid, $characterid);
-        [$conv, $turn] = conversation_manager::start($cm, $attempt, $character, $card, $opening);
+        [$conv, $turn] = conversation_manager::start($cm, $attempt, $character, $card, $opening, $asksagain);
         return ['conversationid' => (int)$conv->id, 'turn' => $turn];
     }
 
@@ -110,7 +124,9 @@ class start extends external_api {
             'listen' => new external_value(PARAM_BOOL, 'Whether the character takes another line'),
             'glitch' => new external_single_structure([
                 'kind' => new external_value(PARAM_ALPHA, 'garbled, fast, language or static'),
+                // Raw: garbled on purpose, with signs PARAM_TEXT would take away; the page shows it as text, never as HTML.
                 'text' => new external_value(PARAM_RAW, 'What to show first in place of the text; plain text, not HTML'),
+                // Raw: PARAM_LANG gives nothing for a language that is not installed here; from the plugin or the room's author.
                 'lang' => new external_value(PARAM_RAW, 'The language of the glitch text, a BCP 47 tag, or empty'),
             ], 'A glitch to show in front of the text until the student asks for a repeat', VALUE_OPTIONAL),
             'counted' => new external_value(
@@ -122,6 +138,7 @@ class start extends external_api {
                 'met' => new external_value(PARAM_INT, 'Goals ticked'),
                 'total' => new external_value(PARAM_INT, 'All goals, the optional ones too'),
             ], 'How far the student is with the list of goals, for a character that has one', VALUE_OPTIONAL),
+            // Raw: "<" and "&" are words of a hint too; the page shows it as text, never as HTML.
             'hint' => new external_value(PARAM_RAW, 'A hint outside the role play; plain text, not HTML', VALUE_OPTIONAL),
             'over' => new external_value(PARAM_BOOL, 'The talk ends here with goals still open', VALUE_OPTIONAL),
         ]);

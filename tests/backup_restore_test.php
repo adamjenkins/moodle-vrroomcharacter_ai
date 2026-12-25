@@ -59,10 +59,11 @@ final class backup_restore_test extends \advanced_testcase {
      * @param \stdClass $course
      * @param \cm_info $cm
      * @param bool $users
+     * @param callable|null $alter Given the activity's XML in the backup, gives what stands there instead
      * @return int The new course id
      */
-    private function backup_and_restore(\stdClass $course, \cm_info $cm, bool $users): int {
-        global $USER;
+    private function backup_and_restore(\stdClass $course, \cm_info $cm, bool $users, ?callable $alter = null): int {
+        global $CFG, $USER;
         $bc = new backup_controller(
             backup::TYPE_1COURSE,
             $course->id,
@@ -79,6 +80,10 @@ final class backup_restore_test extends \advanced_testcase {
         $backupid = $bc->get_backupid();
         $bc->execute_plan();
         $bc->destroy();
+        if ($alter) {
+            $file = $CFG->backuptempdir . '/' . $backupid . '/activities/vrroom_' . $cm->id . '/vrroom.xml';
+            file_put_contents($file, $alter(file_get_contents($file)));
+        }
 
         $newcourseid = \restore_dbops::create_new_course('Restored course', 'restored_' . $course->id, $course->category);
         $rc = new restore_controller(
@@ -189,5 +194,38 @@ final class backup_restore_test extends \advanced_testcase {
         foreach ($lines as $line) {
             $this->assertSame(['short', null, null], [$line->signs, $line->strategy, $line->glitch]);
         }
+    }
+
+    /**
+     * Bug: a conversation in an altered backup could say that it waits for the AI, and until long after today. Such a one stood
+     * before everybody on the site who wanted an answer, and held back the voices made in advance.
+     *
+     * @return void
+     */
+    public function test_a_restored_talk_waits_for_nothing(): void {
+        global $DB;
+        $fx = $this->setup_room();
+        $this->fake_ai([self::reply(1)]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $started = start::execute((int)$fx->cm->id, (int)$attempt->id, 'c-officer');
+        $began = (int)$DB->get_field('vrroomcharacter_ai_conv', 'timecreated', ['id' => $started['conversationid']]);
+        $this->setAdminUser();
+        $alter = function (string $xml): string {
+            $xml = preg_replace('~(<conv id="\d+">)~', '$1<waitsince>1</waitsince><waitasked>9999999999</waitasked>', $xml, -1, $n);
+            $this->assertSame(1, $n);
+            $conv = strpos($xml, '<conv ');
+            $end = strpos($xml, '<lines>', $conv);
+            $own = preg_replace('~(<timemodified>)\d+~', '${1}9999999999', substr($xml, $conv, $end - $conv), -1, $n);
+            $this->assertSame(1, $n);
+            return substr($xml, 0, $conv) . $own . substr($xml, $end);
+        };
+        $newcourseid = $this->backup_and_restore($fx->course, $fx->cm, true, $alter);
+        $instances = get_fast_modinfo($newcourseid)->get_instances_of('vrroom');
+        $conv = $DB->get_record('vrroomcharacter_ai_conv', ['vrroomid' => (int)reset($instances)->instance], '*', MUST_EXIST);
+        $this->assertNull($conv->waitsince);
+        $this->assertNull($conv->waitasked);
+        $this->assertLessThanOrEqual(time(), (int)$conv->timemodified);
+        $this->assertSame($began, (int)$conv->timecreated, 'a time that has been stays');
     }
 }

@@ -68,6 +68,7 @@ $string['error:ratelimit'] = 'Too many requests in a short time. Wait a moment a
 $string['error:speechbusy'] = 'The speech service is busy; others are first.';
 $string['error:speechfailed'] = 'The speech service did not work.';
 $string['error:speechnotconfigured'] = 'No speech server is set up.';
+$string['error:storybehind'] = 'What you have just done in the room is still being saved.';
 $string['error:turnlimit'] = 'This conversation is long enough. Close it and start again to go on.';
 $string['field_check'] = 'Checks understanding';
 $string['field_check_help'] = 'When a student seems lost (two turns without progress, very short answers, "I don\'t know", another language), the character asks whether they understood and says it again more simply.';

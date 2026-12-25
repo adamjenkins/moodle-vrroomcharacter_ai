@@ -111,7 +111,9 @@ class speak extends external_api {
             'pause' => new external_value(PARAM_BOOL, 'Whether a short silence comes before it: a noise hid a word there'),
             'lift' => new external_value(PARAM_FLOAT, 'How much higher than made, and so quicker, the voice was set (voice age)'),
             'count' => new external_value(PARAM_INT, 'How many chunks the line has'),
+            // Raw: "audio/..." as the speech server names it; the types for short words drop its signs. Never from the browser.
             'mimetype' => new external_value(PARAM_RAW, 'Audio MIME type'),
+            // Raw: made by base64_encode() just before. PARAM_BASE64 wants lines of 64 characters.
             'audio' => new external_value(PARAM_RAW, 'Base64-encoded audio'),
         ]);
     }

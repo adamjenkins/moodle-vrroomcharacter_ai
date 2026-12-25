@@ -5,6 +5,23 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+`mod_vrroom` 0.2.9 (2026122402) or later, as before. No database change.
+
+### Security
+
+- The server decides which of a character's talks begins (`openings`), by its own record of the attempt. `start` took the line the
+  browser named, so a student could meet the shorter list of goals of another point of the story for the same ending. New
+  parameter `asksagain`: the page is told when that record is behind it (`error:storybehind`) and asks three times more, as the
+  room sends what the student did every two seconds. A preview has no record and goes by the page, as before.
+- A restore stores no `waitsince` and `waitasked`, and no time still to come. Three such conversations in an altered backup kept
+  everybody on the site waiting for the AI. `waiting_room` and `make_voices` pass over times still to come as well.
+- The notice before the microphone is remembered for the person and for its text; it was remembered for the browser's tab, so the
+  next student at a shared computer was not asked.
+
+### Changed
+
+- Every `PARAM_RAW` a web service returns has its reason beside it.
+
 ## [0.1.1] - 2026-12-25
 
 Requires Moodle 5.3 and `mod_vrroom` 0.2.9 (2026122402) or later, as before.

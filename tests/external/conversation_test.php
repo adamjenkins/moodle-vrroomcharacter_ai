@@ -592,10 +592,93 @@ final class conversation_test extends \advanced_testcase {
         $this->setUser($fx->student);
         $attempt = (int)$this->attempt($fx)->id;
         $opens = fn(string $line) => start::execute((int)$fx->cm->id, $attempt, 'c-officer', $line)['turn']['text'];
-        $this->assertSame('You again?', $opens('again'));
         $this->assertSame('Next, please.', $opens('hello'));
         $this->assertSame('Next, please.', $opens('secret'));
         $this->assertSame('Next, please.', $opens(''));
+        \mod_vrroom\local\character\host::record_ending((object)['id' => $attempt], 'c-officer', 'goal');
+        $this->assertSame('You again?', $opens('again'));
+    }
+
+    /**
+     * Bug: the browser named the talk that began, so a student could take the shorter list of goals of another point of the
+     * story for the same ending. The server's own record of the attempt decides, and each talk begins when its time has come.
+     *
+     * @return void
+     */
+    public function test_the_server_decides_which_talk_begins(): void {
+        global $DB;
+        $character = self::ai_character(['goals' => [
+            ['id' => 'g1', 'text' => 'Shows the laptop'],
+            ['id' => 'g2', 'text' => 'Shows the liquids'],
+            ['id' => 'g1', 'text' => 'Says hello', 'opening' => 'late'],
+            ['id' => 'g1', 'text' => 'Names the gate', 'opening' => 'again'],
+            ['id' => 'g2', 'text' => 'Names the flight', 'opening' => 'again'],
+            ['id' => 'g3', 'text' => 'Says goodbye', 'opening' => 'again'],
+        ]]);
+        $character['dialogue']['start'] = [
+            ['when' => ['time' => 'closing', 'is' => 'after'], 'line' => 'late'],
+            ['when' => ['all' => [['objective' => 'talk'], ['ending' => 'c-officer-goal']]], 'line' => 'again'],
+            ['line' => 'hello'],
+        ];
+        $character['dialogue']['lines']['late'] = ['text' => 'We are closing.'];
+        $character['dialogue']['lines']['again'] = ['text' => 'You again?'];
+        $fx = $this->setup_room([$character]);
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $fx->vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true) + ['clock' => ['times' => ['closing' => 10]]];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        $this->fake_ai([self::reply(1)]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $begins = function (string $line) use ($fx, $attempt): array {
+            $turn = start::execute((int)$fx->cm->id, (int)$attempt->id, 'c-officer', $line)['turn'];
+            return [$turn['text'], $turn['goals']['total']];
+        };
+        foreach (['late', 'again', 'hello', ''] as $line) {
+            $this->assertSame(['Laptops out, please.', 2], $begins($line), "asked for '$line'");
+        }
+        $this->assertSame(0, $DB->count_records_select('vrroomcharacter_ai_conv', 'opening IS NOT NULL'));
+
+        // The story goes on: the next talk, and no way back to the first.
+        \mod_vrroom\local\character\host::record_ending($attempt, 'c-officer', 'goal');
+        foreach (['again', 'hello', '', 'late'] as $line) {
+            $this->assertSame(['You again?', 3], $begins($line), "asked for '$line'");
+        }
+
+        // The room's clock too is the server's; the first talk whose time has come is the one, as in the room.
+        $DB->set_field('vrroom_attempts', 'timestart', time() - 11 * MINSECS, ['id' => $attempt->id]);
+        $this->assertSame(['We are closing.', 1], $begins('again'));
+
+        // A teacher tries each of them: a preview has no record to go by.
+        $this->setUser($fx->teacher);
+        $this->assertSame('You again?', start::execute((int)$fx->cm->id, 0, 'c-officer', 'again')['turn']['text']);
+    }
+
+    /**
+     * What the student has just done may reach the server a moment after they speak to somebody. A page that says it asks
+     * again is told so, and nothing is stored; then its talk begins.
+     *
+     * @return void
+     */
+    public function test_a_talk_ahead_of_the_record_is_asked_for_again(): void {
+        global $DB;
+        $character = self::ai_character();
+        $character['dialogue']['start'] = [['when' => ['objective' => 'talk'], 'line' => 'again'], ['line' => 'hello']];
+        $character['dialogue']['lines']['again'] = ['text' => 'You again?'];
+        $fx = $this->setup_room([$character]);
+        $this->fake_ai([self::reply(1)]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $open = fn(string $line, bool $again) => start::execute((int)$fx->cm->id, (int)$attempt->id, 'c-officer', $line, $again);
+        try {
+            $open('again', true);
+            $this->fail('The record does not say so yet');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:storybehind', $e->errorcode);
+        }
+        $this->assertSame(0, $DB->count_records('vrroomcharacter_ai_conv'));
+        \mod_vrroom\local\character\host::record_ending($attempt, 'c-officer', 'goal');
+        $this->assertSame('You again?', $open('again', true)['turn']['text']);
+        $this->assertSame('You again?', $open('hello', false)['turn']['text']);
     }
 
     /**
@@ -646,6 +729,7 @@ final class conversation_test extends \advanced_testcase {
         $this->assertEqualsWithDelta(2 / 3, $this->say($first['conversationid'], 'In the bag.')['progress'], 0.001);
 
         // The story has moved on: another opening, a talk of its own.
+        \mod_vrroom\local\character\host::record_ending((object)['id' => $attempt], 'c-officer', 'goal');
         $second = $open('again');
         $this->assertNotSame($first['conversationid'], $second['conversationid']);
         $this->assertSame('You again?', $second['turn']['text']);

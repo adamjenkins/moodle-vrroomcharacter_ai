@@ -220,6 +220,24 @@ final class waiting_room_test extends \advanced_testcase {
     }
 
     /**
+     * Bug: conversations that said they had asked at a time still to come (an altered backup) counted as people in line, for ever,
+     * and nobody on the site got an answer. They do not teach the room how long an answer takes either.
+     *
+     * @return void
+     */
+    public function test_a_time_to_come_is_no_waiting(): void {
+        global $DB;
+        $this->room_for(3);
+        foreach ([1, 2, 3] as $userid) {
+            $DB->update_record(conversation_manager::CONVS, (object)['id' => $this->talk($userid), 'waitsince' => 1,
+                'waitasked' => 9999999999]);
+        }
+        $me = $this->talk(4);
+        $this->assertSame('', self::told(fn() => $this->go($this->enter($me))));
+        $this->assertFalse(\cache::make('vrroomcharacter_ai', 'rate')->get('usual3'));
+    }
+
+    /**
      * Who has been let in does not count among those who wait: every free place is taken.
      *
      * @return void

@@ -60,11 +60,11 @@ test('a talk closed while the browser asks for the microphone records nothing', 
  * A browser that records as they do, WebM, and reads it back as sound; what is sent and what the student is told is kept.
  *
  * @param {Object} change {answer (the web service's), refuses (getUserMedia()'s error), reads (false: cannot decode), secure,
- *     Recognition, fallback, full (the element in full screen)}
+ *     Recognition, fallback, full (the element in full screen), userid, consent (the site's notice)}
  * @returns {Object} {source, sent, told, regions}
  */
 const browser = ({answer = () => ({text: 'Hello.'}), refuses = null, reads = true, secure = true, Recognition, fallback = false,
-        full = null} = {}) => {
+        full = null, userid = 5, consent = ''} = {}) => {
     const sent = [];
     const told = [];
     const regions = [];
@@ -118,7 +118,7 @@ const browser = ({answer = () => ({text: 'Hello.'}), refuses = null, reads = tru
             addToastRegion: async(parent) => regions.push(parent),
         },
     };
-    const source = createSource({policy: true, userid: 5, speech: {listen: 'server', browserfallback: fallback}},
+    const source = createSource({policy: true, userid, speech: {listen: 'server', browserfallback: fallback, consent}},
         {cmid: 2, attemptid: 3, characterid: 'c'});
     return {source, sent, told, regions};
 };
@@ -269,4 +269,32 @@ test('without HTTPS the student is told so, also when the browser says nothing',
     assert.equal(await within(page.listen().catch(() => 'refused'), 7000), 'refused');
     await settled();
     assert.deepEqual(told, ['micnohttps']);
+});
+
+/** Bug: the notice was remembered for the browser's tab, so the next student at a shared computer was recorded without it. */
+test('each person agrees to the notice, and again when it says something else', async() => {
+    const kept = new Map();
+    globalThis.sessionStorage = {getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value)};
+    const asked = [];
+    const speaks = async(userid, consent, agrees = true) => {
+        const {source, sent} = browser({userid, consent});
+        Object.assign(globalThis.amdStubs, {
+            'core/modal_save_cancel': {'default': {create: async({body}) => {
+                asked.push([userid, body]);
+                return {getRoot: () => ({on: (event, then) => event === (agrees ? 'save' : 'hidden') && setTimeout(then, 1)})};
+            }}},
+            'core/modal_events': {'default': {save: 'save', hidden: 'hidden'}},
+        });
+        await (agrees ? source.listen() : assert.rejects(source.listen()));
+        return sent.length;
+    };
+    assert.equal(await speaks(1, 'Your voice goes to A.'), 1);
+    assert.equal(await speaks(1, 'Your voice goes to A.'), 1);
+    assert.deepEqual(asked, [[1, 'Your voice goes to A.']], 'once a session');
+    assert.equal(await speaks(2, 'Your voice goes to A.', false), 0, 'nothing is recorded of who does not agree');
+    assert.equal(await speaks(2, 'Your voice goes to A.'), 1);
+    assert.equal(await speaks(1, 'Your voice goes to B.'), 1);
+    assert.equal(await speaks(1, 'Your voice goes to B.'), 1);
+    delete globalThis.sessionStorage;
+    assert.deepEqual(asked.slice(1), [[2, 'Your voice goes to A.'], [2, 'Your voice goes to A.'], [1, 'Your voice goes to B.']]);
 });

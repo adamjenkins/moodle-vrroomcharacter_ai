@@ -221,19 +221,30 @@ class conversation_manager {
      * @param \stdClass|null $attempt The attempt; null in a teacher's preview
      * @param array $character
      * @param array $card
-     * @param string $line The line the script opens with now, from the browser ('' when it does not say)
+     * @param string $line The line the script opens with now, from the browser ('' when it does not say). Only a preview, which has
+     *     no record of the story, goes by it (openings)
+     * @param bool $asksagain Whether the page asks again when the server's record is not where the page is
      * @return array{0: \stdClass, 1: array} [conversation, turn]
+     * @throws \moodle_exception error:storybehind when it is not, and the page asks again
      */
     public static function start(
         \cm_info $cm,
         ?\stdClass $attempt,
         array $character,
         array $card,
-        string $line = ''
+        string $line = '',
+        bool $asksagain = false
     ): array {
         global $DB, $USER;
         $context = \context_module::instance($cm->id);
         $now = time();
+        if ($attempt) {
+            $opens = openings::now($attempt, $character);
+            if ($asksagain && !openings::is_now($character, $line, $opens)) {
+                throw new \moodle_exception('error:storybehind', 'vrroomcharacter_ai');
+            }
+            $line = $opens;
+        }
         $conditional = character_settings::opening_by_condition($character, $line);
         $opening = $conditional
             ?: ($card['opening'] !== '' ? $card['opening'] : character_settings::scripted_opening($character));

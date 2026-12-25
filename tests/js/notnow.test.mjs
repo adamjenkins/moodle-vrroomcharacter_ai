@@ -72,3 +72,35 @@ test('a line the AI failed on is not said again', async() => {
     await assert.rejects(source.say('Hello'), {errorcode: 'error:aifailed'});
     assert.equal(said.length, 1);
 });
+
+/**
+ * A page that opens the talk "again"; the server's answers to it, an errorcode or null for the talk.
+ *
+ * @param {Array} answers
+ * @returns {Object} {source, asked: whether the page said each time that it asks again}
+ */
+const opening = (answers) => {
+    const asked = [];
+    globalThis.amdStubs = {
+        'core/ajax': {default: {call: ([{args}]) => {
+            asked.push([args.opening, args.asksagain]);
+            const errorcode = answers.shift();
+            return [errorcode ? Promise.reject({errorcode}) : Promise.resolve({conversationid: 7, turn})];
+        }}},
+    };
+    return {asked, source: createSource({policy: true, userid: 5, speech: {}},
+        {cmid: 2, attemptid: 3, characterid: 'c-officer', opening: 'again'})};
+};
+
+test('a talk the record of the story is behind of is asked for again, and in the end the server decides', async() => {
+    const behind = 'error:storybehind';
+    const {source, asked} = opening([behind, behind, null]);
+    assert.equal((await source.start()).text, 'Go on.');
+    assert.deepEqual(asked, [['again', true], ['again', true], ['again', true]]);
+    const late = opening([behind, behind, behind, null]);
+    assert.equal((await late.source.start()).text, 'Go on.');
+    assert.deepEqual(late.asked, [['again', true], ['again', true], ['again', true], ['again', false]]);
+    const down = opening(['error:aifailed', null]);
+    await assert.rejects(down.source.start(), {errorcode: 'error:aifailed'});
+    assert.equal(down.asked.length, 1);
+});

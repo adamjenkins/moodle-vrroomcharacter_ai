@@ -159,6 +159,21 @@ final class voices_test extends \advanced_testcase {
     }
 
     /**
+     * Bug: a talk whose time was still to come (an altered backup) held the voices back for ever.
+     *
+     * @return void
+     */
+    public function test_a_talk_to_come_holds_nothing_back(): void {
+        global $DB;
+        $fx = $this->setup_voices();
+        $DB->insert_record(conversation_manager::CONVS, ['vrroomid' => $fx->vrroom->id, 'attemptid' => 1,
+            'userid' => $fx->student->id, 'characterid' => 'c-cook', 'timecreated' => time(), 'timemodified' => 9999999999]);
+        make_voices::queue((int)$fx->vrroom->id);
+        $this->run_waiting();
+        $this->assertCount(4, $this->requests);
+    }
+
+    /**
      * The task gives way to somebody who talks with an AI character, and tries again; it stops where the space ends, and a line
      * said then is made and kept in the cache directory.
      *

@@ -197,8 +197,8 @@ class character_settings {
     }
 
     /**
-     * The text of the script's opening for the story as it stands: a start by condition, named by its line. The browser says
-     * which one holds, so only a line this character opens with counts, and the text is the script's own.
+     * The text of the script's opening for the story as it stands: a start by condition, named by its line. Which one holds
+     * is for the server to say (openings::now()); in a preview the browser does, so only a line this character opens with counts.
      *
      * @param array $character The scene character
      * @param string $lineid

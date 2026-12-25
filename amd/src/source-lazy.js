@@ -57,7 +57,10 @@ const POLICY_POLL_MS = 250;
 const POLICY_POLLS = 40;
 /** Most places sent with a turn (the server reads no more). */
 const MAX_PLACES = 40;
-/** The sessionStorage key: the student agreed to the microphone notice. */
+/** The answer that says: what the student has just done has not reached the server. Asked again after so long (ms) each time. */
+const STORY_BEHIND = 'error:storybehind';
+const STORY_PAUSES = [1000, 1500, 2500];
+/** The sessionStorage key, before the person's id and the notice's: they agreed to the microphone notice. */
 const CONSENT_KEY = 'vrroomcharacter_ai_micconsent';
 
 /** How long (ms) a word about the microphone stays. */
@@ -209,13 +212,24 @@ const ensurePolicy = async(config) => {
 };
 
 /**
- * Asks once per browser session before the microphone is used, when the site has a consent notice.
+ * A short number for a text, another one for another text.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+const numberOf = (text) => Array.from(text).reduce((sum, sign) => (sum * 31 + sign.codePointAt(0)) % 4294967291, 7).toString(36);
+
+/**
+ * Asks each person once per browser session before the microphone is used, when the site has a consent notice. The next one at
+ * the same computer is asked too, and everybody when the notice says something else.
  *
  * @param {string} notice The notice, HTML from the site's settings
+ * @param {number} userid Who is signed in
  * @returns {Promise<void>} Resolves when agreed; rejects when not
  */
-const ensureConsent = async(notice) => {
-    if (!notice || window.sessionStorage?.getItem(CONSENT_KEY)) {
+const ensureConsent = async(notice, userid) => {
+    const key = `${CONSENT_KEY}_${userid}_${numberOf(notice || '')}`;
+    if (!notice || window.sessionStorage?.getItem(key)) {
         return;
     }
     const modal = await ModalSaveCancel.create({
@@ -237,7 +251,7 @@ const ensureConsent = async(notice) => {
             }
         });
     });
-    window.sessionStorage?.setItem(CONSENT_KEY, '1');
+    window.sessionStorage?.setItem(key, '1');
 };
 
 /**
@@ -465,6 +479,32 @@ export const createSource = (config, context) => {
         }
     };
 
+    /**
+     * Begins the talk the page's story is at. The room sends what the student did every two seconds, so the server may not know of
+     * it yet: then it is asked again, and at last it decides by what it knows.
+     *
+     * @returns {Promise<Object>} {conversationid, turn}
+     */
+    const begin = async() => {
+        for (let tries = 0; ; tries++) {
+            const asksagain = tries < STORY_PAUSES.length;
+            try {
+                return await call('vrroomcharacter_ai_start', {
+                    cmid: context.cmid,
+                    attemptid: context.attemptid || 0,
+                    characterid: context.characterid,
+                    opening: String(context.opening || ''),
+                    asksagain,
+                });
+            } catch (error) {
+                if (closed || !asksagain || !error || error.errorcode !== STORY_BEHIND) {
+                    throw error;
+                }
+            }
+            await new Promise((resolve) => setTimeout(resolve, STORY_PAUSES[tries]));
+        }
+    };
+
     const source = {
         /**
          * Opens a fresh conversation: the AI policy first, when needed.
@@ -476,12 +516,7 @@ export const createSource = (config, context) => {
             // 2026122100+ main f1c33cd2); a viewer without it gets the bare promise. A decline rejects: scripted.
             const policy = ensurePolicy(config);
             await (typeof context.hold === 'function' ? context.hold(policy) : policy);
-            const result = await call('vrroomcharacter_ai_start', {
-                cmid: context.cmid,
-                attemptid: context.attemptid || 0,
-                characterid: context.characterid,
-                opening: String(context.opening || ''),
-            });
+            const result = await begin();
             conversationid = result.conversationid;
             return toTurn(result.turn);
         },
@@ -702,7 +737,7 @@ export const createSource = (config, context) => {
          * @returns {Promise<string>}
          */
         const listen = async() => {
-            await ensureConsent(speech.consent);
+            await ensureConsent(speech.consent, config.userid);
             if (closed) {
                 return '';
             }

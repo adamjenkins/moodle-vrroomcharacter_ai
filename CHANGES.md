@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+- **Each talk begins when its time has come.** In a room where a character has several talks, the site itself now decides which one
+  begins. Before, a student who knew how could choose another one with an easier list of goals.
+- **The notice before the microphone is shown to each person**, also at a shared computer, and again when its text changes.
+- An altered backup can no longer keep the characters of the whole site from answering.
+
 ## 0.1.1 (beta)
 
 Needs Moodle 5.3 and VR room (`mod_vrroom`) 0.2.9 (2026122402) or later.

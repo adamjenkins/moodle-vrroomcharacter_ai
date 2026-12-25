@@ -16,6 +16,7 @@
 
 namespace vrroomcharacter_ai\task;
 
+use vrroomcharacter_ai\local\ai\waiting_room;
 use vrroomcharacter_ai\local\conversation_manager;
 use vrroomcharacter_ai\local\speech\script;
 use vrroomcharacter_ai\local\speech\server;
@@ -109,6 +110,11 @@ class make_voices extends \core\task\adhoc_task {
      */
     private static function somebody_talks(): bool {
         global $DB;
-        return $DB->record_exists_select(conversation_manager::CONVS, 'timemodified > ?', [time() - self::TALK]);
+        $now = time();
+        return $DB->record_exists_select(
+            conversation_manager::CONVS,
+            'timemodified > ? AND timemodified <= ?',
+            [$now - self::TALK, $now + waiting_room::APART]
+        );
     }
 }

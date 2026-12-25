@@ -68,6 +68,11 @@ class restore_vrroomcharacter_ai_subplugin extends restore_subplugin {
         $known = [conversation_manager::OPEN, conversation_manager::GOAL, conversation_manager::EFFORT,
             conversation_manager::CLOSED];
         $data->status = in_array($data->status, $known, true) ? $data->status : conversation_manager::CLOSED;
+        // Nobody waits in it for the AI, whatever the file says: that would hold up everybody on the site.
+        $data->waitsince = null;
+        $data->waitasked = null;
+        $data->timecreated = min((int)$data->timecreated, time());
+        $data->timemodified = min((int)$data->timemodified, time());
         $newid = $DB->insert_record('vrroomcharacter_ai_conv', $data);
         $this->set_mapping($this->get_namefor('conv'), $oldid, $newid);
     }
