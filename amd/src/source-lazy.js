@@ -42,8 +42,8 @@ import {toWav} from 'vrroomcharacter_ai/wav-lazy';
 const MAX_RECORDING = 15000;
 /** How long (ms) to wait for the first word, when the microphone opened by itself; else MAX_RECORDING. */
 const QUIET_WAIT = 8000;
-/** What is sent begins so long (ms) before the first word. */
-const BEFORE_SPEECH = 500;
+/** What is sent begins so long (ms) before the first word, and ends so long after the last. */
+const AROUND_SPEECH = 500;
 /** Silence after speech that ends a recording, in ms. */
 const SILENCE_END = 1500;
 /** How often (ms) a recording is looked at for silence. Not with the frames: a slow room draws one in seconds, a headset none. */
@@ -61,6 +61,10 @@ const STORY_BEHIND = 'error:storybehind';
 const STORY_PAUSES = [1000, 1500, 2500];
 /** The sessionStorage key, before the person's id and the notice's: they agreed to the microphone notice. */
 const CONSENT_KEY = 'vrroomcharacter_ai_micconsent';
+
+/** The sessionStorage key, before the person's id: how loud they were the last few times, and how many times that is. */
+const LOUDNESS_KEY = 'vrroomcharacter_ai_loudness_';
+const LOUDNESS_TIMES = 5;
 
 /** How long (ms) a word about the microphone stays. */
 const MIC_TOLD = 8000;
@@ -313,23 +317,64 @@ const isOver = (began, heard, quiet) => {
 };
 
 /**
+ * How loud this person was the last few times they spoke, kept for the browser tab.
+ *
+ * @param {number} userid
+ * @returns {number[]}
+ */
+const loudnesses = (userid) => {
+    try {
+        return JSON.parse(window.sessionStorage.getItem(LOUDNESS_KEY + userid)) || [];
+    } catch (e) {
+        return [];
+    }
+};
+
+/**
+ * How loud this person usually is: the loudest of the last few times; from three on the second, as one may have been a shout.
+ *
+ * @param {number} userid
+ * @returns {number} 0 when that is not known
+ */
+const usualLoudness = (userid) => {
+    const times = loudnesses(userid).sort((a, b) => b - a);
+    return times[times.length > 2 ? 1 : 0] ?? 0;
+};
+
+/**
+ * Remembers how loud this person was.
+ *
+ * @param {number} userid
+ * @param {number|null} loud null: what is known of them no longer holds
+ */
+const keepLoudness = (userid, loud) => {
+    try {
+        window.sessionStorage.setItem(LOUDNESS_KEY + userid,
+            JSON.stringify(loud === null ? [] : [...loudnesses(userid), loud].slice(-LOUDNESS_TIMES)));
+    } catch (e) {
+        // Without storage every phrase is measured against the room only.
+    }
+};
+
+/**
  * Records the student until they stop, fall silent after speaking, say nothing at all, or have spoken for MAX_RECORDING.
  *
  * @param {Object} control {stop: function|null, closed: boolean}; stop is set while recording
  * @param {boolean} quiet The microphone opened by itself
- * @returns {Promise<Object>} {blob (empty when nobody spoke, or the talk was closed before it began), from (ms into it: what is
- *     before is silence)}
+ * @param {number} usual How loud the student usually is; 0 when that is not known
+ * @returns {Promise<Object>} {blob (empty when nobody spoke, or the talk was closed before it began), from, to (ms into it: they
+ *     speak between these), loud (how loud they were), faint (somebody spoke, not as loud as the student usually is)}
  */
-const record = async(control, quiet) => {
+const record = async(control, quiet, usual) => {
     const stream = await navigator.mediaDevices.getUserMedia({audio: true});
     if (control.closed) {
         // Closed while the browser asked for the microphone.
         stream.getTracks().forEach((t) => t.stop());
-        return {blob: new Blob([]), from: 0};
+        return {blob: new Blob([])};
     }
     const recorder = new MediaRecorder(stream);
     const chunks = [];
-    const ear = createEar(stream);
+    const ear = createEar(stream, usual);
     const began = Date.now();
     let looking = null;
     let heard;
@@ -356,9 +401,10 @@ const record = async(control, quiet) => {
     control.stop = null;
     if (heard && !heard.deaf && !heard.first) {
         // Speech recognition makes words of silence and noise.
-        return {blob: new Blob([]), from: 0};
+        return {blob: new Blob([]), faint: heard.faint};
     }
-    return {blob, from: heard?.first ? Math.max(0, heard.first - began - BEFORE_SPEECH) : 0};
+    return heard?.first ? {blob, loud: heard.loud, from: Math.max(0, heard.first - began - AROUND_SPEECH),
+        to: heard.last - began + AROUND_SPEECH} : {blob};
 };
 
 /**
@@ -694,16 +740,23 @@ export const createSource = (config, context) => {
         // Once the server has failed, the browser listens for the rest of the talk, where it can.
         let serverFailed = false;
         const listenAtServer = async(quiet) => {
-            const {blob, from} = await record(recording, quiet);
+            const {blob, from, to, loud, faint} = await record(recording, quiet, usualLoudness(config.userid));
+            if (faint && !quiet) {
+                // They pressed the button and spoke: they sit further away now, or have another microphone.
+                keepLoudness(config.userid, null);
+            }
             if (closed || !blob.size) {
                 return '';
             }
-            const wav = await toWav(blob, from);
+            const wav = await toWav(blob, from, to);
             const result = await call('vrroomcharacter_ai_transcribe', {
                 conversationid,
                 mimetype: wav.type,
                 audio: await toBase64(wav),
             });
+            if (result.text && loud) {
+                keepLoudness(config.userid, loud);
+            }
             return result.text;
         };
         const listenOnce = async(quiet) => {

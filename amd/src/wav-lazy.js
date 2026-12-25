@@ -56,15 +56,16 @@ const wavOf = (samples, rate) => {
  *
  * @param {Blob} blob
  * @param {number} [from] What is before, in ms, is left out
+ * @param {number} [to] What is after, in ms, is left out
  * @returns {Promise<Blob>}
  */
-export const toWav = async(blob, from = 0) => {
+export const toWav = async(blob, from = 0, to = Infinity) => {
     try {
         const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
         // Decoding brings the sound to the context's rate.
         const sound = await new Offline(1, 1, RATE).decodeAudioData(await blob.arrayBuffer());
         const channels = Array.from({length: sound.numberOfChannels}, (none, i) => sound.getChannelData(i)
-            .subarray(Math.floor(from / 1000 * sound.sampleRate)));
+            .subarray(Math.floor(from / 1000 * sound.sampleRate), Math.ceil(to / 1000 * sound.sampleRate)));
         const samples = channels[0].map((none, i) => channels.reduce((sum, channel) => sum + channel[i], 0) / channels.length);
         return samples.length ? new Blob([wavOf(samples, sound.sampleRate)], {type: 'audio/wav'}) : blob;
     } catch (e) {

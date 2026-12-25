@@ -235,7 +235,7 @@ test('a recording ends soon after the words, however slowly the room is drawn', 
             // Somebody speaks from 0.1 s to 0.5 s; the newest sound comes last.
             return {fftSize: 2048, getFloatTimeDomainData: (data) => data.forEach((value, i) => {
                 const at = (Date.now() - began) / 1000 - (data.length - i) / 48000;
-                data[i] = at > 0.1 && at < 0.5 ? 0.2 : 0;
+                data[i] = at > 0.1 && at < 0.5 ? 0.2 * Math.sin(2 * Math.PI * 140 * at) : 0;
             })};
         }
         createMediaStreamSource() {
@@ -302,7 +302,7 @@ test('each person agrees to the notice, and again when it says something else', 
 /**
  * Listens in a room that sounds like this, with the clock run by hand.
  *
- * @param {Function} loudness (seconds since the recording began) → the loudness (RMS) then
+ * @param {Function} loudness (seconds since the recording began) → the loudness (RMS) then, or [loudness, tone (Hz)]
  * @param {Object} [options] {arg (listen()'s), state (the AudioContext's), stopat (s: the student presses the button), and what
  *     browser() takes}
  * @returns {Promise<Object>} {text, sent (requests), told, took (s), seconds (of sound sent)}
@@ -340,7 +340,8 @@ const inRoom = async(loudness, {arg, state = 'running', stopat = 0, ...change} =
                 for (let i = 0; i < data.length; i++) {
                     const at = now - (data.length - i) / 48000;
                     // As loud above zero as below.
-                    data[i] = at < 0 || state !== 'running' ? 0 : loudness(at) * (i % 2 ? 1 : -1);
+                    const [loud, tone] = at < 0 || state !== 'running' ? [0] : [loudness(at)].flat();
+                    data[i] = loud * (tone ? Math.SQRT2 * Math.sin(2 * Math.PI * tone * at) : i % 2 ? 1 : -1);
                 }
             }};
         }
@@ -376,7 +377,7 @@ const inRoom = async(loudness, {arg, state = 'running', stopat = 0, ...change} =
 };
 
 /** Somebody speaks this loud between these seconds, in syllables, over the room's own sound. */
-const voice = (from, to, loud, room = 0) => (at) => at > from && at < to && at % 0.3 < 0.22 ? loud : room;
+const voice = (from, to, loud, room = 0) => (at) => at > from && at < to && at % 0.3 < 0.22 ? [loud, 140] : room;
 
 /** Bug (2026-12-26): a speech model makes "Thank you." of noise, which automatic sending made the student's line. */
 test('when nobody speaks nothing is sent to the speech server', async() => {
@@ -387,6 +388,8 @@ test('when nobody speaks nothing is sent to the speech server', async() => {
         ['a fan the browser takes out after a while', (at) => at < 11 ? 0.019 : Math.max(0.006, 0.019 - (at - 11) * 0.006)],
         ['a fan that starts', (at) => at < 4 ? 0.001 : 0.03],
         ['a click', (at) => at > 2 && at < 2.03 ? 0.5 : 0.001],
+        ['rustling', (at) => at > 2 && at % 1.3 < 0.4 ? 0.1 : 0.001],
+        ['somebody knocks on the table', (at) => at > 2 && at % 1.3 < 0.2 ? [0.2, 50] : 0.001],
     ]) {
         const {text, sent, told} = await inRoom(loudness);
         assert.deepEqual([what, text, sent, told], [what, '', 0, ['micempty']]);
@@ -427,6 +430,34 @@ test('who begins late may speak as long, and the silence before is not sent', as
     assert.equal(text, 'Hello.');
     assert.ok(took > 21.8 && took < 22.6, `it ended after ${took} s`);
     assert.ok(seconds > 15 && seconds < 16.5, `${seconds} s were sent; the server takes 20`);
+});
+
+/** The owner's report (2026-12-26): with a little noise around, lines came that nobody had said. */
+test('once the student has spoken, a voice much softer than theirs is somebody else', async() => {
+    const kept = {};
+    globalThis.sessionStorage = {getItem: (key) => kept[key] ?? null, setItem: (key, value) => {
+        kept[key] = value;
+    }};
+    const own = voice(1, 3, 0.1, 0.001);
+    const other = voice(1, 6, 0.012, 0.001);
+    const hands = {arg: {quiet: true}};
+    assert.equal((await inRoom(own, hands)).sent, 1);
+    assert.deepEqual([(await inRoom(other, hands)).sent, (await inRoom(other, {...hands, userid: 6})).sent], [0, 1], 'each has a voice');
+    assert.equal((await inRoom(voice(1, 3, 0.04, 0.001), hands)).sent, 1, 'they may speak softly');
+    const both = await inRoom((at) => at < 7 ? other(at) : voice(7, 9, 0.1, 0.001)(at), hands);
+    assert.equal(both.sent, 1);
+    assert.ok(both.seconds < 3.3, `only the student is sent, not ${both.seconds} s`);
+    // They sit further away now: the button is pressed, nothing is heard, and the next time it is.
+    const pressed = await inRoom(other);
+    assert.deepEqual([pressed.sent, pressed.told], [0, ['micempty']]);
+    assert.equal((await inRoom(other)).sent, 1);
+    delete globalThis.sessionStorage;
+});
+
+test('the sound after the last word is not sent', async() => {
+    const {sent, seconds} = await inRoom(voice(1, 3, 0.1, 0.002));
+    assert.equal(sent, 1);
+    assert.ok(seconds > 2.7 && seconds < 3.2, `${seconds} s were sent`);
 });
 
 test('a microphone that opened by itself: no speech for the browser is no news, a microphone that fails is', async() => {

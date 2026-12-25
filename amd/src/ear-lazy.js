@@ -14,8 +14,9 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Whether somebody speaks into the microphone, and when. Speech is what stands out from the sound of the room itself: a quiet
- * voice in a quiet room counts, a fan does not.
+ * Whether somebody speaks into the microphone, and when. Speech stands out from the sound of the room itself, has the tone of a
+ * voice, and is about as loud as this person was before: a quiet voice in a quiet room counts; a fan, a knock, a rustle, and
+ * somebody else further away do not.
  *
  * @module     vrroomcharacter_ai/ear-lazy
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -41,6 +42,21 @@ const LEAST = 0.004;
 const SURE = 0.03;
 /** Once somebody has spoken, less than this share of their loudest is silence: breath, or somebody far away. */
 const FADED = 0.1;
+/** Speech with pauses no longer than so many parts (0.5 s) is one phrase. */
+const PAUSE = 12;
+/** So many parts of a phrase have the tone of a voice at the least: "no" has five or more. */
+const TONE = 3;
+/** A tone repeats itself so exactly (1: without any change). */
+const REPEATS = 0.6;
+/** The tones of voices, in Hz, from a deep man's to a child's. */
+const DEEPEST = 70;
+const HIGHEST = 400;
+/** What a tone is looked for in has about so many samples in a second. */
+const TONE_RATE = 4000;
+/** A phrase is at least this share (-12 dB) as loud as the person usually is. */
+const AS_USUAL = 0.25;
+/** A phrase is as loud as its parts are but for the loudest fifth. */
+const LOUDNESS = 0.8;
 
 /**
  * How loud speech is at the least in each stretch.
@@ -63,32 +79,95 @@ const speechLevels = (loud) => {
 };
 
 /**
+ * How loud a sound is.
+ *
+ * @param {Float32Array} samples
+ * @returns {number} RMS, 0..1
+ */
+export const loudnessOf = (samples) => Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length);
+
+/**
+ * Whether a sound has the tone of a voice: it repeats itself as often in a second as vocal cords do.
+ *
+ * @param {Float32Array} samples One part
+ * @param {number} rate Samples in a second
+ * @returns {boolean}
+ */
+export const hasTone = (samples, rate) => {
+    const step = Math.max(1, Math.round(rate / TONE_RATE));
+    const few = Array.from({length: Math.floor(samples.length / step)},
+        (none, i) => samples.subarray(i * step, (i + 1) * step).reduce((sum, v) => sum + v, 0) / step);
+    const mean = few.reduce((sum, v) => sum + v, 0) / few.length;
+    const wave = few.map((v) => v - mean);
+    const alike = (lag) => {
+        let both = 0;
+        let one = 0;
+        let other = 0;
+        for (let i = lag; i < wave.length; i++) {
+            both += wave[i] * wave[i - lag];
+            one += wave[i] ** 2;
+            other += wave[i - lag] ** 2;
+        }
+        return both / (Math.sqrt(one * other) || 1);
+    };
+    // Every sound is like itself a moment later. A tone becomes unlike itself first, and then like itself again; a thud does not.
+    let lag = 1;
+    const longest = Math.floor(rate / step / DEEPEST);
+    while (lag < longest && alike(lag) > 0) {
+        lag++;
+    }
+    for (lag = Math.max(lag, Math.floor(rate / step / HIGHEST)); lag <= longest; lag++) {
+        if (alike(lag) >= REPEATS) {
+            return true;
+        }
+    }
+    return false;
+};
+
+/**
  * Where in these parts somebody speaks.
  *
  * @param {number[]} loud The loudness of each part, the newest last
- * @returns {number[]} The first part of speech and the last; [-1, -1] when there is none
+ * @param {boolean[]} tones Whether each part has the tone of a voice
+ * @param {number} [usual] How loud this person usually is; 0 when that is not known
+ * @returns {Object} {first, last (the first part of speech and the last; -1 when there is none), loud (how loud it is), faint
+ *     (there was a voice, but not as loud as usual)}
  */
-export const speechIn = (loud) => {
+export const speechIn = (loud, tones, usual = 0) => {
     const levels = speechLevels(loud);
     // Each part is as loud as the quietest of the last three.
     const held = loud.map((none, i) => i < WORD - 1 ? 0 : Math.min(...loud.slice(i - WORD + 1, i + 1)));
     const spoken = held.map((v, i) => v > levels[Math.floor(i / STRETCH)]);
-    const first = spoken.indexOf(true);
-    if (first < 0) {
-        return [-1, -1];
-    }
     const still = FADED * held.reduce((most, v, i) => spoken[i] ? Math.max(most, v) : most, 0);
-    return [first - WORD + 1, held.map((v, i) => spoken[i] && v > still).lastIndexOf(true)];
+    const phrases = [];
+    spoken.forEach((is, i) => {
+        if (is && i - (phrases.at(-1)?.at(-1) ?? -Infinity) <= PAUSE) {
+            phrases.at(-1).push(i);
+        } else if (is) {
+            phrases.push([i]);
+        }
+    });
+    const loudness = (parts) => parts.map((i) => loud[i]).sort((x, y) => x - y)[Math.floor(parts.length * LOUDNESS)];
+    const toned = (parts) => tones.slice(parts[0] - WORD + 1, parts.at(-1) + 1).filter(Boolean).length;
+    const near = phrases.filter((parts) => loudness(parts) >= usual * AS_USUAL);
+    if (!near.some((parts) => toned(parts) >= TONE)) {
+        return {first: -1, last: -1, loud: 0, faint: phrases.some((parts) => toned(parts) >= TONE)};
+    }
+    // Who speaks also says "it" and "of", which have little tone.
+    const own = near.filter((parts) => toned(parts) > 0).flat();
+    const last = own.filter((i) => held[i] > still).at(-1) ?? own.at(-1);
+    return {first: own[0] - WORD + 1, last, loud: loudness(own), faint: false};
 };
 
 /**
  * Listens along with a recording that begins now.
  *
  * @param {MediaStream} stream
+ * @param {number} [usual] How loud this person usually is; 0 when that is not known
  * @returns {Object|null} {look() → {deaf (the browser gives no sound to look at), first, last (when speech began and when it
- *     ended, as Date.now(); 0 when nobody has spoken)}, close()}; null when the browser cannot
+ *     ended, as Date.now(); 0 when nobody has spoken), loud, faint (speechIn()'s)}, close()}; null when the browser cannot
  */
-export const createEar = (stream) => {
+export const createEar = (stream, usual = 0) => {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextClass) {
         return null;
@@ -101,6 +180,7 @@ export const createEar = (stream) => {
     const size = Math.round(audio.sampleRate * PART / 1000);
     const ms = size / audio.sampleRate * 1000;
     const loud = [];
+    const tones = [];
     const ends = [];
     let heard = Date.now();
     return {
@@ -115,11 +195,13 @@ export const createEar = (stream) => {
             }
             for (; now - heard >= ms; heard += ms) {
                 const at = Math.max(0, SAMPLES - Math.round((now - heard) / 1000 * audio.sampleRate));
-                loud.push(Math.sqrt(data.subarray(at, at + size).reduce((sum, v) => sum + v * v, 0) / size));
+                const part = data.subarray(at, at + size);
+                loud.push(loudnessOf(part));
+                tones.push(hasTone(part, audio.sampleRate));
                 ends.push(heard + ms);
             }
-            const [first, last] = speechIn(loud);
-            return {deaf: !loud.length, first: first < 0 ? 0 : ends[first] - ms, last: last < 0 ? 0 : ends[last]};
+            const {first, last, ...speech} = speechIn(loud, tones, usual);
+            return {...speech, deaf: !loud.length, first: first < 0 ? 0 : ends[first] - ms, last: last < 0 ? 0 : ends[last]};
         },
         close() {
             audio.close();

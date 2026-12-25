@@ -3,6 +3,16 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- What the microphone hears goes to the speech server only when it has the tone of a voice and is, from the second time on, at
+  least a quarter as loud as the student usually is. Knocks, rustling, breath and people further away no longer become the
+  student's line. How loud each person is stays in their browser tab (`sessionStorage`). A student whom the microphone does not
+  hear after they pressed the button is measured anew.
+- The sound after the last word is no longer sent.
+
 ## [0.1.2] - 2026-12-26
 
 `mod_vrroom` 0.2.9 (2026122402) or later, as before. No database change.
