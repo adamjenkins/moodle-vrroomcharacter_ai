@@ -5,6 +5,10 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-26
+
+`mod_vrroom` 0.2.9 (2026122402) or later, as before; talking without hands comes with 0.2.11. No database change.
+
 ### Changed
 
 - What the microphone hears goes to the speech server only when it has the tone of a voice and is, from the second time on, at
