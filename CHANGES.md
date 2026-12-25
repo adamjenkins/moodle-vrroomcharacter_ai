@@ -1,6 +1,6 @@
 # Changes
 
-## [Unreleased]
+## 0.1.2 (beta)
 
 Needs Moodle 5.3 and VR room (`mod_vrroom`) 0.2.9 (2026122402) or later, as before. No database change.
 
@@ -16,24 +16,6 @@ Needs Moodle 5.3 and VR room (`mod_vrroom`) 0.2.9 (2026122402) or later, as befo
 - An altered backup can no longer keep characters from answering.
 
 The last three points were found in our own audit.
-
-## 0.1.1 (beta)
-
-Needs Moodle 5.3 and VR room (`mod_vrroom`) 0.2.9 (2026122402) or later.
-
-- **The microphone works with Ollama.** Browsers record WebM or MP4, and Ollama refused the WebM; the page now sends WAV, which speech
-  servers read.
-- When the microphone does not work, the student is told why in a few words, and can type.
-- A recording ends soon after the last word also where the room is drawn slowly. Before, it could go on to its limit of 15 seconds.
-- When one line of the student's has done all that was left, the character asks if there is anything else, and the talk ends
-  with the next line. Before, they said one short sentence and the student did not know that anybody waited for them.
-- A student's question is less often passed over. Of 54 questions from real talks, 4 got no answer before, and none in the same
-  test now. And a wrong guess with a question mark ("Two pounds?") gets no yes, also when the AI takes it for a question.
-- Who asks what a word means ("Sorry, what does loose mean?") is told what it means.
-- The transcript says in words that a student asked to hear a line again or did not understand; it showed
-  `[[strategy_not-understood]]`.
-- The goals report and the transcript count the hints a character says when the student presses *Hint* too. Before, they counted
-  only the hints on the screen.
 
 Known limits:
 
