@@ -320,6 +320,18 @@ class spoken {
     }
 
     /**
+     * Whether a question of the student's is itself what met a goal, or a part of it.
+     *
+     * @param string $question
+     * @param \stdClass $row A row of goals::rows()
+     * @return bool
+     */
+    public static function is_met_by(string $question, \stdClass $row): bool {
+        $quote = (string)$row->quote;
+        return self::asks($question) && $quote !== '' && (goals::find($quote, $question) || goals::find($question, $quote));
+    }
+
+    /**
      * Whether a sentence asks something.
      *
      * @param string $sentence

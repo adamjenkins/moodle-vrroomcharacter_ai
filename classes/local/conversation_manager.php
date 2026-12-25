@@ -836,10 +836,15 @@ class conversation_manager {
             };
             // Who asks what to say is helped by the reply.
             $answers = $answers && ($ticked || !($plan['stuck'] || $result['stuck']));
-            // Nor is a line that leads to a goal they have just met an answer.
+            // Nor is a line that leads to a goal they have just met an answer, unless their question itself met it: then what the
+            // author wrote about that very matter answers it, if it was not said yet ("Who is he?" got "Hmm, indeed.", 2026-12-25).
             $met = array_filter($rows, fn($row) => $row->timemet !== null && $row->turnid === 0);
+            $told = array_filter($met, fn($row) => $asked && spoken::is_met_by($result['asked'], $row));
+            $copies = array_map(fn($row) => in_array($row, $told, true)
+                ? array_slice($row->lines, 0, (int)$row->leads) : $row->lines, $met);
+            $follows = $inhand && in_array($inhand, $told, true) ? goals::lead(goals::to_say($rows)) : $plan['lead'];
             $answer = $answers && $result['point'] === '' ? array_reduce(
-                array_merge([$plan['lead']], ...array_values(array_map(fn($row) => $row->lines, $met))),
+                array_merge([$follows], ...array_values($copies)),
                 fn($answer, $line) => spoken::uncopied($answer, $line),
                 $result['answer']
             ) : '';

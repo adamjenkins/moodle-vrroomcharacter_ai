@@ -227,8 +227,10 @@ class goal_prompt {
                 . (!empty($plan['word'])
                     // No role explains a word: told to answer from it, gemma3:12b left this empty 9 times of 10; so, never in 12.
                     ? '  "answer": "<what that word means, in one short and easy sentence>",'
-                    : '  "answer": "<only when asked is not empty: your true answer to it in one short sentence, from your role and'
-                        . ' what you are sure of. When these do not tell you, say in your own way that you do not know.'
+                    // With "Do you like your job?" beside another question, 4 answers of 10 were about something else (2026-12-25).
+                    : '  "answer": "<only when asked is not empty: your true answer to every question in it, one short sentence'
+                        . ' each, from your role and what you are sure of. What you like, feel or think you always know: say it'
+                        . ' plainly. When a fact is asked and these do not tell it, say in your own way that you do not know.'
                         . ' Never put it off, never ask back>",');
     }
 

@@ -12,6 +12,8 @@ Two new columns in the table of the lines said.
   next lead line for its next turn, and does not lose it.
 - **Characters with points** give the last point only when the whole goal is reached. They ended talks after three friendly turns.
 - **Characters no longer say the name of their mood** ("Surprised.") or read their goal aloud.
+- Who asks about the very thing a character has brought up ("Who is he?") gets the answer. Before, they often heard only "Hmm,
+  indeed." and the next line. Two questions at once are more often both answered, and a character knows what they like.
 
 ## 0.1.4 (beta)
 

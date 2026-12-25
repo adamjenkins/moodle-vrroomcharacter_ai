@@ -24,6 +24,14 @@ All notable changes to this plugin are documented here. The format follows
 - For characters with points, while one point is missing: the AI gives it only when the student has done all that the goal asks.
 - The AI is told to let its mood be heard and never to name it, and that its closing words are never the goal itself.
 
+### Fixed
+
+- What an author's line says of a matter answers a question about it that met the line's own goal, when it was not said yet
+  (`spoken::is_met_by()`). It was taken out as a line that leads to a goal already met: "Who is Mr Westinghouse?" got only "Hmm,
+  indeed." in 9 of 20 talks, and in none of 20 now.
+- `answer` asks for every question in the student's turn, and says that a character always knows what they like, feel or think. "Do
+  you like your job?" beside another question got a strange answer or "I don't know" from gemma3:12b.
+
 ## [0.1.4] - 2026-12-29
 
 `mod_vrroom` 0.2.9 (2026122402) or later, as before; talking in a headset comes with 0.2.12. No database change.

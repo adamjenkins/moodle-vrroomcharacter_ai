@@ -500,6 +500,33 @@ final class leading_talk_test extends \advanced_testcase {
     }
 
     /**
+     * Bug (Mr Gaffney, "Who is Mr Westinghouse?", 2026-12-25): the question met the goal, the AI answered it with the author's next
+     * line about him, and that was taken out as a line that leads to a goal already met. The student only heard "Hmm, indeed."
+     * What the line tells is the answer; what it asks is not said, nor what was said before.
+     *
+     * @return void
+     */
+    public function test_the_authors_line_may_answer_the_question_that_met_its_goal(): void {
+        $asks = fn(string $asked, string $quote, string $answer) => ['asked' => $asked, 'answer' => $answer]
+            + self::answer('Hmm, indeed.', [1 => $quote]);
+        $question = 'Are you OK? How do you feel?';
+        // The line that would have come next.
+        $talk = $this->kuba_talks([$asks($question, $question, self::SORRY[0])]);
+        $this->assertSame(self::SORRY[0] . ' ' . self::WRONG[0], $this->say($talk, $question)['text']);
+        foreach ([$question, 'How do you feel?'] as $quote) {
+            $talk = $this->kuba_talks([$asks($question, $quote, self::SORRY[1])]);
+            $this->assertSame('I feel terrible. ' . self::WRONG[0], $this->say($talk, $question)['text'], $quote);
+        }
+        // Not what they have just heard.
+        $talk = $this->kuba_talks([self::answer('Hm.'), $asks($question, $question, self::SORRY[0])]);
+        $this->assertSame('Hm. ' . self::SORRY[0], $this->say($talk, 'It is late.')['text']);
+        $this->assertStringNotContainsString(self::SORRY[0], $this->say($talk, $question)['text']);
+        // Nor when something else met the goal.
+        $talk = $this->kuba_talks([$asks('Is it late?', 'Are you OK?', self::SORRY[1])]);
+        $this->assertSame('Hmm, indeed. ' . self::WRONG[0], $this->say($talk, 'Are you OK? Is it late?')['text']);
+    }
+
+    /**
      * What stays: a guess with a question mark that is itself what met the goal, or one with an amount beside it, gets no yes.
      *
      * @return void
@@ -589,6 +616,8 @@ final class leading_talk_test extends \advanced_testcase {
         $this->say($talk, 'I make pasta tonight.');
         $this->assertStringContainsString('they said "Do you like pasta?"', $this->prompts[0]);
         $this->assertStringNotContainsString('they said "', $this->prompts[1]);
+        // And for its own taste, which no role tells ("Do you like your job?", 2026-12-25).
+        $this->assertStringContainsString('What you like, feel or think you always know', $this->prompts[0]);
     }
 
     /**
