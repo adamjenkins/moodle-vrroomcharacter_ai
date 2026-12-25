@@ -7,16 +7,31 @@ All notable changes to this plugin are documented here. The format follows
 
 `mod_vrroom` 0.2.9 (2026122402) or later, as before. No database change.
 
+### Added
+
+- A warning at *Speech recognition model* on the settings page when the speech server speaks but does not listen, as no model is
+  set there. It says that the browser's own speech recognition is used, or that nobody can use the microphone.
+- For hands-free talk in a later VR room: `listen({quiet: true})`, for a microphone that opened by itself, waits 8 s for the first
+  word and does not tell the student when nothing was heard. What is wrong with the microphone is still told. A VR room that calls
+  `listen()` works as before.
+
+### Fixed
+
+- A recording in which nobody speaks is no longer sent to the speech server: `lfm3-audio` made "Thank you." of noise. The new
+  module `ear-lazy` takes as speech what is twice as loud as the room's own sound for 0.12 s, not what is over a fixed
+  level (0.03): a quiet voice counts, a fan or a click does not. Where the browser gives no sound to look at, all is sent as before.
+- The limit of 15 s counts from the first word, and the silence before it is not sent; it counted from the press of the button.
+
 ### Security
 
-- The server decides which of a character's talks begins (`openings`), by its own record of the attempt. `start` took the line the
-  browser named, so a student could meet the shorter list of goals of another point of the story for the same ending. New
-  parameter `asksagain`: the page is told when that record is behind it (`error:storybehind`) and asks three times more, as the
-  room sends what the student did every two seconds. A preview has no record and goes by the page, as before.
-- A restore stores no `waitsince` and `waitasked`, and no time still to come. Three such conversations in an altered backup kept
-  everybody on the site waiting for the AI. `waiting_room` and `make_voices` pass over times still to come as well.
-- The notice before the microphone is remembered for the person and for its text; it was remembered for the browser's tab, so the
-  next student at a shared computer was not asked.
+- The server decides which of a character's talks begins, by its own record of the attempt. It went by what the page said, so a
+  student could meet the goals of another point of the story. `vrroomcharacter_ai_start` has a new optional parameter,
+  `asksagain`: the page is told when that record is behind it (`error:storybehind`) and asks again. A preview has no record and
+  goes by the page, as before. Found in our own audit.
+- A restored conversation waits for nothing and has no time still to come; an altered backup could keep characters from answering.
+  Found in our own audit.
+- **Privacy:** the notice before the microphone is remembered for the person and for its text; it was remembered for the browser's
+  tab, so the next student at a shared computer was not asked.
 
 ### Changed
 

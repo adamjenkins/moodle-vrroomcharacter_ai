@@ -54,7 +54,8 @@ the AI's own goal counts.
    its key if it needs one. For an Ollama server with the model `lfm3-audio` its address is enough.
 2. Enter the speech model and the default voices, one female and one male.
 3. For students who speak, enter a speech recognition model that the same server offers (`/v1/audio/transcriptions`); on
-   Ollama `lfm3-audio` does both. **The site needs HTTPS**: over plain HTTP browsers do not give a page the microphone.
+   Ollama `lfm3-audio` does both. Left empty, the server does not listen, and the settings page says so. **The site needs
+   HTTPS**: over plain HTTP browsers do not give a page the microphone.
 
 Without a speech server the browser's own voices and recognition are used, where the browser has them. If your server is on
 your own network, allow its address and port in *Site administration > General > Security > HTTP security*.

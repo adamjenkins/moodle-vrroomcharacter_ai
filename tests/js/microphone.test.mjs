@@ -20,7 +20,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {test} from 'node:test';
+import {mock, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createSource} from 'vrroomcharacter_ai/source-lazy';
 
@@ -297,4 +297,150 @@ test('each person agrees to the notice, and again when it says something else', 
     assert.equal(await speaks(1, 'Your voice goes to B.'), 1);
     delete globalThis.sessionStorage;
     assert.deepEqual(asked.slice(1), [[2, 'Your voice goes to A.'], [2, 'Your voice goes to A.'], [1, 'Your voice goes to B.']]);
+});
+
+/**
+ * Listens in a room that sounds like this, with the clock run by hand.
+ *
+ * @param {Function} loudness (seconds since the recording began) → the loudness (RMS) then
+ * @param {Object} [options] {arg (listen()'s), state (the AudioContext's), stopat (s: the student presses the button), and what
+ *     browser() takes}
+ * @returns {Promise<Object>} {text, sent (requests), told, took (s), seconds (of sound sent)}
+ */
+const inRoom = async(loudness, {arg, state = 'running', stopat = 0, ...change} = {}) => {
+    const {source, sent, told} = browser(change);
+    mock.timers.enable({apis: ['setTimeout', 'setInterval', 'Date'], now: 1000000});
+    let began = 0;
+    let length = 0;
+    globalThis.MediaRecorder = class {
+        state = 'inactive';
+        mimeType = 'audio/webm';
+        start() {
+            this.state = 'recording';
+            began = Date.now();
+        }
+        stop() {
+            this.state = 'inactive';
+            length = (Date.now() - began) / 1000;
+            this.ondataavailable({data: new Blob(['WEBM'])});
+            this.onstop();
+        }
+    };
+    globalThis.OfflineAudioContext = class {
+        decodeAudioData() {
+            return Promise.resolve({numberOfChannels: 1, sampleRate: 100, getChannelData: () => new Float32Array(length * 100)});
+        }
+    };
+    globalThis.AudioContext = class {
+        sampleRate = 48000;
+        state = state;
+        createAnalyser() {
+            return {getFloatTimeDomainData: (data) => {
+                const now = (Date.now() - began) / 1000;
+                for (let i = 0; i < data.length; i++) {
+                    const at = now - (data.length - i) / 48000;
+                    // As loud above zero as below.
+                    data[i] = at < 0 || state !== 'running' ? 0 : loudness(at) * (i % 2 ? 1 : -1);
+                }
+            }};
+        }
+        createMediaStreamSource() {
+            return {connect: () => undefined};
+        }
+        close() {
+            this.state = 'closed';
+        }
+    };
+    try {
+        let result = null;
+        const listening = source.listen(arg).then((text) => {
+            result = {text, took: length};
+            return text;
+        });
+        listening.catch(() => undefined);
+        for (let i = 0; i < 700 && !result; i++) {
+            await new Promise((resolve) => setImmediate(resolve));
+            if (stopat && began && Date.now() - began >= stopat * 1000) {
+                source.listen.stop();
+            }
+            mock.timers.tick(50);
+        }
+        await new Promise((resolve) => setImmediate(resolve));
+        const seconds = sent.length ? (Buffer.from(sent[0].audio, 'base64').length - 44) / 200 : 0;
+        return {...result, sent: sent.length, told, seconds};
+    } finally {
+        source.close();
+        mock.timers.reset();
+        delete globalThis.AudioContext;
+    }
+};
+
+/** Somebody speaks this loud between these seconds, in syllables, over the room's own sound. */
+const voice = (from, to, loud, room = 0) => (at) => at > from && at < to && at % 0.3 < 0.22 ? loud : room;
+
+/** Bug (2026-12-26): a speech model makes "Thank you." of noise, which automatic sending made the student's line. */
+test('when nobody speaks nothing is sent to the speech server', async() => {
+    for (const [what, loudness] of [
+        ['silence', () => 0],
+        ['a fan', (at) => 0.05 + 0.005 * Math.sin(at * 7)],
+        // As measured in Chromium.
+        ['a fan the browser takes out after a while', (at) => at < 11 ? 0.019 : Math.max(0.006, 0.019 - (at - 11) * 0.006)],
+        ['a fan that starts', (at) => at < 4 ? 0.001 : 0.03],
+        ['a click', (at) => at > 2 && at < 2.03 ? 0.5 : 0.001],
+    ]) {
+        const {text, sent, told} = await inRoom(loudness);
+        assert.deepEqual([what, text, sent, told], [what, '', 0, ['micempty']]);
+    }
+});
+
+test('a quiet voice is heard, and one in a loud room, and a word cut short by the button', async() => {
+    for (const [what, loudness, options] of [
+        ['quiet', voice(1, 3, 0.012, 0.001), {}],
+        ['quiet with a hum', voice(1, 3, 0.02, 0.006), {}],
+        ['loud room', voice(1, 3, 0.15, 0.05), {}],
+        ['at once', voice(0, 2.5, 0.1, 0.002), {}],
+        ['a short word', voice(0, 0.22, 0.05, 0.002), {stopat: 0.4}],
+    ]) {
+        const {text, sent, took} = await inRoom(loudness, options);
+        assert.deepEqual([what, text, sent], [what, 'Hello.', 1]);
+        assert.ok(took < 5.2, `${what}: it ends soon after the words, not after ${took} s`);
+    }
+});
+
+test('a browser that gives no sound to look at sends the recording as it is', async() => {
+    const {text, sent, took} = await inRoom(() => 0, {state: 'suspended', arg: {quiet: true}});
+    assert.deepEqual([text, sent, Math.round(took)], ['Hello.', 1, 15]);
+});
+
+test('a microphone that opened by itself gives up after 8 s and says nothing of it', async() => {
+    const {text, sent, told, took} = await inRoom(() => 0.001, {arg: {quiet: true}});
+    assert.deepEqual([text, sent, told, Math.round(took)], ['', 0, [], 8]);
+    const pressed = await inRoom(() => 0.001, {arg: {quiet: false}});
+    assert.deepEqual([pressed.told, Math.round(pressed.took)], [['micempty'], 15]);
+    // Heard, but the server finds no words in it.
+    const none = await inRoom(voice(1, 2, 0.1), {arg: {quiet: true}, answer: () => ({text: ''})});
+    assert.deepEqual([none.text, none.sent, none.told], ['', 1, []]);
+});
+
+test('who begins late may speak as long, and the silence before is not sent', async() => {
+    const {text, took, seconds} = await inRoom(voice(7, 40, 0.1, 0.002), {arg: {quiet: true}});
+    assert.equal(text, 'Hello.');
+    assert.ok(took > 21.8 && took < 22.6, `it ended after ${took} s`);
+    assert.ok(seconds > 15 && seconds < 16.5, `${seconds} s were sent; the server takes 20`);
+});
+
+test('a microphone that opened by itself: no speech for the browser is no news, a microphone that fails is', async() => {
+    const none = browser({fallback: true, Recognition: recognition('', 'no-speech')});
+    delete globalThis.MediaRecorder;
+    const page = () => createSource({policy: true, userid: 5, speech: {listen: 'browser'}}, {cmid: 2, attemptid: 3, characterid: 'c'});
+    assert.equal(await page().listen({quiet: true}), '');
+    await settled();
+    assert.deepEqual(none.told, []);
+    await assert.rejects(page().listen());
+    await settled();
+    assert.deepEqual(none.told, ['micempty']);
+    const blocked = browser({refuses: 'NotAllowedError'});
+    await assert.rejects(blocked.source.listen({quiet: true}));
+    await settled();
+    assert.deepEqual(blocked.told, ['micblocked']);
 });

@@ -284,7 +284,7 @@ class server {
         if ($audio === '' || strlen($audio) > self::MAX_UPLOAD_BYTES || !isset(self::UPLOAD_TYPES[$mimetype])) {
             throw new \moodle_exception('error:speechfailed', 'vrroomcharacter_ai');
         }
-        // The page stops after 15 seconds; what comes from elsewhere may be hours in few bytes.
+        // The page sends 16 seconds at the most; what comes from elsewhere may be hours in few bytes.
         $seconds = recording::seconds($audio, $mimetype, self::MAX_SECONDS);
         if ($seconds === null || $seconds > self::MAX_SECONDS) {
             throw new \moodle_exception('error:speechfailed', 'vrroomcharacter_ai');

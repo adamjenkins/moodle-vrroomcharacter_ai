@@ -34,21 +34,20 @@ import PolicyModal from 'core_ai/policymodal';
 import {getPolicyStatus as serverPolicyStatus} from 'core_ai/repository';
 import {getString} from 'core/str';
 import {add as addToast, addToastRegion} from 'core/toast';
+import {createEar} from 'vrroomcharacter_ai/ear-lazy';
 import {playLine, rateFor} from 'vrroomcharacter_ai/player-lazy';
 import {toWav} from 'vrroomcharacter_ai/wav-lazy';
 
-/** Longest recording, in ms. */
+/** Longest recording, in ms from the first word (the server takes 20 s). */
 const MAX_RECORDING = 15000;
+/** How long (ms) to wait for the first word, when the microphone opened by itself; else MAX_RECORDING. */
+const QUIET_WAIT = 8000;
+/** What is sent begins so long (ms) before the first word. */
+const BEFORE_SPEECH = 500;
 /** Silence after speech that ends a recording, in ms. */
 const SILENCE_END = 1500;
-/** Loudness (RMS, 0..1) taken as speech. */
-const SPEECH_LEVEL = 0.03;
 /** How often (ms) a recording is looked at for silence. Not with the frames: a slow room draws one in seconds, a headset none. */
 const LOOK = 250;
-/** How many samples are looked at each time: the most an analyser keeps (0.7 s), so that no word falls between two looks. */
-const LOOK_SAMPLES = 32768;
-/** The loudness is taken of so many samples at a time. */
-const LOUD_SAMPLES = 2048;
 /** How long (ms) the browser's speech recognition may take to begin: without HTTPS, and with (it may ask the student first). */
 const RECOGNITION_HTTP = 5000;
 const RECOGNITION_BEGIN = 30000;
@@ -298,75 +297,68 @@ const microphoneWords = (e) => {
 };
 
 /**
- * How long ago the last speech in these samples was.
+ * Whether a recording has gone on long enough.
  *
- * @param {Float32Array} data The newest last
- * @param {number} rate Samples a second
- * @returns {number} In ms; -1 when there is none
+ * @param {number} began When it began, as Date.now()
+ * @param {Object|undefined} heard What the ear has heard; none when the browser cannot look
+ * @param {boolean} quiet The microphone opened by itself
+ * @returns {boolean}
  */
-const lastSpeech = (data, rate) => {
-    for (let end = data.length; end >= LOUD_SAMPLES; end -= LOUD_SAMPLES) {
-        const part = data.subarray(end - LOUD_SAMPLES, end);
-        if (Math.sqrt(part.reduce((sum, v) => sum + v * v, 0) / LOUD_SAMPLES) > SPEECH_LEVEL) {
-            return (data.length - end) / rate * 1000;
-        }
+const isOver = (began, heard, quiet) => {
+    const now = Date.now();
+    if (heard?.first) {
+        return now - heard.last > SILENCE_END || now - heard.first >= MAX_RECORDING;
     }
-    return -1;
+    return now - began >= (quiet && heard && !heard.deaf ? QUIET_WAIT : MAX_RECORDING);
 };
 
 /**
- * Records the student until they stop, fall silent after speaking, or MAX_RECORDING passes.
+ * Records the student until they stop, fall silent after speaking, say nothing at all, or have spoken for MAX_RECORDING.
  *
  * @param {Object} control {stop: function|null, closed: boolean}; stop is set while recording
- * @returns {Promise<Blob>} Empty when the talk was closed before it began
+ * @param {boolean} quiet The microphone opened by itself
+ * @returns {Promise<Object>} {blob (empty when nobody spoke, or the talk was closed before it began), from (ms into it: what is
+ *     before is silence)}
  */
-const record = async(control) => {
+const record = async(control, quiet) => {
     const stream = await navigator.mediaDevices.getUserMedia({audio: true});
     if (control.closed) {
         // Closed while the browser asked for the microphone.
         stream.getTracks().forEach((t) => t.stop());
-        return new Blob([]);
+        return {blob: new Blob([]), from: 0};
     }
     const recorder = new MediaRecorder(stream);
     const chunks = [];
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    const audio = AudioContextClass ? new AudioContextClass() : null;
-    let timer = null;
-    let look = null;
+    const ear = createEar(stream);
+    const began = Date.now();
+    let looking = null;
+    let heard;
     const done = new Promise((resolve) => {
         recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
         recorder.onstop = () => {
-            clearTimeout(timer);
-            clearInterval(look);
+            clearInterval(looking);
+            // The last word may have come since the last look.
+            heard = ear?.look();
             stream.getTracks().forEach((t) => t.stop());
-            audio?.close();
+            ear?.close();
             resolve(new Blob(chunks, {type: recorder.mimeType || 'audio/webm'}));
         };
     });
     const stop = () => recorder.state === 'recording' && recorder.stop();
     control.stop = stop;
     recorder.start();
-    timer = setTimeout(stop, MAX_RECORDING);
-
-    if (audio) {
-        // End on silence after speech.
-        const analyser = audio.createAnalyser();
-        analyser.fftSize = LOOK_SAMPLES;
-        audio.createMediaStreamSource(stream).connect(analyser);
-        const data = new Float32Array(LOOK_SAMPLES);
-        let spoke = 0;
-        look = setInterval(() => {
-            analyser.getFloatTimeDomainData(data);
-            const ago = lastSpeech(data, audio.sampleRate);
-            spoke = ago < 0 ? spoke : Date.now() - ago;
-            if (spoke && Date.now() - spoke > SILENCE_END) {
-                stop();
-            }
-        }, LOOK);
-    }
+    looking = setInterval(() => {
+        if (isOver(began, ear?.look(), quiet)) {
+            stop();
+        }
+    }, LOOK);
     const blob = await done;
     control.stop = null;
-    return blob;
+    if (heard && !heard.deaf && !heard.first) {
+        // Speech recognition makes words of silence and noise.
+        return {blob: new Blob([]), from: 0};
+    }
+    return {blob, from: heard?.first ? Math.max(0, heard.first - began - BEFORE_SPEECH) : 0};
 };
 
 /**
@@ -701,12 +693,12 @@ export const createSource = (config, context) => {
     if (serverListen || browserListen) {
         // Once the server has failed, the browser listens for the rest of the talk, where it can.
         let serverFailed = false;
-        const listenAtServer = async() => {
-            const blob = await record(recording);
+        const listenAtServer = async(quiet) => {
+            const {blob, from} = await record(recording, quiet);
             if (closed || !blob.size) {
                 return '';
             }
-            const wav = await toWav(blob);
+            const wav = await toWav(blob, from);
             const result = await call('vrroomcharacter_ai_transcribe', {
                 conversationid,
                 mimetype: wav.type,
@@ -714,10 +706,10 @@ export const createSource = (config, context) => {
             });
             return result.text;
         };
-        const listenOnce = async() => {
+        const listenOnce = async(quiet) => {
             if (serverListen && !serverFailed) {
                 try {
-                    return await listenAtServer();
+                    return await listenAtServer(quiet);
                 } catch (e) {
                     if (closed || !browserListen || MIC_WRONG[e.name]) {
                         throw e;
@@ -734,21 +726,26 @@ export const createSource = (config, context) => {
          * Records the student's voice and gives the text (the consent notice first, once a session). When nothing comes of it they
          * are told, and can type.
          *
-         * @returns {Promise<string>}
+         * @param {Object} [options]
+         * @param {boolean} [options.quiet] The microphone opened by itself: that nothing was heard is no news to the student
+         * @returns {Promise<string>} '' when nothing was heard
          */
-        const listen = async() => {
+        const listen = async({quiet = false} = {}) => {
             await ensureConsent(speech.consent, config.userid);
             if (closed) {
                 return '';
             }
             stopSpeaking();
             try {
-                const text = await listenOnce();
-                if (!closed && !text) {
+                const text = await listenOnce(quiet);
+                if (!closed && !text && !quiet) {
                     tellOfMicrophone('micempty');
                 }
                 return text;
             } catch (e) {
+                if (quiet && e.message === 'no-speech') {
+                    return '';
+                }
                 if (!closed) {
                     tellOfMicrophone(microphoneWords(e));
                 }

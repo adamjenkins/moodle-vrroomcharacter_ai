@@ -175,7 +175,7 @@ if ($hassiteconfig && $settings) {
         'mp3',
         array_combine($formats, $formats)
     ));
-    $settings->add(new admin_setting_configtext(
+    $settings->add(new \vrroomcharacter_ai\local\speech\listening_setting(
         "$c/sttmodel",
         get_string('sttmodel', $c),
         get_string('sttmodel_desc', $c),
