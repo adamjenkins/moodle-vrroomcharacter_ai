@@ -5,6 +5,16 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Talking to the characters in a VR headset, by voice: VR room asks `prepare()` for the AI policy, the notice about the microphone and
+  the browser's permission before the headset goes on. What is said about the microphone during a talk is shown in the room there. Needs
+  VR room after 0.2.11.
+
+### Fixed
+
+- In a teacher's preview the character answered nothing after its first line: the conversation's number was longer than a browser keeps.
+
 ## [0.1.3] - 2026-12-26
 
 `mod_vrroom` 0.2.9 (2026122402) or later, as before; talking without hands comes with 0.2.11. No database change.

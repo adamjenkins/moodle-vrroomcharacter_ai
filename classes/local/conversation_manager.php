@@ -81,6 +81,8 @@ class conversation_manager {
     const CONVS = 'vrroomcharacter_ai_conv';
     /** Most preview conversations kept in a session. */
     const MAX_PREVIEWS = 10;
+    /** The longest whole number a browser keeps exactly. */
+    const MAX_BROWSER_INT = 2 ** 53 - 1;
     /** @var int Seconds past the AI call's time limit after which a pending turn's lock lapses by itself. */
     const PENDING_GRACE = 20;
 
@@ -1825,7 +1827,7 @@ class conversation_manager {
         $id = (int)($conv->id ?? 0);
         if ($id >= 0) {
             do {
-                $id = -random_int(1, PHP_INT_MAX >> 1);
+                $id = -random_int(1, self::MAX_BROWSER_INT);
             } while (isset($previews[$id]));
         }
         $conv->id = $id;

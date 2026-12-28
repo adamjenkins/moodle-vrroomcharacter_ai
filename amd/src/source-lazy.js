@@ -274,10 +274,14 @@ const toBase64 = (blob) => new Promise((resolve, reject) => {
  * Says shortly what is the matter with the microphone, also in full screen. Never throws.
  *
  * @param {string} name A string of this plugin
+ * @param {Function} [tell] The room's way to say it where the page is not seen (context.tell()): true when it did
  * @returns {Promise<void>}
  */
-const tellOfMicrophone = async(name) => {
+const tellOfMicrophone = async(name, tell) => {
     try {
+        if (typeof tell === 'function' && tell(await getString(name, 'vrroomcharacter_ai'))) {
+            return;
+        }
         const full = document.fullscreenElement || document.webkitFullscreenElement;
         if (full && !full.querySelector('.toast-wrapper')) {
             await addToastRegion(full);
@@ -449,12 +453,52 @@ const recogniseInBrowser = (lang, control) => new Promise((resolve, reject) => {
 });
 
 /**
+ * How this browser can listen to the student, as the site has it.
+ *
+ * @param {Object} speech The launch config's
+ * @returns {Object} {serverListen, browserListen}
+ */
+const waysToListen = (speech) => {
+    const canRecord = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+    const canRecognise = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+    return {
+        serverListen: speech.listen === 'server' && canRecord,
+        browserListen: (speech.listen === 'browser' || (speech.listen === 'server' && speech.browserfallback)) && canRecognise,
+    };
+};
+
+/**
+ * Asks on the page all that a talk by voice will need, before a headset hides the page: the AI policy, the notice about the
+ * microphone, and the browser's own question for it.
+ *
+ * @param {Object[]} configs The launch configs of the activity's characters
+ * @returns {Promise<boolean>} Whether the student can talk by voice; rejects when they declined
+ */
+export const prepare = async(configs) => {
+    const config = configs[0];
+    const speech = config?.speech || {};
+    const {serverListen, browserListen} = waysToListen(speech);
+    if (!serverListen && !browserListen) {
+        return false;
+    }
+    await ensurePolicy(config);
+    configs.forEach((one) => {
+        one.policy = true;
+    });
+    await ensureConsent(speech.consent, config.userid);
+    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    stream.getTracks().forEach((t) => t.stop());
+    return true;
+};
+
+/**
  * Makes the free-talk source for one AI character.
  *
  * @param {Object} config The brain's launch config (brain::launch_config())
  * @param {Object} context {cmid, attemptid (0 in a teacher's preview), characterid, sceneid, name, preview,
  *     opening? (the line its script opens with now),
  *     hold? (fn), places? (fn), muted? (fn),
+ *     tell? (fn(text): says it in the room, where the page is not seen, as in a headset; true when it did),
  *     waiting? (fn: others are first; called again and again after 5 s of it),
  *     sounding? (fn(seconds): the line's voice lives, and its next sign comes within so many seconds, 5 when it does not say)}
  * @returns {Object} {start, say, goOn, repair, hush, close, hint?, listen?, speak?}
@@ -731,11 +775,7 @@ export const createSource = (config, context) => {
         };
     }
 
-    const canRecord = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
-    const canRecognise = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
-    const serverListen = speech.listen === 'server' && canRecord;
-    const browserListen = (speech.listen === 'browser' || (speech.listen === 'server' && speech.browserfallback))
-        && canRecognise;
+    const {serverListen, browserListen} = waysToListen(speech);
     if (serverListen || browserListen) {
         // Once the server has failed, the browser listens for the rest of the talk, where it can.
         let serverFailed = false;
@@ -770,7 +810,7 @@ export const createSource = (config, context) => {
                     window.console.warn('vrroomcharacter_ai: server speech recognition failed, using the browser', e);
                     serverFailed = true;
                     // What they said is gone.
-                    tellOfMicrophone('micagain');
+                    tellOfMicrophone('micagain', context.tell);
                 }
             }
             return recogniseInBrowser(speech.lang || 'en', recording);
@@ -792,7 +832,7 @@ export const createSource = (config, context) => {
             try {
                 const text = await listenOnce(quiet);
                 if (!closed && !text && !quiet) {
-                    tellOfMicrophone('micempty');
+                    tellOfMicrophone('micempty', context.tell);
                 }
                 return text;
             } catch (e) {
@@ -800,7 +840,7 @@ export const createSource = (config, context) => {
                     return '';
                 }
                 if (!closed) {
-                    tellOfMicrophone(microphoneWords(e));
+                    tellOfMicrophone(microphoneWords(e), context.tell);
                 }
                 throw e;
             }

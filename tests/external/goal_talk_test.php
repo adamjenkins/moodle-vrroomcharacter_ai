@@ -331,4 +331,17 @@ final class goal_talk_test extends \advanced_testcase {
         $this->assertSame('goal', $this->say($talk, 'It is to go.')['done']);
         $this->assertSame(0, $DB->count_records(goals::TABLE));
     }
+    /**
+     * A browser keeps whole numbers up to 2^53 - 1 only: a preview's conversation with a longer one was lost after its first line.
+     *
+     * @return void
+     */
+    public function test_preview_id_fits_a_browser(): void {
+        $fx = $this->setup_room([self::barista()]);
+        $this->fake_ai([]);
+        $this->setUser($fx->teacher);
+        $id = (int)$this->open($fx, 0)['conversationid'];
+        $this->assertLessThan(0, $id);
+        $this->assertGreaterThanOrEqual(-(2 ** 53 - 1), $id);
+    }
 }
