@@ -1,18 +1,17 @@
 # Changes
 
-## 0.1.3 (beta)
+## 0.1.4 (beta)
 
-Needs Moodle 5.3 and VR room (`mod_vrroom`) 0.2.9 (2026122402) or later, as before. No database change. For talking without hands,
-VR room 0.2.11.
+Needs Moodle 5.3 and VR room (`mod_vrroom`) 0.2.9 (2026122402) or later, as before. No database change. For talking in a VR headset,
+VR room 0.2.12.
 
-- **Noise no longer becomes the student's line.** With a speech server, the microphone passes on only what has the tone of a voice.
-  Once the student has spoken, it must also be about as loud as they usually are, so somebody further away is left out.
-- The sound after the last word is no longer sent.
-- When the student sits further away or has another microphone, they press the button and speak; if nothing is heard, the next try
-  is measured anew.
+- **Talk by voice in a VR headset.** The AI policy, the notice about the microphone and the browser's permission are asked for before
+  the headset goes on. What is said about the microphone during a talk is shown in the room.
+- **Fixed: a teacher's preview.** The character answered nothing after its first line.
 
 Known limits:
 
+- Talking in a headset was tried with a simulated headset, not yet with a real one.
 - The AI may still tick a goal for a wrong guess ("Two pounds?" for two pounds twenty). The character then says the
   right price in their next line, where the author has written it there.
 - When a student's question is itself what a goal asks for, the character may only say a word or two and go on to the next line.
