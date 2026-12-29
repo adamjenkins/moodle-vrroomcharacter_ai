@@ -129,6 +129,7 @@ In the room editor's character panel (drawn by mod_vrroom), stored on the charac
 | Opening line (`opening`) | Optional; else the scripted dialogue's first line, else a greeting by the AI. |
 | Checks understanding (`check`) | On by default, see below. |
 | Glitch lines (`glitches`), first at reply (`glitchfirst`), then every (`glitchevery`) | Optional, see below. |
+| Lost words (`lostwords`, in the editor `lostwordlines`) | Optional, see below. |
 
 The persona and the goal never reach the browser: the student would read the answer key.
 
@@ -185,6 +186,25 @@ in turn, at fixed replies, the same for every student. Start a line with its kin
 `fast: Iwasjustsaying...`, `language ja: ...`. The last line of a conversation never has one, nor does a reply to a student
 who is lost or has asked for a repeat. Needs a VR room version that shows them.
 
+### Lost words
+
+A story can take a word from the student: while they hold a certain thing of the room, this character does not hear that word from
+them, and they have to say it another way. Give the thing with a rule of the room, and write its id and the words in *Lost words*, one
+thing to a line:
+
+    n_sorry: sorry, forgive me
+
+In a room's file it is `"lostwords": [{"item": "n_sorry", "words": ["sorry", "forgive me"]}]`; both count.
+
+- Capitals, punctuation, full-width letters and simple English endings make no difference ("boxes" for "box", "carried" for "carry"),
+  and a contraction counts as its words ("I'm" for "I am"). Other words are left alone: list "apologise" too if it is to be lost.
+  Irregular forms ("broke") and other spellings are words of their own.
+- The word is taken out on the server, before the AI, the goals or the record see it. The AI is told only that a word was not heard.
+- Words for help and for stopping are always heard; add more under *Words that are never lost* in the site settings.
+- A teacher's preview holds nothing, so there every word is heard.
+- The room sends what the student did every two seconds: a word said at once after it was lost may still be heard.
+- Do not write the word in the character's role, goals or lines: the character would say it.
+
 ### Directions, and their limits
 
 A character that gives directions (a VR room setting of the character) answers "Where is …?" from the room's own list of
@@ -215,7 +235,8 @@ characters too; previews are not recorded.
 ## Privacy
 
 Conversations are stored per VR room attempt and are exported and deleted with the attempt (mod_vrroom's privacy
-provider asks this plugin). What a student says is sent to the site's AI provider through Moodle's AI subsystem;
+provider asks this plugin). With a line in which words were lost, both the whole line and what the character heard are stored. What
+a student says is sent to the site's AI provider through Moodle's AI subsystem;
 recordings for speech recognition go to the speech server (or the browser's recognition service) and are not stored.
 
 ## Licence

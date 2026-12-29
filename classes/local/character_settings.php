@@ -51,7 +51,8 @@ class character_settings {
     /** The keys of the ai object. */
     const KEYS = ['enabled', 'level', 'language', 'steps', 'effort', 'effortcounts', 'voicekind', 'voice',
         'opening', 'check',
-        'glitches', 'glitchfirst', 'glitchevery', 'goals', 'closing', 'holds', 'wants', 'knowsstory', 'voiceage'];
+        'glitches', 'glitchfirst', 'glitchevery', 'goals', 'closing', 'holds', 'wants', 'knowsstory', 'voiceage',
+        'lostwords', 'lostwordlines'];
 
     /**
      * Problems with a character's AI card, for the scene validator and the room editor.
@@ -59,9 +60,11 @@ class character_settings {
      * A character without an `ai` object has none. A card that is switched on needs the character's persona and goal.
      *
      * @param array $character The scene character
+     * @param bool $saving Whether it is about to be saved: then no word may be lost that a student needs for help or to stop. A
+     *     card that is there already stays an AI character, and keeps those words (lostwords::of_attempt())
      * @return string[] Error messages
      */
-    public static function validate(array $character): array {
+    public static function validate(array $character, bool $saving = true): array {
         if (!array_key_exists(self::KEY, $character)) {
             return [];
         }
@@ -120,6 +123,13 @@ class character_settings {
                 $bad($key);
             }
         }
+        if (array_key_exists('lostwords', $ai) || array_key_exists('lostwordlines', $ai)) {
+            $tag = is_string($language) ? conversation_manager::language(['language' => $language])[0] : '';
+            $errors = array_merge(
+                $errors,
+                lostwords::problems($ai['lostwords'] ?? [], $ai['lostwordlines'] ?? '', $saving ? $tag : null)
+            );
+        }
         $listed = array_key_exists('goals', $ai) && $ai['goals'] !== [];
         if ($listed || ($ai['closing'] ?? []) !== []) {
             $errors = array_merge($errors, goals::problems($ai['goals'] ?? [], $ai['closing'] ?? []));
@@ -157,11 +167,12 @@ class character_settings {
      * @param array $character The scene character
      * @return array|null {enabled: true, persona, goal, name, level, language, steps, effort, effortcounts, voicekind, voice,
      *     voiceage, opening,
-     *     check, glitches, glitchfirst, glitchevery, goals, closing, usualline, holds, wants}
+     *     check, glitches, glitchfirst, glitchevery, goals, closing, usualline, holds, wants,
+     *     lostwords: [{item, words}], those of the editor's field too}
      */
     public static function of(array $character): ?array {
         $ai = $character[self::KEY] ?? null;
-        if (!is_array($ai) || empty($ai['enabled']) || self::validate($character)) {
+        if (!is_array($ai) || empty($ai['enabled']) || self::validate($character, false)) {
             return null;
         }
         $config = get_config('vrroomcharacter_ai');
@@ -193,6 +204,7 @@ class character_settings {
             'usualline' => self::usual_line($character),
             'holds' => trim((string)($ai['holds'] ?? '')),
             'wants' => $ai['wants'] ?? [],
+            'lostwords' => array_merge($ai['lostwords'] ?? [], lostwords::parse($ai['lostwordlines'] ?? '') ?? []),
         ];
     }
 

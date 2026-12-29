@@ -296,7 +296,7 @@ class conversation_manager {
                     // The AI may take its time: nothing else this student's page asks waits for it.
                     \core\session\manager::write_close();
                 }
-                $story = self::story($cm, $attempt, $conv);
+                $story = self::story($cm, $attempt, $conv, lostwords::of_attempt($card, $attempt));
                 $plan = $list ? self::plan($list, $rows, !empty($story['waits']), false) : null;
                 $result = self::ask($card, [], $conv, $context, (int)$USER->id, [], [], '', $story, $plan);
             } catch (\moodle_exception $e) {
@@ -634,7 +634,12 @@ class conversation_manager {
         }
         $list = goals::for_talk($card, $conv->opening ?? null);
         $maxturns = $list ? goals::setting('goalturns') : (int)(get_config('vrroomcharacter_ai', 'maxturns') ?: 40);
-        $turns = self::turns($conv);
+        // What the student has lost nobody hears: from here on the line is what the character heard of it.
+        $lost = lostwords::of_attempt($card, $attempt);
+        $taken = $lost->take($text);
+        $text = $taken['heard'];
+        $silent = $taken['silent'];
+        $turns = $lost->lines(self::turns($conv));
         // The student's lines, not $conv->turns: a turn that was only asking the way is not counted there.
         if (count(array_filter($turns, fn($t) => $t->speaker === 'student')) >= $maxturns) {
             $conv->status = self::CLOSED;
@@ -651,7 +656,7 @@ class conversation_manager {
         $vrroom = $DB->get_record('vrroom', ['id' => $conv->vrroomid], 'id, course', MUST_EXIST);
         [, $cm] = get_course_and_cm_from_instance($vrroom->id, 'vrroom', $vrroom->course);
         $context = \context_module::instance($cm->id);
-        $story = self::story($cm, $attempt, $conv);
+        $story = self::story($cm, $attempt, $conv, $lost);
         $rows = $list ? goals::rows($conv, $list) : [];
         $inhand = empty($story['waits']) ? goals::in_hand($rows) : null;
         if ($story && $inhand && (!$story['guide'] || !$story['next'] || $story['next']['self'])) {
@@ -664,7 +669,7 @@ class conversation_manager {
         if ($places) {
             $finder = \core\di::get(places::class);
             $allowed = $finder->allowed_ids($cm, (string)$conv->characterid, $attempt);
-            $places = $finder->for_prompt($places, $allowed, $text . ' ' . ($target['name'] ?? ''));
+            $places = $lost->map($finder->for_prompt($places, $allowed, $text . ' ' . ($target['name'] ?? '')));
         }
         $waits = !empty($story['waits']);
         if ($waits) {
@@ -692,13 +697,14 @@ class conversation_manager {
         $prompturns[] = (object)['speaker' => 'student', 'text' => $text];
 
         $strategy = understanding::strategy($text);
-        $signs = $card['check'] && !$asksnext ? understanding::signs($text, $turns, self::language($card)[0]) : [];
-        $marked = array_values(array_filter(spoken::sentences($text), fn($part) => spoken::asks($part)));
+        $signs = $card['check'] && !$asksnext && !$silent ? understanding::signs($text, $turns, self::language($card)[0]) : [];
+        $marked = $silent ? [] : array_values(array_filter(spoken::sentences($text), fn($part) => spoken::asks($part)));
         if ($plan) {
-            $now = $inhand && !$asksnext && !self::asks_first($text, $turns) ? $inhand : null;
-            $lost = understanding::is_sure($signs) || (!empty($story['busy']) && understanding::asks_next($text));
-            $plan = ['marked' => implode(' ', $marked), 'word' => understanding::asks_word($text)]
-                + self::lead_plan($plan, $card, $conv, $rows, $heard, $now, $lost);
+            $now = $inhand && !$silent && !$asksnext && !self::asks_first($text, $turns) ? $inhand : null;
+            $stuck = understanding::is_sure($signs) || (!empty($story['busy']) && understanding::asks_next($text));
+            $plan = ($silent ? ['ends' => ''] : [])
+                + ['marked' => implode(' ', $marked), 'word' => understanding::asks_word($text)]
+                + self::lead_plan($plan, $card, $conv, $rows, $heard, $now, $stuck);
         }
 
         $line = $plan && $plan['leads'] && !self::is_alone($turns) ? ($plan['lead'] ?: (string)(end($inhand->lines) ?: '')) : '';
@@ -719,7 +725,15 @@ class conversation_manager {
             if ($line === '' || $e->errorcode !== 'error:aifailed') {
                 throw $e;
             }
-            return self::goes_on($conv, $rows, $inhand, $turns, $text, $line, $cut);
+            return self::goes_on($conv, $rows, $inhand, $turns, $taken, $line, $cut);
+        }
+        // The mark is for the model to read, not for the character to say.
+        $result['reply'] = str_replace(lostwords::MARK, '...', $result['reply']);
+        if ($silent) {
+            // Whatever the model makes of a line nobody heard, it answers and proves nothing.
+            $result = ['gesture' => $result['point'] === '' ? $result['gesture'] : '', 'point' => '', 'wayto' => '',
+                'askedway' => false, 'roleway' => false, 'progress' => 0, 'attempt' => false, 'met' => [], 'help' => '',
+                'lost' => '', 'asked' => '', 'answer' => '', 'stuck' => false] + $result;
         }
 
         $pointed = array_values(array_filter($places, fn($p) => $p['id'] === $result['point']))[0] ?? null;
@@ -768,12 +782,13 @@ class conversation_manager {
                 default => '',
             });
             goals::claim($rows, $claims, $said, goals::setting('ticksperturn'));
-            $ticked = $waits ? 0 : goals::tick($rows, goals::setting('ticksperturn'), self::lines_said($conv, $turns) + 1);
+            $ticked = $waits || $silent ? 0
+                : goals::tick($rows, goals::setting('ticksperturn'), self::lines_said($conv, $turns) + 1);
             if ($ticked) {
                 goals::answered($rows);
             }
-            $result = ['progress' => min(1, $ticked), 'attempt' => true] + $result;
-            $conv->idle = $ticked ? 0 : (int)$conv->idle + ($waits ? 0 : 1);
+            $result = ['progress' => min(1, $ticked), 'attempt' => !$silent] + $result;
+            $conv->idle = $ticked ? 0 : (int)$conv->idle + ($waits || $silent ? 0 : 1);
             // Asking the way comes first too, unless the person was only taken to be asked for it.
             $leads = ($plan['leads'] || $ticked) && !($result['wayto'] !== '' && $result['point'] !== '');
             $passed = $plan['leads'] && $leads && !$ticked && $inhand->timeclaimed === null && goals::tried($inhand);
@@ -786,9 +801,9 @@ class conversation_manager {
         $conv->progress = max(0, (int)$conv->progress + $result['progress']);
         self::count_goals($conv, $rows);
         $elsewhere = $list && $result['point'] === '' && !$result['roleway'];
-        if (!$waits && ($result['wayto'] === '' || $elsewhere || $result['progress'] > 0)) {
+        if (!$waits && !$silent && ($result['wayto'] === '' || $elsewhere || $result['progress'] > 0)) {
             // A turn that was only asking the way is left out of the effort count: neither a try nor a wasted turn. So are those
-            // while the goal waits for the story.
+            // while the goal waits for the story, and those nobody heard.
             $conv->turns = (int)$conv->turns + 1;
             $conv->attempts = (int)$conv->attempts + ($result['attempt'] ? 1 : 0);
         }
@@ -881,7 +896,7 @@ class conversation_manager {
         $conv->timemodified = time();
         $over = !empty($extra['over']);
 
-        $student = self::line('student', $text, $result['progress'], $result['attempt'], null);
+        $student = self::student_line($taken, $result['progress'], $result['attempt']);
         // The way to a place that is not in the room is a matter of the talk, as any other.
         $waysonly = $result['wayto'] !== '' && $result['progress'] === 0 && !$elsewhere;
         $student['signs'] = $signs ? implode(',', $signs) : ($waysonly ? 'way' : null);
@@ -890,10 +905,11 @@ class conversation_manager {
         $reply = self::line('character', $result['reply'], null, null, $result['mood']);
         // The author's glitch in front of the reply: never on the last one, nor for a student who is lost or has just asked
         // for a repeat.
-        $glitch = $ending === '' && !$over && !$signs && $strategy === '' ? glitches::before($card, $number) : null;
+        $glitch = $ending === '' && !$over && !$silent && !$signs && $strategy === '' ? glitches::before($card, $number) : null;
         $reply['glitch'] = $glitch['kind'] ?? null;
         $answer = self::turn($conv, $result['reply'], $result['mood'], $result['gesture'], $result['point'])
-            + ($glitch ? ['glitch' => $glitch] : []) + ($counted ? ['counted' => $strategy] : []) + $extra;
+            + ($glitch ? ['glitch' => $glitch] : []) + ($counted ? ['counted' => $strategy] : [])
+            + self::lost_words($taken) + $extra;
         if (self::is_preview($conv)) {
             if ($cut !== null) {
                 $last->spokenchars = $cut;
@@ -1007,7 +1023,7 @@ class conversation_manager {
      * @param \stdClass[] $rows
      * @param \stdClass $inhand The goal in hand, of $rows
      * @param \stdClass[] $turns
-     * @param string $text What the student said
+     * @param array $taken What the student said and what was heard of it (lostwords::take())
      * @param string $line What the person says now
      * @param int|null $cut How much of the person's last line was heard, when the student cut in
      * @return array The turn
@@ -1017,15 +1033,15 @@ class conversation_manager {
         array $rows,
         \stdClass $inhand,
         array $turns,
-        string $text,
+        array $taken,
         string $line,
         ?int $cut
     ): array {
         global $DB;
         $inhand->leads += goals::lead($inhand) !== '' ? 1 : 0;
-        $student = ['signs' => self::ALONE] + self::line('student', $text, 0, false, null);
+        $student = ['signs' => self::ALONE] + self::student_line($taken, 0, false);
         $reply = ['signs' => self::ALONE] + self::line('character', $line, null, null, 'neutral');
-        $answer = self::turn($conv, $line, 'neutral', '') + self::goal_count($rows);
+        $answer = self::turn($conv, $line, 'neutral', '') + self::lost_words($taken) + self::goal_count($rows);
         $last = end($turns) ?: null;
         $conv->fallback = null;
         $conv->waitsince = null;
@@ -1104,10 +1120,11 @@ class conversation_manager {
         }
         $list = goals::for_talk($card, $conv->opening ?? null);
         [, $cm] = get_course_and_cm_from_instance($vrroom->id, 'vrroom', $vrroom->course);
-        $story = $list ? self::story($cm, $attempt, $conv) : null;
+        $lost = lostwords::of_attempt($card, $attempt);
+        $story = $list ? self::story($cm, $attempt, $conv, $lost) : null;
         $rows = $list ? goals::rows($conv, $list) : [];
         $inhand = empty($story['waits']) ? goals::in_hand($rows) : null;
-        $turns = self::turns($conv);
+        $turns = $lost->lines(self::turns($conv));
         $last = end($turns) ?: null;
         $line = goals::lead($inhand);
         if (!$inhand || (!$pressed && ($line === '' || ($last->signs ?? '') === self::SILENCE))) {
@@ -1137,6 +1154,7 @@ class conversation_manager {
                 $result = ['reply' => ''] + $result;
             }
             $said = self::said($lines);
+            $result['reply'] = str_replace(lostwords::MARK, '...', $result['reply']);
             $result['reply'] = $line !== '' ? spoken::leading($result['reply'], $line, $said)
                 : spoken::once($result['reply'], $said);
             $inhand->asked++;
@@ -1168,30 +1186,34 @@ class conversation_manager {
      * @param \stdClass $conv
      * @param \stdClass|null $attempt The attempt; null in a teacher's preview
      * @param string $text What the student said; '' for the button
-     * @return array {repair: whether they asked for a repeat, counted: the strategy counted now, else ''}
+     * @param array $card
+     * @return array {repair: whether they asked for a repeat, counted: the strategy counted now, else '', lost: the words nobody
+     *     heard, only when they asked with other words}
      */
-    public static function repair(\stdClass $conv, ?\stdClass $attempt, string $text): array {
+    public static function repair(\stdClass $conv, ?\stdClass $attempt, string $text, array $card): array {
         global $DB;
         $text = trim(\core_text::substr(trim($text), 0, self::MAX_TEXT));
-        $strategy = $text === '' ? understanding::ASK_AGAIN : understanding::strategy($text);
+        $taken = lostwords::of_attempt($card, $attempt)->take($text);
+        $strategy = $text === '' ? understanding::ASK_AGAIN : understanding::strategy($taken['heard']);
+        $words = self::lost_words($taken);
         $turns = self::turns($conv);
         $last = end($turns) ?: null;
         if ($strategy === '' || !$last || $last->speaker !== 'character' || (string)$last->glitch === '') {
             return ['repair' => false, 'counted' => ''];
         }
         if ((string)$last->strategy !== '' || self::strategies($conv) >= self::MAX_STRATEGIES) {
-            return ['repair' => true, 'counted' => ''];
+            return ['repair' => true, 'counted' => ''] + $words;
         }
         if (self::is_preview($conv)) {
             $last->strategy = $strategy;
             self::preview_store($conv, $turns);
-            return ['repair' => true, 'counted' => $strategy];
+            return ['repair' => true, 'counted' => $strategy] + $words;
         }
         $DB->set_field(self::TURNS, 'strategy', $strategy, ['id' => $last->id]);
         if ($attempt) {
             self::record_strategy($attempt, (string)$conv->characterid, $strategy, (int)$last->id);
         }
-        return ['repair' => true, 'counted' => $strategy];
+        return ['repair' => true, 'counted' => $strategy] + $words;
     }
 
     /**
@@ -1455,9 +1477,10 @@ class conversation_manager {
      * @param \cm_info $cm
      * @param \stdClass|null $attempt
      * @param \stdClass $conv The conversation now (without an id yet when it starts)
+     * @param lostwords $lost The words the student has lost: neither they nor what took them are told
      * @return array|null
      */
-    private static function story(\cm_info $cm, ?\stdClass $attempt, \stdClass $conv): ?array {
+    private static function story(\cm_info $cm, ?\stdClass $attempt, \stdClass $conv, lostwords $lost): ?array {
         global $DB;
         $context = \context_module::instance($cm->id);
         $story = story::of($cm, (string)$conv->characterid, $attempt, fn($text) => self::plain($text, $context));
@@ -1475,7 +1498,7 @@ class conversation_manager {
             1
         );
         $line = $said ? prompt_builder::neutralise((string)reset($said)->text, '') : '';
-        return ['said' => prompt_builder::cut($line, story::MAX_LINE)] + $story;
+        return $lost->story(['said' => prompt_builder::cut($line, story::MAX_LINE)] + $story);
     }
 
     /**
@@ -1803,6 +1826,8 @@ class conversation_manager {
         return [
             'speaker' => $speaker,
             'text' => $text,
+            'said' => null,
+            'lost' => null,
             'progress' => $progress,
             'attempt' => $attempt === null ? null : (int)$attempt,
             'mood' => $mood,
@@ -1812,6 +1837,29 @@ class conversation_manager {
             'glitch' => null,
             'timecreated' => time(),
         ];
+    }
+
+    /**
+     * A line of the student's: what the character heard of it, and the whole of it beside that when words were lost.
+     *
+     * @param array $taken lostwords::take()
+     * @param int $progress
+     * @param bool $attempt
+     * @return array
+     */
+    private static function student_line(array $taken, int $progress, bool $attempt): array {
+        $lost = $taken['places'] ? ['said' => $taken['said'], 'lost' => json_encode($taken['places'])] : [];
+        return $lost + self::line('student', $taken['heard'], $progress, $attempt, null);
+    }
+
+    /**
+     * The words of a line that nobody heard, for the browser.
+     *
+     * @param array $taken lostwords::take()
+     * @return array {lost: string[]}, or [] when all was heard
+     */
+    private static function lost_words(array $taken): array {
+        return $taken['words'] ? ['lost' => $taken['words']] : [];
     }
 
     /**

@@ -120,7 +120,7 @@ final class brain_test extends \advanced_testcase {
         $wants = in_array('wants', host::FIELD_TYPES, true) ? ['wants'] : [];
         $this->assertSame(
             ['enabled', 'level', 'language', ...$aim, 'holds', ...$wants, 'knowsstory', 'voicekind', 'voice', 'voiceage',
-                'opening', 'check', 'glitches', 'glitchfirst', 'glitchevery'],
+                'opening', 'check', 'glitches', 'glitchfirst', 'glitchevery', 'lostwordlines'],
             array_column($fields, 'name')
         );
         $this->assertSame([], array_diff(array_column($fields, 'name'), \vrroomcharacter_ai\local\character_settings::KEYS));

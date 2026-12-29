@@ -25,7 +25,8 @@
     * goals - The table of the talk's goals, as HTML; empty for none
     * student - The student's name
     * character - The character's name, as HTML
-    * lines - What was said, in that order: time, isstudent, text, interrupted, notes, progress, attempt
+    * lines - What was said, in that order: time, isstudent, parts, interrupted, notes, progress, attempt. The parts of a line:
+      text, lost (whether the character did not hear it)
 
     Example context (json):
     {
@@ -35,10 +36,10 @@
         "student": "Sally Student",
         "character": "Security officer",
         "lines": [
-            {"time": "10:15", "isstudent": false, "text": "Laptops out, please.", "interrupted": "", "notes": [],
+            {"time": "10:15", "isstudent": false, "parts": [{"text": "Laptops out, please.", "lost": false}], "interrupted": "", "notes": [],
                 "progress": "", "attempt": ""},
-            {"time": "10:16", "isstudent": true, "text": "Here is my laptop.", "interrupted": "",
-                "notes": ["asked for slower or simpler words"], "progress": "+1", "attempt": "Yes"}
+            {"time": "10:16", "isstudent": true, "parts": [{"text": "Oh, ", "lost": false}, {"text": "sorry", "lost": true},
+                {"text": "! Here is my laptop.", "lost": false}], "interrupted": "", "notes": ["not heard: sorry"], "progress": "+1", "attempt": "Yes"}
         ]
     }
 }}
@@ -66,7 +67,7 @@
                     <td>{{time}}</td>
                     <td>{{#isstudent}}{{student}}{{/isstudent}}{{^isstudent}}{{{character}}}{{/isstudent}}</td>
                     <td>
-                        {{text}}
+                        {{#parts}}{{#lost}}<s>{{text}}</s>{{/lost}}{{^lost}}{{text}}{{/lost}}{{/parts}}
                         {{#interrupted}}<span class="badge bg-secondary text-dark">{{interrupted}}</span>{{/interrupted}}
                         {{#notes}}<span class="badge bg-info text-white">{{.}}</span>{{/notes}}
                     </td>

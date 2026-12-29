@@ -36,6 +36,7 @@ import {getString} from 'core/str';
 import {add as addToast, addToastRegion} from 'core/toast';
 import {createEar} from 'vrroomcharacter_ai/ear-lazy';
 import {playLine, rateFor} from 'vrroomcharacter_ai/player-lazy';
+import {goUpInSmoke} from 'vrroomcharacter_ai/smoke-lazy';
 import {toWav} from 'vrroomcharacter_ai/wav-lazy';
 
 /** Longest recording, in ms from the first word (the server takes 20 s). */
@@ -587,6 +588,19 @@ export const createSource = (config, context) => {
         }
     };
 
+    /**
+     * Shows the words of the student's line that nobody heard; the answer does not wait for it.
+     *
+     * @param {Object} result The server's answer; lost: the words
+     * @returns {Object} The answer
+     */
+    const shown = (result) => {
+        if (!closed) {
+            goUpInSmoke(result.lost, context.tell);
+        }
+        return result;
+    };
+
     const source = {
         /**
          * Opens a fresh conversation: the AI policy first, when needed.
@@ -621,7 +635,7 @@ export const createSource = (config, context) => {
                 interrupted,
                 places: placesNow(context),
             };
-            return toTurn(await untilAnswered(line));
+            return toTurn(shown(await untilAnswered(line)));
         },
 
         /**
@@ -645,7 +659,7 @@ export const createSource = (config, context) => {
             return call('vrroomcharacter_ai_repair', {
                 conversationid,
                 text: String(text || '').slice(0, config.maxlength || 1000),
-            }).then((result) => ({repair: !!result.repair, counted: result.counted || ''}));
+            }).then(shown).then((result) => ({repair: !!result.repair, counted: result.counted || ''}));
         },
 
         /**

@@ -1,5 +1,14 @@
 # Changes
 
+## Unreleased
+
+Two new columns in the table of the lines said.
+
+- **Lost words.** A story can take a word from a student: while they hold a thing of the room, a character does not hear that word
+  from them, typed or spoken, and they have to say it another way. The word goes up in a puff of smoke, the character is puzzled, and
+  goals go by what it heard. Write the words in the character's *Lost words*. Words for help and for stopping are always heard. The
+  transcript shows teachers what was said, with the lost words struck through.
+
 ## 0.1.4 (beta)
 
 Needs Moodle 5.3 and VR room (`mod_vrroom`) 0.2.9 (2026122402) or later, as before. No database change. For talking in a VR headset,

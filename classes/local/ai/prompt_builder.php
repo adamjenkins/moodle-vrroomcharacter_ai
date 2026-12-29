@@ -16,6 +16,7 @@
 
 namespace vrroomcharacter_ai\local\ai;
 
+use vrroomcharacter_ai\local\lostwords;
 use vrroomcharacter_ai\local\story;
 use vrroomcharacter_ai\local\understanding;
 
@@ -84,17 +85,19 @@ class prompt_builder {
         $parts[] = "--- END OF TRANSCRIPT $code ---";
         $parts[] = '--- YOUR RESPONSE ---';
         $latest = $turns ? (string)end($turns)->text : '';
-        // While the goal waits for something else in the story, no reply can be the last.
+        $silence = $turns && end($turns)->speaker === 'student' ? lostwords::silence($latest) : '';
+        // While the goal waits for something else in the story, no reply can be the last; nor when nothing was heard.
         $last = match (true) {
-            !empty($story['waits']) => '',
+            !empty($story['waits']) || $silence !== '' => '',
             $plan !== null => goal_prompt::last_step($plan),
             default => $this->last_step($card, $conv, $turns),
         };
         $next = understanding::asks_next($latest) ? story::answer($story) : '';
         $leading = $plan !== null && $next === '' ? goal_prompt::next_step($plan) : '';
-        $parts[] = $next . $leading ?: $this->this_turn($signs, $strategy, $latest, $last !== '');
+        $parts[] = $silence . $next . $leading ?: $this->this_turn($signs, $strategy, $latest, $last !== '');
         $parts[] = $last;
         $parts[] = $this->holds($card);
+        $parts[] = lostwords::prompt($turns);
         $parts[] = $this->format(
             $name,
             (bool)$places,

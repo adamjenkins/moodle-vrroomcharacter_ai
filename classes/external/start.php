@@ -18,6 +18,7 @@ namespace vrroomcharacter_ai\external;
 
 use core_external\external_api;
 use core_external\external_function_parameters;
+use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
 use vrroomcharacter_ai\local\conversation_manager;
@@ -141,6 +142,21 @@ class start extends external_api {
             // Raw: "<" and "&" are words of a hint too; the page shows it as text, never as HTML.
             'hint' => new external_value(PARAM_RAW, 'A hint outside the role play; plain text, not HTML', VALUE_OPTIONAL),
             'over' => new external_value(PARAM_BOOL, 'The talk ends here with goals still open', VALUE_OPTIONAL),
+            'lost' => self::lost_structure(),
         ]);
+    }
+
+    /**
+     * The words of the student's line that nobody heard, also returned by repair.
+     *
+     * @return external_multiple_structure
+     */
+    public static function lost_structure(): external_multiple_structure {
+        return new external_multiple_structure(
+            // Raw: the student's own words as they said them; the page shows them as text, never as HTML.
+            new external_value(PARAM_RAW, 'A word or phrase, plain text, not HTML'),
+            'The words of the student\'s line that nobody heard, for they have lost them, in the line\'s order',
+            VALUE_OPTIONAL
+        );
     }
 }

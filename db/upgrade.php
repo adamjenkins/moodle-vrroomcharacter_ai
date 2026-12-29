@@ -154,5 +154,17 @@ function xmldb_vrroomcharacter_ai_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122401, 'vrroomcharacter', 'ai');
     }
 
+    if ($oldversion < 2026123000) {
+        // Lost words: the student's whole line beside what the character heard of it, and where the lost words stand in it.
+        $table = new xmldb_table('vrroomcharacter_ai_turn');
+        foreach (['said' => 'text', 'lost' => 'said'] as $name => $after) {
+            $field = new xmldb_field($name, XMLDB_TYPE_TEXT, null, null, null, null, null, $after);
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        upgrade_plugin_savepoint(true, 2026123000, 'vrroomcharacter', 'ai');
+    }
+
     return true;
 }

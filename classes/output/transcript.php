@@ -17,6 +17,7 @@
 namespace vrroomcharacter_ai\output;
 
 use vrroomcharacter_ai\local\conversation_manager;
+use vrroomcharacter_ai\local\lostwords;
 use vrroomcharacter_ai\local\understanding;
 
 /**
@@ -85,10 +86,17 @@ class transcript implements \core\output\renderable, \core\output\templatable {
         if ((string)$turn->strategy !== '') {
             $notes[] = get_string('strategy_' . $turn->strategy, 'vrroomcharacter_ai');
         }
+        // The whole line as it was said, with the words marked that the character did not hear.
+        $places = $isstudent ? lostwords::stored($turn->lost ?? null, (string)($turn->said ?? '')) : [];
+        $parts = lostwords::parts((string)($places ? $turn->said : $turn->text), $places);
+        if ($places) {
+            $words = array_column(array_filter($parts, fn($part) => $part['lost']), 'text');
+            $notes[] = get_string('lostwords_notheard', 'vrroomcharacter_ai', implode(', ', array_unique($words)));
+        }
         return [
             'time' => userdate($turn->timecreated, get_string('strftimetime', 'langconfig')),
             'isstudent' => $isstudent,
-            'text' => $turn->text,
+            'parts' => $parts,
             'interrupted' => !$isstudent && $turn->spokenchars !== null
                 ? get_string('interrupted', 'vrroomcharacter_ai', (int)$turn->spokenchars) : '',
             'notes' => $notes,

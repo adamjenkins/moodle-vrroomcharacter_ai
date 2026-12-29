@@ -63,8 +63,8 @@ class repair extends external_api {
         );
         [$conv, $cm, $context] = conversation_manager::own_conversation($conversationid);
         self::validate_context($context);
-        [$attempt] = conversation_manager::require_can_continue($conv, $cm);
-        return conversation_manager::repair($conv, $attempt, $text);
+        [$attempt, , $card] = conversation_manager::require_can_continue($conv, $cm);
+        return conversation_manager::repair($conv, $attempt, $text, $card);
     }
 
     /**
@@ -76,6 +76,7 @@ class repair extends external_api {
         return new external_single_structure([
             'repair' => new external_value(PARAM_BOOL, 'Whether the student asked for a repeat; false: they said something else'),
             'counted' => new external_value(PARAM_ALPHANUMEXT, 'The communication strategy counted for it, or empty'),
+            'lost' => start::lost_structure(),
         ]);
     }
 }

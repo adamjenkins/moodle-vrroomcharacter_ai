@@ -63,6 +63,8 @@ class provider implements
         $collection->add_database_table('vrroomcharacter_ai_turn', [
             'speaker' => 'privacy:metadata:turn:speaker',
             'text' => 'privacy:metadata:turn:text',
+            'said' => 'privacy:metadata:turn:said',
+            'lost' => 'privacy:metadata:turn:lost',
             'progress' => 'privacy:metadata:turn:progress',
             'attempt' => 'privacy:metadata:turn:attempt',
             'mood' => 'privacy:metadata:turn:mood',
@@ -123,6 +125,8 @@ class provider implements
                 $lines[] = [
                     'speaker' => $turn->speaker,
                     'text' => $turn->text,
+                    'said' => $turn->said,
+                    'lost' => $turn->lost,
                     'progress' => $turn->progress,
                     'attempt' => $turn->attempt === null ? null : transform::yesno($turn->attempt),
                     'mood' => $turn->mood,

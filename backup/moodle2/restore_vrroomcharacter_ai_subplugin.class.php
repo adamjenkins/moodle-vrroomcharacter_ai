@@ -24,6 +24,7 @@
 
 use vrroomcharacter_ai\local\conversation_manager;
 use vrroomcharacter_ai\local\glitches;
+use vrroomcharacter_ai\local\lostwords;
 use vrroomcharacter_ai\local\understanding;
 
 /**
@@ -96,6 +97,11 @@ class restore_vrroomcharacter_ai_subplugin extends restore_subplugin {
         $data->signs = conversation_manager::known_signs((string)($data->signs ?? '')) ?: null;
         $data->strategy = self::known($data->strategy ?? null, array_keys(understanding::STRATEGIES));
         $data->glitch = self::known($data->glitch ?? null, glitches::KINDS);
+        // Lost words only on a line of the student's, and where they are in it.
+        $said = $data->speaker === 'student' ? (string)($data->said ?? '') : '';
+        $places = lostwords::stored($data->lost ?? null, $said);
+        $data->said = $places ? $said : null;
+        $data->lost = $places ? json_encode($places) : null;
         $newid = $DB->insert_record('vrroomcharacter_ai_turn', $data);
         $this->set_mapping($this->get_namefor('line'), $oldid, $newid);
     }

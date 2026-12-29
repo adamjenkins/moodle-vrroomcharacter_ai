@@ -119,6 +119,8 @@ final class backup_restore_test extends \advanced_testcase {
         $DB->set_field('vrroomcharacter_ai_conv', 'idle', 2, ['id' => $started['conversationid']]);
         $said = $DB->get_field('vrroomcharacter_ai_turn', 'id', ['convid' => $started['conversationid'],
             'speaker' => 'student'], MUST_EXIST);
+        $lost = ['said' => 'Here is my own laptop.', 'lost' => '[[11,3]]'];
+        $DB->update_record('vrroomcharacter_ai_turn', $lost + ['id' => $said]);
         $goal = ['vrroomid' => $fx->vrroom->id, 'attemptid' => $attempt->id, 'userid' => $fx->student->id,
             'characterid' => 'c-officer', 'talk' => '*', 'goalid' => 'g1', 'goaltext' => 'Shows the laptop', 'optional' => 1,
             'quote' => 'here is my laptop', 'turnid' => $said, 'timeclaimed' => 100, 'timemet' => 101, 'turns' => 1,
@@ -142,6 +144,7 @@ final class backup_restore_test extends \advanced_testcase {
             ['Laptops out, please.', 'Here is my laptop.', 'Thank you.'],
             array_values(array_column($lines, 'text'))
         );
+        $this->assertSame($lost, array_intersect_key((array)array_values($lines)[1], $lost));
         // The goals: on the new attempt, and the proof in the restored line.
         $goals = array_values($DB->get_records('vrroomcharacter_ai_goal', ['vrroomid' => $newvrroomid], 'id ASC'));
         $this->assertCount(2, $goals);
@@ -177,6 +180,8 @@ final class backup_restore_test extends \advanced_testcase {
         $DB->set_field('vrroomcharacter_ai_turn', 'strategy', '<b>x', ['convid' => $started['conversationid']]);
         $DB->set_field('vrroomcharacter_ai_turn', 'signs', 'short,<b>x', ['convid' => $started['conversationid']]);
         $DB->set_field('vrroomcharacter_ai_turn', 'glitch', '<b>x', ['convid' => $started['conversationid']]);
+        $DB->set_field('vrroomcharacter_ai_turn', 'said', 'Hm.', ['convid' => $started['conversationid']]);
+        $DB->set_field('vrroomcharacter_ai_turn', 'lost', '[[2,9]]', ['convid' => $started['conversationid']]);
         // A conversation of somebody else's in this student's attempt.
         $conv = $DB->get_record('vrroomcharacter_ai_conv', ['id' => $started['conversationid']]);
         $wrong = $DB->insert_record('vrroomcharacter_ai_conv', ['userid' => $fx->teacher->id, 'status' => 'open'] + (array)$conv);
@@ -193,6 +198,7 @@ final class backup_restore_test extends \advanced_testcase {
         $this->assertCount(3, $lines);
         foreach ($lines as $line) {
             $this->assertSame(['short', null, null], [$line->signs, $line->strategy, $line->glitch]);
+            $this->assertSame([null, null], [$line->said, $line->lost], 'lost words that are not in the line');
         }
     }
 

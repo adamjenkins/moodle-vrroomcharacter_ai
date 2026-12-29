@@ -42,8 +42,8 @@ class backup_vrroomcharacter_ai_subplugin extends backup_subplugin {
         $conv = new backup_nested_element('conv', ['id'], ['userid', 'characterid', 'status', 'progress', 'steps',
             'turns', 'attempts', 'fallback', 'opening', 'idle', 'timecreated', 'timemodified']);
         $lines = new backup_nested_element('lines');
-        $line = new backup_nested_element('line', ['id'], ['speaker', 'text', 'progress', 'attempt', 'mood',
-            'spokenchars', 'signs', 'strategy', 'glitch', 'timecreated']);
+        $line = new backup_nested_element('line', ['id'], ['speaker', 'text', 'said', 'lost', 'progress', 'attempt',
+            'mood', 'spokenchars', 'signs', 'strategy', 'glitch', 'timecreated']);
         $goals = new backup_nested_element('goals');
         $goal = new backup_nested_element('goal', ['id'], ['userid', 'characterid', 'talk', 'goalid', 'goaltext',
             'optional', 'quote', 'turnid', 'timeclaimed', 'timemet', 'turns', 'hints', 'again', 'tries', 'leads', 'asked',

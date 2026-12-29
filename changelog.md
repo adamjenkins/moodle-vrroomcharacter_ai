@@ -3,6 +3,19 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Lost words (`ai.lostwords`, or *Lost words* in the editor): `[{"item": "n_sorry", "words": ["sorry", "forgive me"]}]`. While the
+  student's attempt holds the item, the server takes these words out of each line, in every simple form of theirs, before it goes to the
+  AI, the goals or the record of what was heard. The AI is told only that something was not heard. Still one call for a turn.
+- The transcript shows the whole line with the lost words struck through. The turn table has two new columns for it, `said` and `lost`;
+  they are backed up, exported and deleted with the line.
+- The page shows a lost word going up in smoke (standing still with reduced motion), and says it to screen readers, in the list view
+  and in a headset. `vrroomcharacter_ai_say` and `vrroomcharacter_ai_repair` return the words as `lost`.
+- *Words that are never lost* in the site settings, added to those for help and for stopping. A card that would take one is refused.
+
 ## [0.1.4] - 2026-12-29
 
 `mod_vrroom` 0.2.9 (2026122402) or later, as before; talking in a headset comes with 0.2.12. No database change.

@@ -1,0 +1,74 @@
+/**
+ * VR Room Character AI: a word the student has lost goes up in smoke in the talk (amd/src/smoke-lazy.js).
+ *
+ * This file is part of Moodle - http://moodle.org/
+ *
+ * Moodle is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Moodle is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ * @package    vrroomcharacter_ai
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+.vrroomcharacter_ai-lost {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+    text-decoration-thickness: 0.12em;
+}
+
+/* The puff, four soft balls. Without movement it stands over the end of the word, small, and stays. */
+.vrroomcharacter_ai-lost::after {
+    content: "";
+    position: absolute;
+    inset-block-start: -0.35em;
+    inset-inline-end: -0.35em;
+    width: 1.3em;
+    height: 0.9em;
+    pointer-events: none;
+    opacity: 0.75;
+    background:
+        radial-gradient(circle at 25% 65%, var(--bs-secondary-color, #6a737b) 0 14%, transparent 34%),
+        radial-gradient(circle at 48% 35%, var(--bs-secondary-color, #6a737b) 0 16%, transparent 38%),
+        radial-gradient(circle at 72% 60%, var(--bs-secondary-color, #6a737b) 0 14%, transparent 34%),
+        radial-gradient(circle at 48% 72%, var(--bs-secondary-color, #6a737b) 0 12%, transparent 32%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .vrroomcharacter_ai-lost::after {
+        inset-block-start: -0.4em;
+        inset-inline: 0;
+        width: auto;
+        height: 1.8em;
+        opacity: 0;
+        animation: vrroomcharacter_ai-puff 1600ms ease-out 1;
+    }
+}
+
+@keyframes vrroomcharacter_ai-puff {
+    from {
+        opacity: 0.95;
+        transform: scale(0.5);
+    }
+
+    35% {
+        opacity: 0.85;
+        transform: translateY(-0.2em) scale(1.1);
+    }
+
+    to {
+        opacity: 0;
+        transform: translateY(-1.4em) scale(1.7);
+    }
+}

@@ -102,6 +102,14 @@ if ($hassiteconfig && $settings) {
         PARAM_INT,
         4
     ));
+    $settings->add(new admin_setting_configtext(
+        "$c/lostwordssafe",
+        get_string('lostwordssafe', $c),
+        get_string('lostwordssafe_desc', $c, get_string('lostwords_safelist', $c)),
+        '',
+        PARAM_TEXT,
+        60
+    ));
 
     $settings->add(new admin_setting_heading(
         "$c/speechheading",

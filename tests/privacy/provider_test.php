@@ -57,6 +57,12 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $attempt = $this->attempt($fx);
         $started = start::execute((int)$fx->cm->id, (int)$attempt->id, 'c-officer');
         say::execute($started['conversationid'], 'Here is my laptop.', -1);
+        $lost = ['said' => 'Here is my own laptop.', 'lost' => '[[11,3]]'];
+        $DB->update_record('vrroomcharacter_ai_turn', $lost + ['id' => $DB->get_field(
+            'vrroomcharacter_ai_turn',
+            'id',
+            ['convid' => $started['conversationid'], 'speaker' => 'student']
+        )]);
 
         $names = array_map(fn($i) => $i->get_name(), provider::get_metadata(
             new \core_privacy\local\metadata\collection('vrroomcharacter_ai')
@@ -71,6 +77,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertSame('c-officer', $data->character);
         $this->assertCount(3, $data->lines);
         $this->assertSame('Here is my laptop.', $data->lines[1]['text']);
+        $this->assertSame($lost, array_intersect_key($data->lines[1], $lost), 'the line as it was said');
         $this->assertSame('happy', $data->lines[2]['mood']);
         $this->assertEquals(2, $data->steps);
 

@@ -170,9 +170,10 @@ class understanding {
             // much is the ferry?" unanswered 3 times of 3, 2026-12-22).
             return $signs;
         }
-        // Asking the way is no progress and no sign of being lost: those lines are passed over.
+        // Asking the way is no progress and no sign of being lost: those lines are passed over. So are those nobody heard.
         $tries = array_values(array_filter($lines, fn($line) => (string)($line->signs ?? '') !== 'way'
-            && (string)($line->signs ?? '') !== conversation_manager::ALONE));
+            && (string)($line->signs ?? '') !== conversation_manager::ALONE
+            && !lostwords::is_silence((string)($line->text ?? ''))));
         $stuck = fn($line) => $line && (int)$line->progress <= 0 && !self::checked($line);
         $count = count($tries);
         if ($stuck($tries[$count - 1] ?? null)) {

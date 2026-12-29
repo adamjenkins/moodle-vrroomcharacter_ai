@@ -22,6 +22,7 @@ use vrroomcharacter_ai\local\conversation_manager;
 use vrroomcharacter_ai\local\glitches;
 use vrroomcharacter_ai\local\goal_report;
 use vrroomcharacter_ai\local\goals;
+use vrroomcharacter_ai\local\lostwords;
 use vrroomcharacter_ai\local\speech\server;
 
 /**
@@ -187,6 +188,9 @@ class brain extends \mod_vrroom\local\character\brain {
             ['name' => 'glitchevery', 'type' => 'number', 'label' => $str('field_glitchevery'),
                 'help' => $str('field_glitchevery_help'), 'default' => glitches::DEFAULT_EVERY, 'min' => 2,
                 'max' => glitches::MAX_NUMBER],
+            // Text, with a key of its own: the editor has no field for a list, and would write over the one of a room's file.
+            ['name' => 'lostwordlines', 'type' => 'textarea', 'label' => $str('field_lostwordlines'),
+                'help' => $str('field_lostwordlines_help'), 'default' => '', 'maxlength' => lostwords::MAX_LINES],
         ];
     }
 
