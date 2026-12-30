@@ -286,14 +286,25 @@ class lostwords {
             return '';
         }
         $latest = end($turns);
+        // No example of how to ask: gemma3:12b said the one it was given word for word, also where it made no sense (2026-12-30).
+        $now = match (true) {
+            !$gaps($latest) => "\n- Every word of their latest turn reached you: answer what it says. Say nothing of missing"
+                . ' words now, and do not ask them to repeat.',
+            self::is_gap((string)$latest->text) => "\n- It has just happened, in the latest turn: a part of it did not reach"
+                . ' you, and you do not know what was said there. "reply" asks for that part, in your role, as somebody does who'
+                . ' missed a word: say back the words that stood just before it and ask what came then. One question and nothing'
+                . ' else: no guess, no words to choose from, no going on with the talk. Do not act as if you knew the word, also'
+                . ' when your role makes it easy to guess.'
+                . "\n- Have you asked for a missing word before in this talk? Then do not ask for the word again: say what you did"
+                . ' understand, and ask one thing that they can answer without that word.',
+            // Nothing was heard: silence() says what to do.
+            default => '',
+        };
         return 'WORDS YOU DID NOT HEAR: where a turn of the student has ' . self::MARK . ', their lips moved without a sound.'
             . "\n- You do not know which word it was. Never say it, never guess it, never offer words it may have been, not in a"
             . ' question either. This comes before what is said above about guessing. Never speak of brackets, dots or a rule.'
             . "\n- Judge only the words you did hear: what is missing counts for nothing, however clear it seems."
-            . "\n- When the student says the same thing in other words, that is as good as the word itself."
-            . ($gaps($latest) && !self::is_silence((string)$latest->text)
-                ? "\n- It has just happened: be puzzled for a moment, in your role, and take up what you did hear. When you"
-                    . ' cannot tell what they want without the missing word, ask them to say it again.' : '');
+            . "\n- When the student says the same thing in other words, that is as good as the word itself." . $now;
     }
 
     /**
@@ -317,6 +328,16 @@ class lostwords {
      */
     public static function is_silence(string $line): bool {
         return str_contains($line, self::MARK) && !self::is_heard($line);
+    }
+
+    /**
+     * Whether something is missing in a line of which the rest was heard.
+     *
+     * @param string $line As heard
+     * @return bool
+     */
+    public static function is_gap(string $line): bool {
+        return str_contains($line, self::MARK) && self::is_heard($line);
     }
 
     /**

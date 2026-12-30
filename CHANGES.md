@@ -8,6 +8,10 @@ Two new columns in the table of the lines said.
   from them, typed or spoken, and they have to say it another way. The word goes up in a puff of smoke, the character is puzzled, and
   goals go by what it heard. Write the words in the character's *Lost words*. Words for help and for stopping are always heard. The
   transcript shows teachers what was said, with the lost words struck through.
+- **A character that missed a word asks for it.** It says back what it heard and asks for the rest. A character with goals keeps your
+  next lead line for its next turn, and does not lose it.
+- **Characters with points** give the last point only when the whole goal is reached. They ended talks after three friendly turns.
+- **Characters no longer say the name of their mood** ("Surprised.") or read their goal aloud.
 
 ## 0.1.4 (beta)
 

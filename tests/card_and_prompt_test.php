@@ -345,4 +345,60 @@ final class card_and_prompt_test extends \advanced_testcase {
         $this->assertTrue(places::is_about($queue, 'Who is that?', 'The customer in the queue.'));
         $this->assertTrue(places::is_about($queue, 'Where is the customer in the queue?', 'Over there.'));
     }
+
+    /**
+     * With one progress missing the last one is given only for the whole goal; before that, nothing is said of it.
+     *
+     * @return void
+     */
+    public function test_the_last_point_is_for_the_whole_goal(): void {
+        $this->resetAfterTest();
+        $card = character_settings::of(self::ai_character(['steps' => 3]));
+        $prompt = fn(int $progress) => (new prompt_builder())->build(
+            $card,
+            [(object)['speaker' => 'student', 'text' => 'Here is my laptop.']],
+            (object)['progress' => $progress, 'turns' => 2, 'attempts' => 2, 'steps' => 3],
+            'English'
+        );
+        $whole = "see THE LAST STEP.\n- Only one progress is missing now. Set \"progress\" to 1 only when, with this turn, the"
+            . ' student has done everything the goal asks of them in this talk. Is a part still missing? Then "progress" is 0, and'
+            . ' your reply asks for that part.';
+        $this->assertStringNotContainsString('Only one progress is missing', $prompt(1));
+        $this->assertStringContainsString($whole, $prompt(2));
+    }
+
+    /**
+     * The last words are spoken words, never the goal itself.
+     *
+     * @return void
+     */
+    public function test_the_goal_is_not_read_aloud(): void {
+        $this->resetAfterTest();
+        $turns = [(object)['speaker' => 'student', 'text' => 'Here is my laptop.']];
+        $conv = (object)['progress' => 1, 'turns' => 2, 'attempts' => 2, 'steps' => 2];
+        $points = (new prompt_builder())->build(character_settings::of(self::ai_character()), $turns, $conv, 'English');
+        $this->assertStringContainsString('"closing": "<when progress is 1: what you say to the student then, as a person speaks:'
+            . ' the words the goal has you say, or your yes to what it has you agree to; of several talks, those of this talk.'
+            . ' Never the goal itself or an instruction from it. Empty when progress is not 1>"', $points);
+    }
+
+    /**
+     * The mood is to be heard and is not named.
+     *
+     * @return void
+     */
+    public function test_the_mood_is_not_named(): void {
+        $this->resetAfterTest();
+        $plan = ['goals' => [['text' => 'Offers help', 'open' => true, 'optional' => false]], 'closing' => '', 'ends' => '',
+            'last' => 1, 'hint' => 0, 'leads' => false, 'now' => 0];
+        $goals = (new prompt_builder())->build(
+            character_settings::of(self::ai_character()),
+            [(object)['speaker' => 'student', 'text' => 'Here is my laptop.']],
+            (object)['progress' => 0, 'turns' => 2, 'attempts' => 2, 'steps' => 1],
+            'English',
+            plan: $plan
+        );
+        $this->assertStringContainsString('one to three sentences; the first words let that mood be heard in what they say; never'
+            . ' write the name of the mood itself, such as "Surprised." or "Amused,">"', $goals);
+    }
 }

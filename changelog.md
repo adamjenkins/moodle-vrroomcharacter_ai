@@ -15,6 +15,14 @@ All notable changes to this plugin are documented here. The format follows
 - The page shows a lost word going up in smoke (standing still with reduced motion), and says it to screen readers, in the list view
   and in a headset. `vrroomcharacter_ai_say` and `vrroomcharacter_ai_repair` return the words as `lost`.
 - *Words that are never lost* in the site settings, added to those for help and for stopping. A card that would take one is refused.
+- When the latest line has a gap, the AI is told to say back the words before it and ask what came then. After a line heard whole it is
+  told to say nothing of missing words. No goal is in hand in a turn with a gap and no lead line is added, also when a goal was
+  ticked. The line held back is not counted as said. When the AI does not answer in time, the lead line is said as before.
+
+### Changed
+
+- For characters with points, while one point is missing: the AI gives it only when the student has done all that the goal asks.
+- The AI is told to let its mood be heard and never to name it, and that its closing words are never the goal itself.
 
 ## [0.1.4] - 2026-12-29
 

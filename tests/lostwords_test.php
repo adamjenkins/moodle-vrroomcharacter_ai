@@ -220,4 +220,50 @@ final class lostwords_test extends \advanced_testcase {
         $this->assertStringNotContainsString('It has just happened', $silence);
         $this->assertStringNotContainsString('It has just happened', $prompt('A [...] ate it.', 'It ate all.'));
     }
+
+    /**
+     * A gap in the latest line is asked for, in the rules and where the reply is written; a whole line after it is answered; and of
+     * a line lost altogether neither is said.
+     *
+     * @return void
+     */
+    public function test_what_a_gap_asks_for(): void {
+        $this->resetAfterTest();
+        $prompt = function (array $ai, array $lines, int $progress = 0): string {
+            return (new prompt_builder())->build(
+                character_settings::of(self::ai_character($ai)),
+                array_map(fn($line) => (object)['speaker' => 'student', 'text' => $line], $lines),
+                (object)['progress' => $progress, 'turns' => 2, 'attempts' => 0, 'steps' => 2],
+                'English'
+            );
+        };
+        $rule = "\n- It has just happened, in the latest turn: a part of it did not reach you, and you do not know what was"
+            . ' said there. "reply" asks for that part, in your role, as somebody does who missed a word: say back the words that'
+            . ' stood just before it and ask what came then. One question and nothing else: no guess, no words to choose from, no'
+            . ' going on with the talk. Do not act as if you knew the word, also when your role makes it easy to guess.'
+            . "\n- Have you asked for a missing word before in this talk? Then do not ask for the word again: say what you did"
+            . ' understand, and ask one thing that they can answer without that word.';
+        $field = '"reply": "<first of all you ask, in your own way, for the part of "latest" that you did not hear, with the'
+            . ' words that stood before it; what Security officer says, first person';
+        $whole = "\n- Every word of their latest turn reached you: answer what it says. Say nothing of missing words now, and do"
+            . ' not ask them to repeat.';
+        // In every form of the reply: with points, with the last of them, and the first line with a gap or a later one.
+        $gaps = [[['A [...] ate it.'], 0], [['A [...] ate it.'], 1], [['A [...].', 'My [...] is here.'], 0]];
+        foreach ($gaps as [$lines, $progress]) {
+            $gap = $prompt([], $lines, $progress);
+            $this->assertStringContainsString($rule, $gap);
+            $this->assertStringContainsString($field, $gap);
+            $this->assertStringNotContainsString($whole, $gap);
+            $this->assertStringNotContainsString('be puzzled for a moment', $gap);
+        }
+        $after = $prompt([], ['A [...] ate it.', 'The dog ate it.']);
+        $this->assertStringContainsString($whole, $after);
+        $silence = $prompt([], ['A [...] ate it.', '[...]!']);
+        $none = $prompt([], ['The dog ate it.']);
+        $this->assertStringNotContainsString($whole, $silence . $none);
+        foreach ([$after, $silence, $none] as $other) {
+            $this->assertStringNotContainsString($rule, $other);
+            $this->assertStringContainsString('"reply": "<what Security officer says, first person', $other);
+        }
+    }
 }

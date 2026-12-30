@@ -103,7 +103,8 @@ class prompt_builder {
             (bool)$places,
             $leading === '' && $signs && !understanding::is_sure($signs),
             $last !== '',
-            $plan
+            $plan,
+            $turns && end($turns)->speaker === 'student' && lostwords::is_gap($latest)
         );
         return implode("\n\n", array_filter($parts, fn($p) => $p !== ''));
     }
@@ -260,6 +261,10 @@ class prompt_builder {
         if (max(0, $steps - $progress) <= 1) {
             $lines[] = '- If this turn earns the last progress needed, close the scene in your role:'
                 . ' see THE LAST STEP.';
+            // Three friendly turns ended a talk with the goal not reached and a question open (2026-12-30).
+            $lines[] = '- Only one progress is missing now. Set "progress" to 1 only when, with this turn, the student has done'
+                . ' everything the goal asks of them in this talk. Is a part still missing? Then "progress" is 0, and your reply'
+                . ' asks for that part.';
         }
         if ($effort > 0 && $turnnumber >= $effort && $progress > 0) {
             $lines[] = "- The student has now tried for $turnnumber turns. If this turn is a genuine attempt,"
@@ -488,9 +493,10 @@ class prompt_builder {
      * @param bool $last Whether this reply may reach the goal. Then it judges first and copies what the goal has it say: told only
      *     in words to say it, gemma3:12b left it out of 4 last replies in 10 (65 test talks, 2026-12-23)
      * @param array|null $plan As build()
+     * @param bool $gap Whether a part of the latest turn was not heard
      * @return string
      */
-    private function format(string $name, bool $hasplaces, bool $judgefit, bool $last, ?array $plan): string {
+    private function format(string $name, bool $hasplaces, bool $judgefit, bool $last, ?array $plan, bool $gap): string {
         $judged = ['  "progress": <1|0|-1>,', '  "attempt": <true|false>'];
         // The one goal in words, in a reply that may reach it.
         $points = $last && !$plan;
@@ -499,6 +505,8 @@ class prompt_builder {
             . ' (worried when it is bad for anybody), ' : '')
             . 'one of: '
             . implode(', ', self::MOODS) . '>",';
+        $reply = '  "reply": "<' . ($gap ? 'first of all you ask, in your own way, for the part of "latest" that you did not hear,'
+            . ' with the words that stood before it; ' : '') . "what $name says, first person, ";
         return implode("\n", array_filter([
             'Respond with ONLY a valid JSON object: no markdown, no code fences, just raw JSON.',
             '{',
@@ -519,15 +527,16 @@ class prompt_builder {
             $plan ? $mood : '',
             $points ? $judged[0] . "\n" . $judged[1] . ',' : '',
             $points
-                ? '  "closing": "<when progress is 1: the words the goal has you say, or what it has you agree to or ask for,'
-                    . ' copied from the goal; of several talks, those of this talk. Empty when progress is not 1>",'
+                ? '  "closing": "<when progress is 1: what you say to the student then, as a person speaks: the words the goal has'
+                    . ' you say, or your yes to what it has you agree to; of several talks, those of this talk. Never the goal'
+                    . ' itself or an instruction from it. Empty when progress is not 1>",'
                 : '',
             $points
-                ? "  \"reply\": \"<what $name says, first person, one to three sentences; when closing is not empty, a short answer"
+                ? $reply . 'one to three sentences; when closing is not empty, a short answer'
                     . ' to the student and then the closing words>",'
-                : "  \"reply\": \"<what $name says, first person, "
-                    . ($plan ? goal_prompt::reply_size($plan) : 'one to three sentences')
-                    . ($plan ? '; the first words show that mood' : '') . '>",',
+                : $reply . ($plan ? goal_prompt::reply_size($plan) : 'one to three sentences')
+                    . ($plan ? '; the first words let that mood be heard in what they say; never write the name of the mood itself,'
+                        . ' such as "Surprised." or "Amused,"' : '') . '>",',
             $hasplaces
                 ? '  "point": "<the code (p1, p2...) of the place in \'found\'; empty for role, unknown or not asked>",'
                 : '',

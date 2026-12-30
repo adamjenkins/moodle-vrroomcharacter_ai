@@ -370,4 +370,81 @@ final class lostwords_test extends \advanced_testcase {
         $this->assertStringContainsString('not heard: Sorry, forgive me', $line);
         $this->assertStringNotContainsString('[...]', $line);
     }
+
+    /**
+     * An officer with goals and lines of the author's that lead to them.
+     *
+     * @param array $answers What the AI answers: [reply, the goal it claims or 0, the words for it]
+     * @return int The conversation
+     */
+    private function lead(array $answers): int {
+        $fx = $this->setup_note(['goals' => [
+            ['id' => 'g1', 'text' => 'Says they broke the scanner', 'leads' => ['What happened here?', 'Who was at my scanner?']],
+            ['id' => 'g2', 'text' => 'Offers to mend it', 'leads' => ['Who will mend it?', 'I need it by noon.']],
+        ]]);
+        $this->fake_ai(array_map(fn($answer) => ['reply' => $answer[0], 'mood' => 'sad', 'gesture' => '',
+            'check' => ($answer[1] ? [$answer[1] => $answer[2]] : []) + [1 => '', 2 => '']], $answers));
+        $this->setUser($fx->student);
+        return $this->open($fx, (int)$this->attempt($fx)->id);
+    }
+
+    /**
+     * How many of the author's lines count as said, for each goal.
+     *
+     * @return int[]
+     */
+    private function said_leads(): array {
+        global $DB;
+        return array_map('intval', array_values($DB->get_records_menu('vrroomcharacter_ai_goal', null, 'id', 'id, leads')));
+    }
+
+    /**
+     * Who missed a word asks for it, and nothing else: the author's line waits, is not counted as said, and comes with the next
+     * line that is heard whole. Nor is the line of before said again.
+     *
+     * @return void
+     */
+    public function test_a_gap_holds_the_authors_line_back(): void {
+        $id = $this->lead([['Good day.', 0, ''], ['You are what? I missed that.', 0, ''], ['Then tell me.', 0, '']]);
+        $this->assertSame('Good day. What happened here?', $this->say($id, 'Hello officer.')['text']);
+        $this->assertSame([1, 0], $this->said_leads());
+
+        $this->assertSame('You are what? I missed that.', $this->say($id, 'I am sorry about it.')['text']);
+        $this->assertSame([1, 0], $this->said_leads());
+        $this->assertStringNotContainsString('Who was at my scanner?', $this->prompts[1]);
+        $this->assertStringNotContainsString('eight words at most', $this->prompts[1]);
+
+        $this->assertSame('Then tell me. Who was at my scanner?', $this->say($id, 'I feel bad about it.')['text']);
+        $this->assertSame([2, 0], $this->said_leads());
+    }
+
+    /**
+     * The same when what was heard ticks a goal: the tick counts, and neither the next goal's line nor the old one's is added.
+     *
+     * @return void
+     */
+    public function test_a_gap_beside_a_goal_met(): void {
+        $id = $this->lead([['Good day.', 0, ''], ['I missed the end.', 1, 'I broke the scanner'], ['I see.', 0, '']]);
+        $this->say($id, 'Hello officer.');
+        $turn = $this->say($id, 'I broke the scanner, sorry.');
+        $this->assertSame(1, $turn['goals']['met']);
+        $this->assertSame('I missed the end.', $turn['text']);
+        $this->assertSame([1, 0], $this->said_leads());
+        $this->assertSame('I see. Who will mend it?', $this->say($id, 'It was an accident.')['text']);
+        $this->assertSame([1, 1], $this->said_leads());
+    }
+
+    /**
+     * A line of the author's that was cut off comes again; held back for a gap it is still to come.
+     *
+     * @return void
+     */
+    public function test_a_gap_after_a_line_cut_off(): void {
+        $id = $this->lead([['Good day.', 0, ''], ['You are what?', 0, ''], ['I see.', 0, '']]);
+        $this->say($id, 'Hello officer.');
+        $turn = external_api::clean_returnvalue(say::execute_returns(), say::execute($id, 'I am sorry about it.', 3, []));
+        $this->assertSame('You are what?', $turn['text']);
+        $this->assertSame([0, 0], $this->said_leads());
+        $this->assertSame('I see. What happened here?', $this->say($id, 'I feel bad about it.')['text']);
+    }
 }

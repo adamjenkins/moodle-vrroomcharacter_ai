@@ -639,6 +639,7 @@ class conversation_manager {
         $taken = $lost->take($text);
         $text = $taken['heard'];
         $silent = $taken['silent'];
+        $gap = lostwords::is_gap($text);
         $turns = $lost->lines(self::turns($conv));
         // The student's lines, not $conv->turns: a turn that was only asking the way is not counted there.
         if (count(array_filter($turns, fn($t) => $t->speaker === 'student')) >= $maxturns) {
@@ -699,15 +700,18 @@ class conversation_manager {
         $strategy = understanding::strategy($text);
         $signs = $card['check'] && !$asksnext && !$silent ? understanding::signs($text, $turns, self::language($card)[0]) : [];
         $marked = $silent ? [] : array_values(array_filter(spoken::sentences($text), fn($part) => spoken::asks($part)));
+        $leading = $inhand && !$silent && !$asksnext && !self::asks_first($text, $turns) ? $inhand : null;
         if ($plan) {
-            $now = $inhand && !$silent && !$asksnext && !self::asks_first($text, $turns) ? $inhand : null;
+            // Who missed a word asks for it: with the author's line behind it there was no room for that (2026-12-30).
+            $now = $gap ? null : $leading;
             $stuck = understanding::is_sure($signs) || (!empty($story['busy']) && understanding::asks_next($text));
             $plan = ($silent ? ['ends' => ''] : [])
                 + ['marked' => implode(' ', $marked), 'word' => understanding::asks_word($text)]
                 + self::lead_plan($plan, $card, $conv, $rows, $heard, $now, $stuck);
         }
 
-        $line = $plan && $plan['leads'] && !self::is_alone($turns) ? ($plan['lead'] ?: (string)(end($inhand->lines) ?: '')) : '';
+        // Without an answer of the AI's the talk goes on with the author's line, after a gap too.
+        $line = $leading && !self::is_alone($turns) ? (goals::lead($leading) ?: (string)(end($leading->lines) ?: '')) : '';
         try {
             $result = self::answer(
                 $card,
@@ -790,7 +794,7 @@ class conversation_manager {
             $result = ['progress' => min(1, $ticked), 'attempt' => !$silent] + $result;
             $conv->idle = $ticked ? 0 : (int)$conv->idle + ($waits || $silent ? 0 : 1);
             // Asking the way comes first too, unless the person was only taken to be asked for it.
-            $leads = ($plan['leads'] || $ticked) && !($result['wayto'] !== '' && $result['point'] !== '');
+            $leads = ($plan['leads'] || $ticked) && !$gap && !($result['wayto'] !== '' && $result['point'] !== '');
             $passed = $plan['leads'] && $leads && !$ticked && $inhand->timeclaimed === null && goals::tried($inhand);
             // The next goal's hint has its own time.
             $conv->idle = $passed ? 0 : $conv->idle;
@@ -873,12 +877,14 @@ class conversation_manager {
                 $result['reply'] = implode(' ', [self::own_words('answerheard', $card), ...$asks]);
             }
             $result['reply'] = self::spoken($result, $card, $plan, $rows, $before, $ending !== '', $leads, $passed, $answer !== '');
-            if ($inhand && !$plan['leads'] && !empty($inhand->repeats)) {
+            // After a gap no line of the author's is said, so none is counted, and the one of before does not come again either.
+            $again = $inhand && !$plan['leads'] && !$gap;
+            if ($again && !empty($inhand->repeats)) {
                 // Asked to hear the line that was cut off.
                 $inhand->repeats = false;
                 $inhand->leads++;
             }
-            $line = $inhand && !$plan['leads'] && $ending === '' ? (string)($inhand->lines[(int)$inhand->leads - 1] ?? '') : '';
+            $line = $again && $ending === '' ? (string)($inhand->lines[(int)$inhand->leads - 1] ?? '') : '';
             if ($line !== '' && !spoken::asks($result['reply'])) {
                 // It had promised to say it again, slower, and then said nothing (2026-12-24).
                 $result['reply'] = spoken::leading($result['reply'], $line, $before);
