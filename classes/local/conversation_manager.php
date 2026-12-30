@@ -817,6 +817,12 @@ class conversation_manager {
             (bool)$list => ($ticked || $passed) && goals::complete($rows) ? self::GOAL : '',
             default => self::ending($conv, $card),
         };
+        // Nobody can answer a question for the missing word any more.
+        $closes = $gap && $ending !== '';
+        if ($closes) {
+            $rest = array_filter(spoken::sentences($result['reply']), fn($sentence) => !spoken::asks($sentence));
+            $result['reply'] = $list && $plan['closing'] !== '' ? '' : ($result['closing'] ?: implode(' ', $rest));
+        }
         $lines = array_values(array_filter($heard, fn($line) => $line->speaker !== 'student'));
         $number = count($turns) - count($lines) + 1;
         // Who asked to hear it again may.
@@ -835,7 +841,11 @@ class conversation_manager {
                 default => $marked && !$guess,
             };
             // Who asks what to say is helped by the reply.
-            $answers = $answers && ($ticked || !($plan['stuck'] || $result['stuck']));
+            $answers = $answers && !$closes && ($ticked || !($plan['stuck'] || $result['stuck']));
+            if ($guess && $result['reply'] === $result['answer']) {
+                // Nor by way of an empty reply.
+                $result['reply'] = '';
+            }
             // Nor is a line that leads to a goal they have just met an answer, unless their question itself met it: then what the
             // author wrote about that very matter answers it, if it was not said yet ("Who is he?" got "Hmm, indeed.", 2026-12-25).
             $met = array_filter($rows, fn($row) => $row->timemet !== null && $row->turnid === 0);
@@ -853,12 +863,13 @@ class conversation_manager {
             // The last words send the student on to what opens only when the goals are done.
             $open = spoken::unfinished($result['reply'], $plan['closing']);
             $result['cut'] = $open !== $result['reply'] && $answer === '';
-            $result['reply'] = $open === '' && $answer === '' ? (string)(end($lines)->text ?? $result['reply']) : $open;
+            $emptied = $open === '' && $result['reply'] !== '' && $answer === '';
+            $result['reply'] = $emptied ? (string)(end($lines)->text ?? $result['reply']) : $open;
         }
         if ($list) {
             // They have answered, but unsure: gemma3:12b said "Oh dear" to nearly every "Water? I don't know" (2026-12-24). Not
             // that they are right: a goal may be met by what the person holds to be wrong.
-            $unsure = $plan['amounts'] && $ticked && ($result['stuck'] || $guess) && $answer === '';
+            $unsure = !$closes && $plan['amounts'] && $ticked && ($result['stuck'] || $guess) && $answer === '';
             if ($ending !== '' ? $plan['closing'] !== '' : $leads && goals::lead(goals::to_say($rows)) !== '') {
                 // The author's line follows: before it the AI only takes up what was said; who is sure of an amount and got no
                 // right answer says nothing of the AI's, which may be a yes to a wrong one.
@@ -896,6 +907,20 @@ class conversation_manager {
             }
             $result['reply'] = spoken::capital($result['reply']);
         }
+        $alone = $result['reply'] === '' && $ending === '';
+        if ($alone) {
+            // The AI said nothing, and nothing stands beside it: the author's next line, or the script, as without an answer.
+            $next = $list && !self::is_alone($turns) ? goals::to_say($rows) : null;
+            $line = goals::lead($next);
+            $result['reply'] = $line ?: (string)($next ? end($next->lines) : '');
+            if ($result['reply'] === '') {
+                self::falls_back($conv, 'aifailed');
+                throw new \moodle_exception('error:aifailed', 'vrroomcharacter_ai');
+            }
+            $next->leads += $line !== '' ? 1 : 0;
+        } else if ($result['reply'] === '') {
+            $result['reply'] = self::own_words('answerheard', $card);
+        }
         $extra = $list
             ? self::goal_extras($conv, $card, $plan, $rows, $result, $ending, $number >= $maxturns) : [];
         if ($ending !== '') {
@@ -918,6 +943,7 @@ class conversation_manager {
         // for a repeat.
         $glitch = $ending === '' && !$over && !$silent && !$signs && $strategy === '' ? glitches::before($card, $number) : null;
         $reply['glitch'] = $glitch['kind'] ?? null;
+        $reply['signs'] = $alone ? self::ALONE : null;
         $answer = self::turn($conv, $result['reply'], $result['mood'], $result['gesture'], $result['point'])
             + ($glitch ? ['glitch' => $glitch] : []) + ($counted ? ['counted' => $strategy] : [])
             + self::lost_words($taken) + $extra;
@@ -1785,7 +1811,9 @@ class conversation_manager {
      * @param array|null $story Where the student is in the room's story (story::of())
      * @param array|null $plan With a list of goals: plan()
      * @param int $seconds How long the AI may take; 0 for the site's limit
-     * @return array {reply, mood, gesture, point, wayto, askedway, roleway, progress, attempt}
+     * @return array {reply, mood, gesture, point, wayto, askedway, roleway, progress, attempt}; the reply is '' only for a line of
+     *     the student's in a talk with goals
+     * @throws \moodle_exception error:aifailed
      */
     private static function ask(
         array $card,
@@ -1803,7 +1831,12 @@ class conversation_manager {
         [, $language] = self::language($card);
         $prompt = (new prompt_builder())->build($card, $turns, $conv, $language, $places, $signs, $strategy, $story, $plan);
         $reply = ai_client::generate($prompt, $context, $userid, $seconds);
-        return (new response_parser())->parse($reply, array_column($places, 'id'));
+        $result = (new response_parser())->parse($reply, array_column($places, 'id'));
+        if ($result['reply'] === '' && (!$plan || !$turns || !empty($plan['pressed']) || !$result['read'])) {
+            // Nothing to say is no answer. Only a line judged for its goals still counts: the author's lines can stand alone.
+            throw new \moodle_exception('error:aifailed', 'vrroomcharacter_ai');
+        }
+        return $result;
     }
 
     /**

@@ -14,6 +14,7 @@ Two new columns in the table of the lines said.
 - **Characters no longer say the name of their mood** ("Surprised.") or read their goal aloud.
 - Who asks about the very thing a character has brought up ("Who is he?") gets the answer. Before, they often heard only "Hmm,
   indeed." and the next line. Two questions at once are more often both answered, and a character knows what they like.
+- **A character no longer says only "…"** when the AI leaves its reply empty: your next line stands for it, or the script.
 
 ## 0.1.4 (beta)
 

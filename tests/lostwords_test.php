@@ -266,4 +266,30 @@ final class lostwords_test extends \advanced_testcase {
             $this->assertStringContainsString('"reply": "<what Security officer says, first person', $other);
         }
     }
+
+    /**
+     * Beside the order to ask for what was lost there is none to end the talk: with both, gemma4:e4b left the reply empty.
+     *
+     * @return void
+     */
+    public function test_a_gap_and_the_last_step(): void {
+        $this->resetAfterTest();
+        $prompt = fn(string $line, ?array $plan) => (new prompt_builder())->build(
+            character_settings::of(self::ai_character()),
+            [(object)['speaker' => 'student', 'text' => $line]],
+            (object)['progress' => 1, 'turns' => 2, 'attempts' => 0, 'steps' => 2],
+            'English',
+            plan: $plan
+        );
+        $plan = ['goals' => [['text' => 'Offers help', 'open' => true, 'optional' => false]], 'closing' => 'Off you go.',
+            'last' => 1, 'hint' => 0, 'leads' => false, 'now' => 0];
+        $plans = ['THE LAST STEP: ' => null, 'THE LAST STEP: only' => ['ends' => 'if'] + $plan,
+            'THE LAST REPLY: ' => ['ends' => 'now'] + $plan];
+        foreach ($plans as $words => $plan) {
+            $this->assertStringContainsString($words, $prompt('I will help.', $plan));
+            $gap = $prompt('I will [...].', $plan);
+            $this->assertStringNotContainsString($words, $gap);
+            $this->assertStringContainsString('It has just happened, in the latest turn', $gap);
+        }
+    }
 }

@@ -220,7 +220,9 @@ final class card_and_prompt_test extends \advanced_testcase {
                 'lost' => '',
                 'asked' => '',
                 'answer' => '',
-                'stuck' => false],
+                'stuck' => false,
+                'closing' => '',
+                'read' => true],
             $r
         );
         $r = $parser->parse('Sure! {"reply":"Go on.","progress":-3,"attempt":"no"} Hope that helps');
@@ -229,7 +231,27 @@ final class card_and_prompt_test extends \advanced_testcase {
         $r = $parser->parse('{"reply": "Half a reply", "progress": 1');
         $this->assertSame('Half a reply', $r['reply']);
         $this->assertSame(0, $r['progress']);
-        $this->assertSame('…', $parser->parse('')['reply']);
+    }
+
+    /**
+     * A reply that says nothing is empty; the answer stands for it, or the closing words. What breaks off is not read aloud.
+     *
+     * @return void
+     */
+    public function test_parser_nothing_said(): void {
+        $parser = new response_parser();
+        $cases = [
+            '' => '', '{"reply": ""}' => '', '{"reply": "..."}' => '', '{"reply": "*smiles*", "answer": ""}' => '',
+            '{"reply": "", "answer": "It is new."}' => 'It is new.', '{"reply": "Yes.", "answer": "It is new."}' => 'Yes.',
+            '{"reply": "", "closing": "Go.", "progress": 1}' => 'Go.', '{"reply": "", "closing": "Go.", "progress": 0}' => '',
+            '{"reply": "", "answer": "It is new.", "mood"' => 'It is new.', '{"latest": "Hello", "reply": "Hel' => '',
+            'Sure! {"reply": "Hel' => '',
+            'Sorry, what was that?' => 'Sorry, what was that?',
+        ];
+        foreach ($cases as $text => $reply) {
+            $this->assertSame($reply, $parser->parse($text)['reply'], $text);
+        }
+        $this->assertSame([true, false], [$parser->parse('{"reply": ""}')['read'], $parser->parse('{"reply": ')['read']]);
     }
 
     /**

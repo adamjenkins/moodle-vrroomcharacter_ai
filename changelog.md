@@ -31,6 +31,11 @@ All notable changes to this plugin are documented here. The format follows
   indeed." in 9 of 20 talks, and in none of 20 now.
 - `answer` asks for every question in the student's turn, and says that a character always knows what they like, feel or think. "Do
   you like your job?" beside another question got a strange answer or "I don't know" from gemma3:12b.
+- A character no longer says "…" when the AI's reply is empty. Its answer to the student's question stands for it, else the author's
+  line; without one the script takes over, as when the AI does not answer. What the AI reported of the goals counts. JSON that breaks off
+  is no longer read aloud: it is no answer.
+- A line with a gap: the prompt no longer holds THE LAST STEP or THE LAST REPLY beside the order to ask, which gemma4:e4b met with an
+  empty reply in 13 of 53 lines. When such a line ends the talk, only the closing words are said.
 
 ## [0.1.4] - 2026-12-29
 

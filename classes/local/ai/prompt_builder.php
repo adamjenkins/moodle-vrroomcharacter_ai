@@ -95,7 +95,9 @@ class prompt_builder {
         $next = understanding::asks_next($latest) ? story::answer($story) : '';
         $leading = $plan !== null && $next === '' ? goal_prompt::next_step($plan) : '';
         $parts[] = $silence . $next . $leading ?: $this->this_turn($signs, $strategy, $latest, $last !== '');
-        $parts[] = $last;
+        // Who missed a word asks for it, and says no last words: with both orders gemma4:e4b left the reply empty (2026-12-30).
+        $gap = $turns && end($turns)->speaker === 'student' && lostwords::is_gap($latest);
+        $parts[] = $gap ? '' : $last;
         $parts[] = $this->holds($card);
         $parts[] = lostwords::prompt($turns);
         $parts[] = $this->format(
@@ -104,7 +106,7 @@ class prompt_builder {
             $leading === '' && $signs && !understanding::is_sure($signs),
             $last !== '',
             $plan,
-            $turns && end($turns)->speaker === 'student' && lostwords::is_gap($latest)
+            $gap
         );
         return implode("\n\n", array_filter($parts, fn($p) => $p !== ''));
     }

@@ -374,15 +374,17 @@ final class lostwords_test extends \advanced_testcase {
     /**
      * An officer with goals and lines of the author's that lead to them.
      *
-     * @param array $answers What the AI answers: [reply, the goal it claims or 0, the words for it]
+     * @param array $answers What the AI answers: [reply, the goal it claims or 0, the words for it, other fields], or its raw text
+     * @param array $ai More on the card
      * @return int The conversation
      */
-    private function lead(array $answers): int {
-        $fx = $this->setup_note(['goals' => [
+    private function lead(array $answers, array $ai = []): int {
+        $fx = $this->setup_note($ai + ['goals' => [
             ['id' => 'g1', 'text' => 'Says they broke the scanner', 'leads' => ['What happened here?', 'Who was at my scanner?']],
             ['id' => 'g2', 'text' => 'Offers to mend it', 'leads' => ['Who will mend it?', 'I need it by noon.']],
         ]]);
-        $this->fake_ai(array_map(fn($answer) => ['reply' => $answer[0], 'mood' => 'sad', 'gesture' => '',
+        $this->fake_ai(array_map(fn($answer) => is_string($answer) ? $answer : ($answer[3] ?? [])
+            + ['reply' => $answer[0], 'mood' => 'sad', 'gesture' => '',
             'check' => ($answer[1] ? [$answer[1] => $answer[2]] : []) + [1 => '', 2 => '']], $answers));
         $this->setUser($fx->student);
         return $this->open($fx, (int)$this->attempt($fx)->id);
@@ -446,5 +448,113 @@ final class lostwords_test extends \advanced_testcase {
         $this->assertSame('You are what?', $turn['text']);
         $this->assertSame([0, 0], $this->said_leads());
         $this->assertSame('I see. What happened here?', $this->say($id, 'I feel bad about it.')['text']);
+    }
+
+    /**
+     * An answer without a reply: the author's line stands alone, never behind a "…"; in a turn with a gap the answer to a question
+     * is said when there is one, else the author's next line, which then counts as said.
+     *
+     * @return void
+     */
+    public function test_an_empty_reply_is_never_all_there_is(): void {
+        $id = $this->lead([['', 0, ''], ['', 0, '', ['answer' => 'It is a fine machine.']], ['...', 0, '']]);
+        $this->assertSame('What happened here?', $this->say($id, 'Hello officer.')['text']);
+        $this->assertSame([1, 0], $this->said_leads());
+        $this->assertSame('It is a fine machine.', $this->say($id, 'I am sorry about it.')['text']);
+        $this->assertSame([1, 0], $this->said_leads());
+        $this->assertSame('Who was at my scanner?', $this->say($id, 'I am so sorry.')['text']);
+        $this->assertSame([2, 0], $this->said_leads());
+        $this->assertCount(3, $this->prompts, 'one call for a turn');
+    }
+
+    /**
+     * What an empty reply comes with counts all the same: the goal it reports is ticked, and the next goal's line is said.
+     *
+     * @return void
+     */
+    public function test_an_empty_reply_beside_a_goal_met(): void {
+        $id = $this->lead([['', 1, 'I broke the scanner']]);
+        $turn = $this->say($id, 'I broke the scanner, sorry.');
+        $this->assertSame('Who will mend it?', $turn['text']);
+        $this->assertSame(1, $turn['goals']['met']);
+        $this->assertSame([0, 1], $this->said_leads());
+    }
+
+    /**
+     * An answer that breaks off is none: it is not read aloud, and the author's line is said as when the AI does not answer. Words
+     * outside of any JSON are a reply, as before.
+     *
+     * @return void
+     */
+    public function test_an_answer_that_breaks_off(): void {
+        $id = $this->lead(['{"latest": "I broke the scanner", "check": {"1": "I broke the sca', 'Well, well.']);
+        $turn = $this->say($id, 'I broke the scanner, sorry.');
+        $this->assertSame('What happened here?', $turn['text']);
+        $this->assertSame(0, $turn['goals']['met']);
+        $this->assertSame([1, 0], $this->said_leads());
+        $this->assertSame('Well, well. Who was at my scanner?', $this->say($id, 'I feel bad.')['text']);
+    }
+
+    /**
+     * Hint with an empty reply: the author's line alone.
+     *
+     * @return void
+     */
+    public function test_an_empty_reply_to_hint(): void {
+        $id = $this->lead([['', 0, '']]);
+        $turn = external_api::clean_returnvalue(bring::execute_returns(), bring::execute($id, true));
+        $this->assertSame('What happened here?', $turn['text']);
+    }
+
+    /**
+     * Without a line of the author's the script takes over from an empty reply, as when the AI does not answer; nothing is stored.
+     *
+     * @return void
+     */
+    public function test_an_empty_reply_and_no_authors_line(): void {
+        global $DB;
+        $fx = $this->setup_note();
+        $this->fake_ai([self::reply(1, true, '')]);
+        $this->setUser($fx->student);
+        $attempt = $this->attempt($fx);
+        $id = $this->open($fx, (int)$attempt->id);
+        try {
+            $this->say($id, 'Here is my laptop.');
+            $this->fail('nothing was answered');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:aifailed', $e->errorcode);
+        }
+        $this->assertTrue(conversation_manager::fell_back((int)$attempt->id, 'c-officer'));
+        $this->assertSame(0, $DB->count_records('vrroomcharacter_ai_turn', ['convid' => $id, 'speaker' => 'student']));
+    }
+
+    /**
+     * When a line with a gap ends the talk, nobody can answer any more: the person says the closing words and does not ask.
+     *
+     * @return void
+     */
+    public function test_a_gap_in_the_line_that_ends_the_talk(): void {
+        $asks = 'I missed that. What did you say you would mend?';
+        $answers = [['Hm.', 1, 'I broke the scanner'], [$asks, 2, 'I will mend it', ['asked' => '', 'answer' => 'Yes.']]];
+        foreach ([[[['text' => 'Off you go.']], $asks, 'Off you go.'], [[], 'You will mend what?', 'I see. Thank you.']] as $case) {
+            [$closing, $answers[1][0], $says] = $case;
+            $id = $this->lead($answers, ['closing' => $closing]);
+            $this->say($id, 'I broke the scanner.');
+            $turn = $this->say($id, 'I will mend it, sorry.');
+            $this->assertSame(['goal', $says], [$turn['done'], $turn['text']]);
+        }
+    }
+
+    /**
+     * The same for a character with points, whose closing words are the AI's.
+     *
+     * @return void
+     */
+    public function test_a_gap_in_the_line_that_earns_the_last_point(): void {
+        $fx = $this->setup_note(['steps' => 1]);
+        $this->fake_ai([['closing' => 'You may go through.'] + self::reply(1, true, 'You are what? You may go through.')]);
+        $this->setUser($fx->student);
+        $turn = $this->say($this->open($fx, (int)$this->attempt($fx)->id), 'Here is my laptop, sorry.');
+        $this->assertSame(['goal', 'You may go through.'], [$turn['done'], $turn['text']]);
     }
 }

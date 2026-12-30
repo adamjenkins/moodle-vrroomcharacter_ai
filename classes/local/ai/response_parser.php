@@ -40,8 +40,10 @@ class response_parser {
      * @param string[] $placeids The ids of the places listed in this turn's prompt, in its order (their codes are p1,
      *     p2...): the only ones it may point at
      * @return array {reply: string, mood: string, gesture: string, point: string, wayto: string, askedway: bool,
-     *     roleway: bool, progress: int, attempt: bool, met: array[], hint: string}. The gesture is
+     *     roleway: bool, progress: int, attempt: bool, met: array[], hint: string, closing: string, read: bool}. The gesture is
      *     "point" when there is a point, and only then.
+     *     reply: '' when the AI said nothing; its answer or its closing words stand for it when there are any. read: whether the
+     *     text was JSON.
      *     wayto: what the student's turn asked where to find, else ''; askedway: whether it asked that; roleway: whether
      *     the character's role told it (an empty or odd "found" says nothing). met: the goals it claims, {goal: its words,
      *     quote}, as it said them, unchecked; hint: its hint for the student, one line of plain text.
@@ -59,10 +61,16 @@ class response_parser {
             $data = json_decode($m[0], true);
         }
         if (!is_array($data)) {
-            if (preg_match('/"reply"\s*:\s*"((?:[^"\\\\]|\\\\.)*)"/s', $text, $m)) {
-                return $this->fallback(stripcslashes($m[1]));
+            foreach (['reply', 'answer'] as $field) {
+                if (preg_match('/"' . $field . '"\s*:\s*"((?:[^"\\\\]|\\\\.)*)"/s', $text, $m)) {
+                    $said = $this->say(stripcslashes($m[1]));
+                    if ($said !== '') {
+                        return $this->fallback($said);
+                    }
+                }
             }
-            return $this->fallback($text);
+            // JSON that breaks off is nothing to read aloud; words without any are the reply.
+            return $this->fallback(preg_match('/\{\s*"/', $text) ? '' : $text);
         }
 
         $progress = is_numeric($data['progress'] ?? null) ? (int)round((float)$data['progress']) : 0;
@@ -73,8 +81,10 @@ class response_parser {
         $found = is_scalar($data['found'] ?? null) ? strtolower(trim((string)$data['found'])) : '';
         // The model is not strict about its own fields: a "role" or "unknown" also says the student asked where something is.
         $asked = $wayto !== '' || in_array($found, ['role', 'unknown'], true);
+        $answer = $this->is_empty($data['answer'] ?? null) ? '' : $this->say($data['answer']);
+        $closing = $this->is_empty($data['closing'] ?? null) || $progress < 1 ? '' : $this->say($data['closing']);
         return [
-            'reply' => $this->clean_for_speech(is_scalar($data['reply'] ?? null) ? (string)$data['reply'] : ''),
+            'reply' => $this->say(is_scalar($data['reply'] ?? null) ? (string)$data['reply'] : '') ?: ($answer ?: $closing),
             'mood' => $this->pick($data['mood'] ?? '', prompt_builder::MOODS, 'neutral'),
             'gesture' => $point !== '' ? 'point' : $this->pick($data['gesture'] ?? '', prompt_builder::GESTURES, ''),
             'point' => $point,
@@ -85,11 +95,13 @@ class response_parser {
             'attempt' => $attempt === true || $attempt === 1 || $attempt === 'true',
             'met' => $this->claims($data['check'] ?? null),
             'hint' => $this->hint($data['hint'] ?? null),
-            'help' => $this->is_empty($data['help'] ?? null) ? '' : $this->clean_for_speech($data['help']),
+            'help' => $this->is_empty($data['help'] ?? null) ? '' : $this->say($data['help']),
             'lost' => is_string($data['lost'] ?? null) ? trim($data['lost']) : '',
             'asked' => $this->is_empty($data['asked'] ?? null) ? '' : trim($data['asked']),
-            'answer' => $this->is_empty($data['answer'] ?? null) ? '' : $this->clean_for_speech($data['answer']),
+            'answer' => $answer,
             'stuck' => in_array($data['stuck'] ?? false, [true, 1, 'true'], true),
+            'closing' => $closing,
+            'read' => true,
         ];
     }
 
@@ -144,6 +156,17 @@ class response_parser {
     }
 
     /**
+     * A line for speech, or '' when there is nothing to say in it: signs alone ("...") are no line.
+     *
+     * @param string $text
+     * @return string
+     */
+    private function say(string $text): string {
+        $text = $this->clean_for_speech($text);
+        return preg_match('/[\p{L}\p{N}]/u', $text) ? $text : '';
+    }
+
+    /**
      * Removes markup that would be read aloud literally: markdown emphasis, bracketed stage directions, list bullets
      * and emoji.
      *
@@ -174,10 +197,10 @@ class response_parser {
      * @return array
      */
     private function fallback(string $text): array {
-        return ['reply' => $this->clean_for_speech($text), 'mood' => 'neutral', 'gesture' => '', 'point' => '',
+        return ['reply' => $this->say($text), 'mood' => 'neutral', 'gesture' => '', 'point' => '',
             'wayto' => '',
             'askedway' => false, 'roleway' => false, 'progress' => 0, 'attempt' => false, 'met' => [], 'hint' => '',
             'help' => '',
-            'lost' => '', 'asked' => '', 'answer' => '', 'stuck' => false];
+            'lost' => '', 'asked' => '', 'answer' => '', 'stuck' => false, 'closing' => '', 'read' => false];
     }
 }
