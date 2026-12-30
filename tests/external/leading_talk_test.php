@@ -1504,4 +1504,66 @@ final class leading_talk_test extends \advanced_testcase {
             $this->assertFalse(goals::good_wants($bad));
         }
     }
+
+    /**
+     * Bug (the laundrette, "Who is Dev?", 2026-12-31): the AI answered, and called the student stuck too, so the answer was thrown
+     * away. The prompt tells the two apart: who does not know what to say is stuck, who asks about a person or a thing asks.
+     *
+     * @return void
+     */
+    public function test_the_ai_is_told_what_stuck_is(): void {
+        $talk = $this->kuba_talks([self::answer('Hm.')]);
+        $this->say($talk, 'Who is he?');
+        $stuck = '"stuck": <true only when the student does not know what to say or do in this talk';
+        $this->assertStringContainsString($stuck, $this->prompts[0]);
+        $this->assertStringContainsString('a question about a person, a thing, a word or what was just said', $this->prompts[0]);
+        $this->assertStringContainsString('that question belongs in "asked"', $this->prompts[0]);
+        $this->assertStringContainsString('or when it asks what to say or do, for the goal or for the answer', $this->prompts[0]);
+    }
+
+    /**
+     * Who says that they do not know, and asks something else beside it, gets the answer: the AI reports the two apart. The very
+     * words that say they are lost are no such question, and no amount is told that way.
+     *
+     * @return void
+     */
+    public function test_a_question_beside_not_knowing_is_answered(): void {
+        $says = fn(string $asked, string $answer, string $lost) => ['asked' => $asked, 'answer' => $answer, 'stuck' => true,
+            'lost' => $lost] + self::answer('Well.');
+        $line = "I don't know. Who is he?";
+        $talk = $this->kuba_talks([$says('Who is he?', 'He is my best student.', "I don't know.")]);
+        $this->assertSame('He is my best student. ' . self::SORRY[0], $this->say($talk, $line)['text']);
+        foreach (['Who is he?', $line, '', 'I have no idea.'] as $lost) {
+            $talk = $this->kuba_talks([$says('Who is he?', 'He is my best student.', $lost)]);
+            $this->assertSame('Well. ' . self::SORRY[0], $this->say($talk, $line)['text'], $lost);
+        }
+        $talk = $this->ama_talks([$says('How much is it in all?', 'It is one hundred and twenty pounds.', "I don't know.")]);
+        $this->assertSame(self::SORRY[0], $this->say($talk, "I don't know. How much is it in all?")['text']);
+    }
+
+    /**
+     * An answer never tells an amount that a goal still wants to hear from the student ("How many pills for one day?" "Two
+     * tablets."), also when the AI does not call them stuck. Any other amount it may tell.
+     *
+     * @return void
+     */
+    public function test_an_answer_gives_no_goals_amount_away(): void {
+        $says = fn(string $asked, string $answer) => ['asked' => $asked, 'answer' => $answer, 'stuck' => false]
+            + self::answer('Well.');
+        $person = self::kuba();
+        $person['ai']['holds'] = 'One in the morning and one in the evening, so two tablets a day. They cost nine pounds.';
+        $goal = ['id' => 'day', 'text' => 'Says rightly: two a day', 'leads' => ['How many is that in one day?']];
+        $person['ai']['goals'] = [$goal];
+        $fx = $this->setup_room([$person]);
+        $this->fake_ai([$says('How many pills for one day?', 'That would be two tablets in one day.')]);
+        $this->setUser($fx->student);
+        $talk = $this->open($fx, (int)$this->attempt($fx)->id);
+        $this->assertSame('How many is that in one day?', $this->say($talk, 'How many pills for one day?')['text']);
+        $fx = $this->setup_room([$person]);
+        $this->fake_ai([$says('What do I have to pay for them?', 'They cost nine pounds.')]);
+        $this->setUser($fx->student);
+        $talk = $this->open($fx, (int)$this->attempt($fx)->id);
+        $turn = $this->say($talk, 'What do I have to pay for them?');
+        $this->assertSame('They cost nine pounds. How many is that in one day?', $turn['text']);
+    }
 }

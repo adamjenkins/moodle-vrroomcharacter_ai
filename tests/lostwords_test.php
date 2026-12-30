@@ -292,4 +292,26 @@ final class lostwords_test extends \advanced_testcase {
             $this->assertStringContainsString('It has just happened, in the latest turn', $gap);
         }
     }
+
+    /**
+     * With points no reply to a line with a gap is the last, so nothing is said of one: no closing words and no scene to close.
+     *
+     * @return void
+     */
+    public function test_no_last_words_for_points_beside_a_gap(): void {
+        $this->resetAfterTest();
+        $prompt = fn(string $line) => (new prompt_builder())->build(
+            character_settings::of(self::ai_character(['effort' => 2])),
+            [(object)['speaker' => 'student', 'text' => $line]],
+            (object)['progress' => 1, 'turns' => 2, 'attempts' => 2, 'steps' => 2],
+            'English'
+        );
+        $whole = $prompt('Here is my laptop.');
+        $gap = $prompt('Here is my [...].');
+        foreach (['"closing": "<', 'close the scene in your role', 'Only one progress is missing', 'close kindly'] as $words) {
+            $this->assertStringContainsString($words, $whole);
+            $this->assertStringNotContainsString($words, $gap);
+        }
+        $this->assertStringContainsString('"progress": <1|0|-1>', $gap);
+    }
 }

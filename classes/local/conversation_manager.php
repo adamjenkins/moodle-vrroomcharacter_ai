@@ -802,6 +802,10 @@ class conversation_manager {
             // The goal belongs to a task the story has not come to: nothing the student says can reach it yet.
             $result['progress'] = min(0, $result['progress']);
         }
+        if (!$list && $gap && (int)$conv->progress + $result['progress'] >= max(1, (int)$conv->steps)) {
+            // No talk ends on a line half heard: the next whole one can earn the last point.
+            $result['progress'] = min(0, $result['progress']);
+        }
         $conv->progress = max(0, (int)$conv->progress + $result['progress']);
         self::count_goals($conv, $rows);
         $elsewhere = $list && $result['point'] === '' && !$result['roleway'];
@@ -815,13 +819,14 @@ class conversation_manager {
             $waits => '',
             // Complete by a tick of this turn: a talk opened again after its end does not end a second time.
             (bool)$list => ($ticked || $passed) && goals::complete($rows) ? self::GOAL : '',
+            $gap => '',
             default => self::ending($conv, $card),
         };
         // Nobody can answer a question for the missing word any more.
         $closes = $gap && $ending !== '';
         if ($closes) {
             $rest = array_filter(spoken::sentences($result['reply']), fn($sentence) => !spoken::asks($sentence));
-            $result['reply'] = $list && $plan['closing'] !== '' ? '' : ($result['closing'] ?: implode(' ', $rest));
+            $result['reply'] = $plan['closing'] !== '' ? '' : implode(' ', $rest);
         }
         $lines = array_values(array_filter($heard, fn($line) => $line->speaker !== 'student'));
         $number = count($turns) - count($lines) + 1;
@@ -840,9 +845,12 @@ class conversation_manager {
                 // The AI left the question out; its answer stands all the same.
                 default => $marked && !$guess,
             };
-            // Who asks what to say is helped by the reply.
-            $answers = $answers && !$closes && ($ticked || !($plan['stuck'] || $result['stuck']));
-            if ($guess && $result['reply'] === $result['answer']) {
+            // Who asks what to say is helped by the reply, unless the AI reports a question apart from the words that say they are
+            // lost. An amount may be the very answer they were asked for, so there the reply helps all the same.
+            $apart = $asked && !$plan['amounts'] && self::is_apart($text, $result['asked'], $result['lost']);
+            $gives = $plan['amounts'] && spoken::gives_away($result['answer'], $rows, $language);
+            $answers = $answers && !$closes && !$gives && ($ticked || !($plan['stuck'] || ($result['stuck'] && !$apart)));
+            if (($guess || $gives) && $result['reply'] === $result['answer']) {
                 // Nor by way of an empty reply.
                 $result['reply'] = '';
             }
@@ -1649,6 +1657,19 @@ class conversation_manager {
     private static function heard(\stdClass $line): string {
         $cut = $line->spokenchars ?? null;
         return $cut === null ? (string)$line->text : \core_text::substr((string)$line->text, 0, (int)$cut);
+    }
+
+    /**
+     * Whether the student's question and the words that say they are lost are two parts of their turn, by what the AI reports.
+     *
+     * @param string $text The student's turn
+     * @param string $asked The question in it
+     * @param string $lost The words that say they are lost, '' when none are reported
+     * @return bool
+     */
+    private static function is_apart(string $text, string $asked, string $lost): bool {
+        $place = goals::find($lost, $text);
+        return $place && goals::find($asked, $text, [$place]);
     }
 
     /**

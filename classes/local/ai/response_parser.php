@@ -40,7 +40,7 @@ class response_parser {
      * @param string[] $placeids The ids of the places listed in this turn's prompt, in its order (their codes are p1,
      *     p2...): the only ones it may point at
      * @return array {reply: string, mood: string, gesture: string, point: string, wayto: string, askedway: bool,
-     *     roleway: bool, progress: int, attempt: bool, met: array[], hint: string, closing: string, read: bool}. The gesture is
+     *     roleway: bool, progress: int, attempt: bool, met: array[], hint: string, read: bool}. The gesture is
      *     "point" when there is a point, and only then.
      *     reply: '' when the AI said nothing; its answer or its closing words stand for it when there are any. read: whether the
      *     text was JSON.
@@ -100,7 +100,6 @@ class response_parser {
             'asked' => $this->is_empty($data['asked'] ?? null) ? '' : trim($data['asked']),
             'answer' => $answer,
             'stuck' => in_array($data['stuck'] ?? false, [true, 1, 'true'], true),
-            'closing' => $closing,
             'read' => true,
         ];
     }
@@ -201,6 +200,6 @@ class response_parser {
             'wayto' => '',
             'askedway' => false, 'roleway' => false, 'progress' => 0, 'attempt' => false, 'met' => [], 'hint' => '',
             'help' => '',
-            'lost' => '', 'asked' => '', 'answer' => '', 'stuck' => false, 'closing' => '', 'read' => false];
+            'lost' => '', 'asked' => '', 'answer' => '', 'stuck' => false, 'read' => false];
     }
 }

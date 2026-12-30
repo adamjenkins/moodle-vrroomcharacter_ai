@@ -221,7 +221,6 @@ final class card_and_prompt_test extends \advanced_testcase {
                 'asked' => '',
                 'answer' => '',
                 'stuck' => false,
-                'closing' => '',
                 'read' => true],
             $r
         );

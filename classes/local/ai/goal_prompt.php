@@ -123,7 +123,7 @@ class goal_prompt {
             }
             $lines[] = '';
         }
-        $lost = 'they are lost, do not know, ask what you want from them or what to say, or say that they have answered already';
+        $lost = 'they do not know what to say or do, or say that they have answered already';
         $blame = 'say kindly that you were not clear (it is your fault, not theirs; they are never rude or'
             . ' slow), and take up what they said before if they have answered already; never say that you do not understand them';
         if ($plan['lead'] !== '') {
@@ -177,9 +177,11 @@ class goal_prompt {
         if (empty($plan['leads']) || !$plan['now'] || !empty($plan['pressed'])) {
             return '';
         }
-        return '  "stuck": <true when the latest turn shows that the student is lost:'
-            . ' they say they do not know, ask what you want from them, what to say or what to do, or say that they have answered'
-            . ' that already; false for any answer, opinion or other question>,';
+        // Called "lost" and no more, it took in "Who is he?" 22 times of 35 (gemma4:e4b, 2026-12-31).
+        return '  "stuck": <true only when the student does not know what to say or do in this talk: they say so, ask what you want'
+            . ' from them, what to say or what to do, ask for their goal or for the answer to what you asked, or say that they'
+            . ' have answered that already; false for a question about a person, a thing, a word or what was just said, however'
+            . ' short: that question belongs in "asked"; false too for any answer or opinion>,';
     }
 
     /**
@@ -191,8 +193,8 @@ class goal_prompt {
      */
     public static function lost_field(array $plan): string {
         return self::stuck_field($plan) === '' ? ''
-            : '  "lost": "<only when stuck is true: the words of the latest turn that say so, copied, without any answer or guess'
-                . ' beside them; else empty>",';
+            : '  "lost": "<only when stuck is true: the words of the latest turn that say so, copied, without any answer, guess'
+                . ' or other question beside them; else empty>",';
     }
 
     /**
@@ -218,11 +220,13 @@ class goal_prompt {
     public static function answer_field(array $plan): string {
         return self::stuck_field($plan) === '' && ($plan['ends'] === '' || !empty($plan['pressed'])) ? ''
             : '  "asked": "<' . (($plan['marked'] ?? '') === ''
-                ? 'the question in the latest turn that waits for an answer from you, copied; empty when they ask you nothing'
+                ? 'the question in the latest turn that waits for an answer from you, copied; empty when they ask you nothing,'
+                    . ' or only what to say or do, for the goal or for the answer'
                 // Asked to look for a question, gemma3:12b passed 11 of 54 over; shown it, none (2026-12-25). It takes a guess for
                 // one too: spoken::is_proof().
                 : 'they said "' . self::line($plan['marked']) . '": copy it here when they want to hear something from you with it;'
-                    . ' empty only when it is their own answer or guess to what you asked')
+                    . ' empty only when it is their own answer or guess to what you asked, or when it asks what to say or do,'
+                    . ' for the goal or for the answer')
                 . '>",' . "\n"
                 . (!empty($plan['word'])
                     // No role explains a word: told to answer from it, gemma3:12b left this empty 9 times of 10; so, never in 12.

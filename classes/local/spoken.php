@@ -297,6 +297,20 @@ class spoken {
     }
 
     /**
+     * Whether an answer tells an amount that a goal still waits to hear from the student.
+     *
+     * @param string $answer
+     * @param array $rows goals::rows() after the claims
+     * @param string $language As in "en" or "en-US"
+     * @return bool
+     */
+    public static function gives_away(string $answer, array $rows, string $language): bool {
+        $waits = array_filter($rows, fn($row) => $row->timeclaimed === null && !goals::is_question($row->goaltext));
+        $wanted = array_map(fn($row) => self::amounts($row->goaltext, $language), array_values($waits));
+        return (bool)array_intersect(self::amounts($answer, $language), array_merge([], ...$wanted));
+    }
+
+    /**
      * Whether a question holds the very words that met a goal to tell something now: it is the student's own answer.
      *
      * @param string $question

@@ -11,9 +11,12 @@ Two new columns in the table of the lines said.
 - **A character that missed a word asks for it.** It says back what it heard and asks for the rest. A character with goals keeps your
   next lead line for its next turn, and does not lose it.
 - **Characters with points** give the last point only when the whole goal is reached. They ended talks after three friendly turns.
+  No such talk ends on a line that was only half heard: the next whole line can earn the last point.
 - **Characters no longer say the name of their mood** ("Surprised.") or read their goal aloud.
 - Who asks about the very thing a character has brought up ("Who is he?") gets the answer. Before, they often heard only "Hmm,
-  indeed." and the next line. Two questions at once are more often both answered, and a character knows what they like.
+  indeed." and the next line. A short question about a person or a thing should no longer be taken for being lost. Two questions at
+  once are more often both answered, and a character knows what they like.
+- **No answer tells the amount that a goal still wants to hear from the student** ("How many a day?").
 - **A character no longer says only "…"** when the AI leaves its reply empty: your next line stands for it, or the script.
 
 ## 0.1.4 (beta)

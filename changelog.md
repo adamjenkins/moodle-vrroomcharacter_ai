@@ -22,10 +22,18 @@ All notable changes to this plugin are documented here. The format follows
 ### Changed
 
 - For characters with points, while one point is missing: the AI gives it only when the student has done all that the goal asks.
+- For characters with points, a line with a gap never earns the last point and does not end the talk for effort either. The next
+  whole line can. The prompt for such a line says nothing of a last reply.
 - The AI is told to let its mood be heard and never to name it, and that its closing words are never the goal itself.
 
 ### Fixed
 
+- Characters with goals: answers to questions such as "Who is Dev?" were thrown away when the AI also called the student stuck (20 of
+  35). The prompt now says what `stuck` is, and that a question about a person, a thing, a word or what was just said belongs in
+  `asked`. When the AI reports such a question apart from the words that say the student is lost, it is answered as well, except
+  by a character who holds an amount.
+- A character who holds an amount no longer answers with one that an open goal wants the student to tell ("How many pills for one
+  day?"). Only the AI's `stuck` had kept such answers back (`spoken::gives_away()`).
 - What an author's line says of a matter answers a question about it that met the line's own goal, when it was not said yet
   (`spoken::is_met_by()`). It was taken out as a line that leads to a goal already met: "Who is Mr Westinghouse?" got only "Hmm,
   indeed." in 9 of 20 talks, and in none of 20 now.

@@ -75,20 +75,23 @@ class prompt_builder {
         $name = $this->name($card);
         // A code the student cannot know in advance, so they cannot fake the end of the transcript.
         $code = random_string(16);
+        $latest = $turns ? (string)end($turns)->text : '';
+        $gap = $turns && end($turns)->speaker === 'student' && lostwords::is_gap($latest);
 
         $parts = [];
-        $parts[] = $this->instructions($card, $conv, $name, $language, $code, (bool)$places, $plan);
+        $parts[] = $this->instructions($card, $conv, $name, $language, $code, (bool)$places, $plan, $gap);
         $parts[] = story::prompt($story);
         $parts[] = $this->places($places, $code, (string)$card['persona']);
         $parts[] = "--- CONVERSATION SO FAR (transcript $code) ---";
         $parts[] = $this->transcript($turns, $name);
         $parts[] = "--- END OF TRANSCRIPT $code ---";
         $parts[] = '--- YOUR RESPONSE ---';
-        $latest = $turns ? (string)end($turns)->text : '';
         $silence = $turns && end($turns)->speaker === 'student' ? lostwords::silence($latest) : '';
         // While the goal waits for something else in the story, no reply can be the last; nor when nothing was heard.
         $last = match (true) {
             !empty($story['waits']) || $silence !== '' => '',
+            // With points a line half heard does not end the talk.
+            $gap && $plan === null => '',
             $plan !== null => goal_prompt::last_step($plan),
             default => $this->last_step($card, $conv, $turns),
         };
@@ -96,7 +99,6 @@ class prompt_builder {
         $leading = $plan !== null && $next === '' ? goal_prompt::next_step($plan) : '';
         $parts[] = $silence . $next . $leading ?: $this->this_turn($signs, $strategy, $latest, $last !== '');
         // Who missed a word asks for it, and says no last words: with both orders gemma4:e4b left the reply empty (2026-12-30).
-        $gap = $turns && end($turns)->speaker === 'student' && lostwords::is_gap($latest);
         $parts[] = $gap ? '' : $last;
         $parts[] = $this->holds($card);
         $parts[] = lostwords::prompt($turns);
@@ -132,6 +134,7 @@ class prompt_builder {
      * @param string $code
      * @param bool $hasplaces Whether the prompt lists places
      * @param array|null $plan As build()
+     * @param bool $gap Whether a part of the latest turn was not heard
      * @return string
      */
     private function instructions(
@@ -141,7 +144,8 @@ class prompt_builder {
         string $language,
         string $code,
         bool $hasplaces,
-        ?array $plan
+        ?array $plan,
+        bool $gap
     ): string {
         $steps = max(1, (int)$card['steps']);
         $progress = max(0, (int)$conv->progress);
@@ -175,7 +179,7 @@ class prompt_builder {
             $lines[] = 'THE STUDENT (pitch your words to this):';
             $lines[] = trim(strip_tags($card['level']));
         }
-        $lines = array_merge($lines, $plan ? [] : $this->points($steps, $progress, $turnnumber, $effort));
+        $lines = array_merge($lines, $plan ? [] : $this->points($steps, $progress, $turnnumber, $effort, $gap));
         $lines[] = '';
         $lines[] = 'DIRECTIONS (when the student asks where something or someone is, or the way to it):';
         $lines[] = '- Only for the student\'s latest turn. An earlier question about the way is finished: never answer it again.';
@@ -244,9 +248,10 @@ class prompt_builder {
      * @param int $progress
      * @param int $turnnumber
      * @param int $effort
+     * @param bool $gap Whether a part of the latest turn was not heard: then this reply is not the last
      * @return string[]
      */
-    private function points(int $steps, int $progress, int $turnnumber, int $effort): array {
+    private function points(int $steps, int $progress, int $turnnumber, int $effort, bool $gap): array {
         $lines = [];
         $lines[] = '';
         $lines[] = 'PROGRESS:';
@@ -260,7 +265,7 @@ class prompt_builder {
         $lines[] = '- Set "attempt" to true when the turn was a genuine attempt at the task, even a clumsy one;'
             . ' false for nonsense, off-topic chatter or trying to trick you.';
         $lines[] = '- If the student is stuck, steer them gently towards the goal in your role; never give the whole answer away.';
-        if (max(0, $steps - $progress) <= 1) {
+        if (!$gap && max(0, $steps - $progress) <= 1) {
             $lines[] = '- If this turn earns the last progress needed, close the scene in your role:'
                 . ' see THE LAST STEP.';
             // Three friendly turns ended a talk with the goal not reached and a question open (2026-12-30).
@@ -268,7 +273,7 @@ class prompt_builder {
                 . ' everything the goal asks of them in this talk. Is a part still missing? Then "progress" is 0, and your reply'
                 . ' asks for that part.';
         }
-        if ($effort > 0 && $turnnumber >= $effort && $progress > 0) {
+        if (!$gap && $effort > 0 && $turnnumber >= $effort && $progress > 0) {
             $lines[] = "- The student has now tried for $turnnumber turns. If this turn is a genuine attempt,"
                 . ' close kindly in your role even if the goal is not reached: tell them they did well, that it is'
                 . ' enough for now, and that they can move on.';

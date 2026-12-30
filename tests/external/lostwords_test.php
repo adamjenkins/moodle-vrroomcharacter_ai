@@ -546,15 +546,35 @@ final class lostwords_test extends \advanced_testcase {
     }
 
     /**
-     * The same for a character with points, whose closing words are the AI's.
+     * With points a line with a gap never ends the talk: it earns the points before the last one, and the next whole line the last.
      *
      * @return void
      */
-    public function test_a_gap_in_the_line_that_earns_the_last_point(): void {
-        $fx = $this->setup_note(['steps' => 1]);
-        $this->fake_ai([['closing' => 'You may go through.'] + self::reply(1, true, 'You are what? You may go through.')]);
+    public function test_a_gap_never_earns_the_last_point(): void {
+        $fx = $this->setup_note(['steps' => 2]);
+        $this->fake_ai([self::reply(1, true, 'You are what?'), self::reply(1, true, 'With what?'), self::reply(1)]);
         $this->setUser($fx->student);
-        $turn = $this->say($this->open($fx, (int)$this->attempt($fx)->id), 'Here is my laptop, sorry.');
-        $this->assertSame(['goal', 'You may go through.'], [$turn['done'], $turn['text']]);
+        $id = $this->open($fx, (int)$this->attempt($fx)->id);
+        $turn = $this->say($id, 'Here is my laptop, sorry.');
+        $this->assertSame(['', 'You are what?', 0.5], [$turn['done'], $turn['text'], $turn['progress']]);
+        $turn = $this->say($id, 'And the liquids, sorry.');
+        $this->assertSame(['', 'With what?', 0.5], [$turn['done'], $turn['text'], $turn['progress']]);
+        $turn = $this->say($id, 'And the liquids too.');
+        $this->assertSame(['goal', 'Thank you.'], [$turn['done'], $turn['text']]);
+    }
+
+    /**
+     * Nor does the talk end kindly after many tries on such a line: that waits for the next whole one as well.
+     *
+     * @return void
+     */
+    public function test_a_gap_does_not_end_the_talk_after_many_tries(): void {
+        $fx = $this->setup_note(['steps' => 9, 'effort' => 2]);
+        $this->fake_ai([self::reply(1), self::reply(1, true, 'You are what?'), self::reply(1)]);
+        $this->setUser($fx->student);
+        $id = $this->open($fx, (int)$this->attempt($fx)->id);
+        $this->assertSame('', $this->say($id, 'Here is my laptop.')['done']);
+        $this->assertSame('', $this->say($id, 'And the liquids, sorry.')['done']);
+        $this->assertSame('effort', $this->say($id, 'And the liquids too.')['done']);
     }
 }
