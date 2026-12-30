@@ -170,8 +170,13 @@ for (const [students, least] of [[1, 1], [2, 1], [5, 0.9]]) {
                 return part(`${name} ${line} ${chunk}`, 2);
             },
         };
+        // The pages are loaded before the clock runs: on a slow machine it would run out first.
+        const sources = [];
+        for (let k = 0; k < students; k++) {
+            sources.push((await page(`s${students}${k}`, server)).source);
+        }
         const talk = async(k) => {
-            const {source} = await page(`s${students}${k}`, server);
+            const source = sources[k];
             await new Promise((resolve) => setTimeout(resolve, 700 * k));
             for (let round = 0; round < 4; round++) {
                 const turn = await source.say('A line.');
