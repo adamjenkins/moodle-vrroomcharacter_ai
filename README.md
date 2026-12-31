@@ -217,6 +217,8 @@ places and from its role, and points at the place. A role that says where things
 
 ## Known limits
 
+- The AI knows the character's card: its role, goals and lines. The card is not sent to the browser, but a student who keeps
+  at it may talk the character into saying parts of it. Do not write anything there that students must not learn.
 - The AI judges what the student's words mean, and it makes mistakes: now and then a right answer is not ticked at once, or
   a loose one is. Use the goals for practice, not for marks that matter.
 - The AI can take a wrong number, time or name as right, also when the character knows better. Where one exact answer

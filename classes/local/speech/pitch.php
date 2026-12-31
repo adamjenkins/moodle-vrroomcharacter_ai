@@ -34,6 +34,8 @@ class pitch {
     const LONGEST = 57;
     /** Fewer pieces with a voice in them than this say nothing. */
     const ENOUGH = 6;
+    /** Seconds of a sound that are measured, from its start: a server may send one of any length. */
+    const SECONDS = 20;
 
     /**
      * The middle pitch of a sound.
@@ -72,7 +74,7 @@ class pitch {
             return [];
         }
         $samples = [];
-        foreach (str_split(substr($wav, $data + 8), 2 * $step) as $piece) {
+        foreach (str_split(substr($wav, $data + 8, 2 * $step * self::RATE * self::SECONDS), 2 * $step) as $piece) {
             if (strlen($piece) < 2 * $step) {
                 break;
             }

@@ -8,7 +8,8 @@ the lines said. For talking in a VR headset, VR room 0.2.12.
 - **Lost words.** A story can take a word from a student: while they hold a thing of the room, a character does not hear that word
   from them, typed or spoken, and they have to say it another way. The word goes up in a puff of smoke, the character is puzzled, and
   goals go by what it heard. Write the words in the character's *Lost words*. Words for help and for stopping are always heard. The
-  transcript shows teachers what was said, with the lost words struck through.
+  transcript shows teachers what was said, with the lost words struck through. The smoke needs VR room 0.2.11; with an older one
+  a message says which words nobody heard.
 - **A character that missed a word asks for it.** It says back what it heard and asks for the rest. A character with goals keeps your
   next lead line for its next turn, and does not lose it.
 - **Characters with points** give the last point only when the whole goal is reached. They ended talks after three friendly turns.
@@ -26,6 +27,7 @@ the lines said. For talking in a VR headset, VR room 0.2.12.
 
 Known limits:
 
+- The AI knows the character's role, goals and lines. A student who keeps at it may talk the character into saying parts of them.
 - Talking in a headset was tried with a simulated headset, not yet with a real one.
 - The AI may still tick a goal for a wrong guess ("Two pounds?" for two pounds twenty). The character then says the
   right price in their next line, where the author has written it there.

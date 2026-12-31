@@ -22,6 +22,7 @@ use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use vrroomcharacter_ai\local\conversation_manager;
 use vrroomcharacter_ai\local\speech\script;
+use vrroomcharacter_ai\local\speech\pitch;
 use vrroomcharacter_ai\local\speech\server;
 use vrroomcharacter_ai\local\speech\store;
 use vrroomcharacter_ai\local\speech\wav;
@@ -45,6 +46,7 @@ require_once($CFG->dirroot . '/mod/vrroom/character/ai/tests/classes/fixtures_tr
 #[\PHPUnit\Framework\Attributes\CoversClass(store::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(wav::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(server::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(pitch::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(make_voices::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(clean_voices::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(observer::class)]
@@ -100,6 +102,23 @@ final class voices_test extends \advanced_testcase {
         $data = pack('v*', ...array_map(fn($sample) => $sample & 0xFFFF, $samples));
         return 'RIFF' . pack('V', 36 + strlen($data)) . 'WAVEfmt ' . pack('VvvVVvv', 16, 1, 1, 24000, 48000, 2, 16)
             . 'data' . pack('V', strlen($data)) . $data;
+    }
+
+    /**
+     * A sound of any length from the speech server is measured by its start: the memory does not grow with it.
+     */
+    public function test_pitch_of_a_long_sound(): void {
+        $wave = [];
+        for ($i = 0; $i < 24000; $i++) {
+            $wave[] = (int)round(9000 * sin(2 * M_PI * 200 * $i / 24000));
+        }
+        $second = substr(self::sound($wave), 44);
+        $long = substr(self::sound($wave), 0, 44) . str_repeat($second, 120);
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $this->assertEqualsWithDelta(200, pitch::of($long), 10);
+        $this->assertLessThan(20 * 1024 * 1024, memory_get_peak_usage() - $before);
+        $this->assertNull(pitch::of(substr($long, 0, 60)));
     }
 
     /**

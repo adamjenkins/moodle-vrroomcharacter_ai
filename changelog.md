@@ -17,8 +17,8 @@ All notable changes to this plugin are documented here. The format follows
   AI, the goals or the record of what was heard. The AI is told only that something was not heard. Still one call for a turn.
 - The transcript shows the whole line with the lost words struck through. The turn table has two new columns for it, `said` and `lost`;
   they are backed up, exported and deleted with the line.
-- The page shows a lost word going up in smoke (standing still with reduced motion), and says it to screen readers, in the list view
-  and in a headset. `vrroomcharacter_ai_say` and `vrroomcharacter_ai_repair` return the words as `lost`.
+- The page shows a lost word going up in smoke (standing still with reduced motion; it needs VR room 0.2.11, with an older one only
+  the message is shown), and says it to screen readers, in the list view and in a headset. `vrroomcharacter_ai_say` and `vrroomcharacter_ai_repair` return the words as `lost`.
 - *Words that are never lost* in the site settings, added to those for help and for stopping. A card that would take one is refused.
 - When the latest line has a gap, the AI is told to say back the words before it and ask what came then. After a line heard whole it is
   told to say nothing of missing words. No goal is in hand in a turn with a gap and no lead line is added, also when a goal was
@@ -37,7 +37,7 @@ All notable changes to this plugin are documented here. The format follows
   or Hebrew with its voice for that language, sentence by sentence, in the script and in what the AI says. Chinese characters alone
   count as Japanese when the character also uses kana or has a Japanese voice.
 - The pitch of a line made with such a voice is measured: one that is clearly a man's for a woman, or a woman's for a man, is made
-  again, twice at most, and the nearest is kept.
+  again, twice at most, and the nearest is kept. Only the first 20 seconds of a sound are measured.
 - Characters with goals: answers to questions such as "Who is Dev?" were thrown away when the AI also called the student stuck (20 of
   35). The prompt now says what `stuck` is, and that a question about a person, a thing, a word or what was just said belongs in
   `asked`. When the AI reports such a question apart from the words that say the student is lost, it is answered as well, except
