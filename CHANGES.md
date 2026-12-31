@@ -1,8 +1,9 @@
 # Changes
 
-## Unreleased
+## 0.1.5 (beta)
 
-Two new columns in the table of the lines said.
+Needs Moodle 5.3 and VR room (`mod_vrroom`) 0.2.9 (2026122402) or later, as before. The upgrade adds two columns to the table of
+the lines said. For talking in a VR headset, VR room 0.2.12.
 
 - **Lost words.** A story can take a word from a student: while they hold a thing of the room, a character does not hear that word
   from them, typed or spoken, and they have to say it another way. The word goes up in a puff of smoke, the character is puzzled, and
@@ -22,15 +23,6 @@ Two new columns in the table of the lines said.
 - **A woman keeps a woman's voice, and a man a man's.** Now and then the speech model says a line in the wrong one. Such a line is now
   made again. Voices already kept stay as they are; a room's are made anew when its lines change.
 - **A character no longer says only "…"** when the AI leaves its reply empty: your next line stands for it, or the script.
-
-## 0.1.4 (beta)
-
-Needs Moodle 5.3 and VR room (`mod_vrroom`) 0.2.9 (2026122402) or later, as before. No database change. For talking in a VR headset,
-VR room 0.2.12.
-
-- **Talk by voice in a VR headset.** The AI policy, the notice about the microphone and the browser's permission are asked for before
-  the headset goes on. What is said about the microphone during a talk is shown in the room.
-- **Fixed: a teacher's preview.** The character answered nothing after its first line.
 
 Known limits:
 

@@ -5,6 +5,11 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-31
+
+`mod_vrroom` 0.2.9 (2026122402) or later, as before. Database: two new columns, `said` and `lost`, in `vrroomcharacter_ai_turn`
+(savepoint 2026123000).
+
 ### Added
 
 - Lost words (`ai.lostwords`, or *Lost words* in the editor): `[{"item": "n_sorry", "words": ["sorry", "forgive me"]}]`. While the
