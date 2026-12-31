@@ -68,6 +68,19 @@ class server {
         'sv' => 'swedish', 'tr' => 'turkish',
     ];
 
+    /** Writings that one language of LANGUAGES has for itself; Japanese and Chinese: voice_saying(). */
+    const WRITINGS = ['Hangul' => 'ko', 'Greek' => 'el', 'Arabic' => 'ar', 'Hebrew' => 'he'];
+
+    /**
+     * Waves a second where a woman's voice ends and a man's: of 5400 lines measured (2026-12-31), 99 in 100 women's were above
+     * the first and 99 in 100 men's below the second.
+     */
+    const LOWEST_FEMALE = 140;
+    /** See LOWEST_FEMALE. */
+    const HIGHEST_MALE = 210;
+    /** How often a line is made when it comes in the wrong voice. */
+    const TRIES = 3;
+
     /** Words a minute that learners of about B1 follow; the voices measured speak 165 to 229 (2026-12-23). */
     const PACE = 145;
 
@@ -157,6 +170,32 @@ class server {
     }
 
     /**
+     * The same person's voice for the language that words are written in, where their writing tells it: somebody with an English
+     * voice says a Japanese line in the Japanese one. Words in Latin or Cyrillic letters are left to the voice as it is.
+     *
+     * @param string $voice voice_of()
+     * @param string $words
+     * @param string $around All that the person says: Chinese characters alone are Japanese for somebody who also uses kana
+     *     or has a Japanese voice
+     * @return string
+     */
+    public static function voice_saying(string $voice, string $words, string $around = ''): string {
+        $count = fn(string $of) => (int)preg_match_all('/[' . $of . ']/u', $words);
+        $letters = $count('\p{L}');
+        $kana = '\p{Hiragana}\p{Katakana}';
+        if ($letters && 2 * $count($kana . '\p{Han}') >= $letters) {
+            $ja = str_ends_with($voice, '-japanese') || preg_match('/[' . $kana . ']/u', $words . $around);
+            return self::voice_for($voice, $ja ? 'ja' : 'zh');
+        }
+        foreach (self::WRITINGS as $writing => $language) {
+            if ($letters && 2 * $count('\p{' . $writing . '}') >= $letters) {
+                return self::voice_for($voice, $language);
+            }
+        }
+        return $voice;
+    }
+
+    /**
      * How much smaller or larger than the server's voice a character sounds.
      *
      * @param array $card
@@ -185,7 +224,8 @@ class server {
     }
 
     /**
-     * Turns text into audio.
+     * Turns text into audio. Now and then the speech model says a line in a man's voice when asked for a woman's, or the other way
+     * round: such a sound is made again.
      *
      * @param string $text
      * @param string $voice The voice (voice_of()); empty for the server's own default
@@ -199,6 +239,64 @@ class server {
         string $voice = '',
         string $language = '',
         int $timeout = self::TIMEOUT
+    ): array {
+        $start = microtime(true);
+        $best = null;
+        $far = INF;
+        for ($try = 1; $try <= self::TRIES; $try++) {
+            $left = (int)floor($timeout - (microtime(true) - $start));
+            if ($best && $left < $timeout / 2) {
+                break;
+            }
+            try {
+                $sound = self::make($text, $voice, $language, $best ? $left : $timeout);
+            } catch (\Throwable $e) {
+                if ($best) {
+                    break;
+                }
+                throw $e;
+            }
+            $off = self::off($sound['audio'], $voice);
+            if ($off < $far) {
+                [$best, $far] = [$sound, $off];
+            }
+            if ($off <= 0) {
+                break;
+            }
+        }
+        return $best;
+    }
+
+    /**
+     * How far a sound is from the voice it was asked for.
+     *
+     * @param string $audio
+     * @param string $voice
+     * @return float Waves a second too low for a woman or too high for a man; 0 when it is right or nothing can be said
+     */
+    private static function off(string $audio, string $voice): float {
+        if (!preg_match('/^(female|male)(-|$)/', trim($voice), $m)) {
+            return 0;
+        }
+        $pitch = pitch::of($audio);
+        return $pitch === null ? 0 : max(0, $m[1] === 'female' ? self::LOWEST_FEMALE - $pitch : $pitch - self::HIGHEST_MALE);
+    }
+
+    /**
+     * Asks the server for a sound once.
+     *
+     * @param string $text
+     * @param string $voice The voice (voice_of()); empty for the server's own default
+     * @param string $language BCP 47 tag of the conversation
+     * @param int $timeout Seconds it may take
+     * @return array {mimetype: string, audio: string (binary)}
+     * @throws \moodle_exception error:speechnotconfigured or error:speechfailed
+     */
+    private static function make(
+        string $text,
+        string $voice,
+        string $language,
+        int $timeout
     ): array {
         if (!self::can_speak()) {
             throw new \moodle_exception('error:speechnotconfigured', 'vrroomcharacter_ai');

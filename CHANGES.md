@@ -17,6 +17,10 @@ Two new columns in the table of the lines said.
   indeed." and the next line. A short question about a person or a thing should no longer be taken for being lost. Two questions at
   once are more often both answered, and a character knows what they like.
 - **No answer tells the amount that a goal still wants to hear from the student** ("How many a day?").
+- **A character who speaks two languages has a voice for each** (Ollama). A line written in Japanese, Chinese, Korean, Greek, Arabic or
+  Hebrew is read by the same person's voice for that language. Before, an English voice read Japanese as Chinese.
+- **A woman keeps a woman's voice, and a man a man's.** Now and then the speech model says a line in the wrong one. Such a line is now
+  made again. Voices already kept stay as they are; a room's are made anew when its lines change.
 - **A character no longer says only "…"** when the AI leaves its reply empty: your next line stands for it, or the script.
 
 ## 0.1.4 (beta)

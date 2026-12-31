@@ -131,8 +131,13 @@ class script {
         if ($kind === 'language') {
             $voice = server::voice_for($voice, (string)($said['lang'] ?? ''));
         }
+        $lines = array_column((array)($character['dialogue']['lines'] ?? []), 'text');
+        $around = implode(' ', array_filter($lines, 'is_string'));
         return array_map(
-            fn($part) => $part + ['voice' => $voice, 'lift' => server::lift_of($card)],
+            fn($part) => $part + [
+                'voice' => $kind === 'language' ? $voice : server::voice_saying($voice, $part['text'], $around),
+                'lift' => server::lift_of($card),
+            ],
             chunker::parts(html_entity_decode(strip_tags($words), ENT_QUOTES | ENT_HTML5, 'UTF-8'))
         );
     }

@@ -28,6 +28,11 @@ All notable changes to this plugin are documented here. The format follows
 
 ### Fixed
 
+- A character with a voice named `female-…` or `male-…` (Ollama) says words written in kana, Chinese characters, Hangul, Greek, Arabic
+  or Hebrew with its voice for that language, sentence by sentence, in the script and in what the AI says. Chinese characters alone
+  count as Japanese when the character also uses kana or has a Japanese voice.
+- The pitch of a line made with such a voice is measured: one that is clearly a man's for a woman, or a woman's for a man, is made
+  again, twice at most, and the nearest is kept.
 - Characters with goals: answers to questions such as "Who is Dev?" were thrown away when the AI also called the student stuck (20 of
   35). The prompt now says what `stuck` is, and that a question about a person, a thing, a word or what was just said belongs in
   `asked`. When the AI reports such a question apart from the words that say the student is lost, it is answered as well, except

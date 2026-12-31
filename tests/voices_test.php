@@ -44,6 +44,7 @@ require_once($CFG->dirroot . '/mod/vrroom/character/ai/tests/classes/fixtures_tr
 #[\PHPUnit\Framework\Attributes\CoversClass(script::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(store::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(wav::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(server::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(make_voices::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(clean_voices::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(observer::class)]
@@ -217,6 +218,68 @@ final class voices_test extends \advanced_testcase {
         \mod_vrroom\event\graph_updated::create(['context' => $fx->context, 'objectid' => $fx->vrroom->id,
             'other' => ['version' => 2, 'vrroomid' => (int)$fx->vrroom->id]])->trigger();
         $this->assertCount($before, \core\task\manager::get_adhoc_tasks(make_voices::class));
+    }
+
+    /**
+     * Bug: a person who speaks two languages said both with one voice, and an English voice read Japanese as Chinese. Words in
+     * the writing of another language are said by the same person's voice for it; a name in an English line changes nothing.
+     *
+     * @return void
+     */
+    public function test_a_voice_for_each_language(): void {
+        $fx = $this->setup_room([['id' => 'c-guide', 'name' => 'Guide', 'place' => ['position' => [1, 0, 2], 'yaw' => 0],
+            'ai' => ['enabled' => false, 'voice' => 'female-british-english'],
+            'dialogue' => ['start' => 'a', 'lines' => [
+                'a' => ['text' => 'Hi! I am your guide around the campus today. こんにちは！今日はキャンパスをご案内します。', 'replies' => []],
+                'b' => ['text' => '管理棟', 'replies' => []],
+                'c' => ['text' => 'This is the Student Hall, 学生ホール.', 'replies' => []],
+                'd' => ['text' => '안녕하세요.', 'replies' => []],
+            ]]]]);
+        $voices = array_column(script::sounds((int)$fx->vrroom->id, $fx->context), 'voice', 'text');
+        $this->assertSame([
+            'Hi! I am your guide around the campus today.' => 'female-british-english',
+            'こんにちは！今日はキャンパスをご案内します。' => 'female-japanese',
+            '管理棟' => 'female-japanese',
+            'This is the Student Hall, 学生ホール.' => 'female-british-english',
+            '안녕하세요.' => 'female-korean',
+        ], $voices);
+        $this->assertSame('female-japanese', server::voice_saying('female-japanese', '管理棟'));
+        $this->assertSame('male-chinese', server::voice_saying('male-french', '你好'));
+        $this->assertSame('alloy', server::voice_saying('alloy', 'こんにちは'));
+    }
+
+    /**
+     * Bug: now and then the speech model says a woman's line in a man's voice. Such a sound is made again, twice at most.
+     *
+     * @return void
+     */
+    public function test_a_woman_keeps_a_womans_voice(): void {
+        $this->setup_voices();
+        $tone = fn(int $hertz) => self::sound(array_map(
+            fn($i) => (int)(9000 * sin(2 * M_PI * $hertz * $i / 24000) + 4000 * sin(4 * M_PI * $hertz * $i / 24000)),
+            range(0, 23999)
+        ));
+        $serve = function (int ...$tones) use ($tone) {
+            $this->requests = [];
+            $stack = HandlerStack::create(new MockHandler(array_map(
+                fn($hertz) => new Response(200, ['Content-Type' => 'audio/wav'], $tone($hertz)),
+                $tones
+            )));
+            $stack->push(Middleware::history($this->requests));
+            \core\di::set(\core\http_client::class, new \core\http_client(['handler' => $stack]));
+        };
+        $heard = fn(int $hertz) => md5($tone($hertz));
+        $say = fn(string $voice) => md5(server::synthesise('The bus stop is right beside it.', $voice)['audio']);
+        $serve(120, 220, 230);
+        $this->assertSame($heard(220), $say('female-british-english'));
+        $this->assertCount(2, $this->requests);
+        $serve(110, 130, 120, 220);
+        $this->assertSame($heard(130), $say('female-japanese'), 'the best of three');
+        $this->assertCount(3, $this->requests);
+        $serve(240, 120);
+        $this->assertSame($heard(120), $say('male-polish'));
+        $serve(120, 220);
+        $this->assertSame($heard(120), $say('alloy'), 'nobody knows how this voice should sound');
     }
 
     /**

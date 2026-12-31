@@ -84,8 +84,12 @@ class speak extends external_api {
         $audio = server::aged(
             turnstile::pass(fn() => server::synthesise(
                 $chunks[$chunk]['text'],
-                server::voice_of($card),
-                conversation_manager::language($card)[0],
+                server::voice_saying(
+                    server::voice_in(server::voice_of($card), conversation_manager::language($card)[0]),
+                    $chunks[$chunk]['text'],
+                    (string)$line->text
+                ),
+                '',
                 server::NOW
             )),
             $lift
